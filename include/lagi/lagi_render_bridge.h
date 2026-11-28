@@ -182,7 +182,9 @@ const LiveVdp1Model* published_adapted_model(std::uint32_t index);
 // after both producer and published frames release that exact snapshot.
 struct PublishedGeometryResource {
     neptune::GeometryResourceKey key{};
-    std::weak_ptr<const LiveVdp1Model> owner;
+    std::weak_ptr<const void> owner;
+    // Borrowed only while the consumer holds this published frame.
+    const LiveVdp1Model* model=nullptr;
 };
 PublishedGeometryResource published_geometry_resource(std::uint32_t index,
     std::uint64_t expectedGeneration);

@@ -410,8 +410,8 @@ PublishedGeometryResource published_geometry_resource(std::uint32_t index,
     // (including native address reuse) gets a different resource ID, not a
     // mutable revision of a previous snapshot. Do not reset/recreate the cache.
     constexpr std::uint64_t nativeSnapshotProducer = 1u;
-    const std::shared_ptr<const LiveVdp1Model> owner(snapshot, &snapshot->value);
-    return {{nativeSnapshotProducer, snapshot->generation, 1u}, owner};
+    return {{nativeSnapshotProducer, snapshot->generation, 1u},
+        std::weak_ptr<const void>{snapshot}, &snapshot->value};
 }
 
 std::uint64_t published_frame_number()

@@ -91,6 +91,8 @@ At native transaction serial modulo 120 equal to 91, runs with deferred XYZ that
 
 ## 1D.3C.1 Direct resident certificate validation
 
+The render bridge now resolves the current model borrow, resource key and weak owner against one published snapshot lookup for both resident routes. The weak owner refers directly to the snapshot control block, avoiding an intermediate strong alias. The model borrow is frame-scoped. Persistent allocations retain only the versioned key, weak owner and exact certificate as before. The owner lookup counter now includes candidates rejected by the snapshot shape check.
+
 The first 1D.3C.2 change shares the bounded dimension/flip UV template cache across subdivision preparation routes. Earlier, only field FULL consumed templates, and it copied both nine-element arrays before writing vertices. Preparation now consumes the template directly before the next lookup. The cache-off path retains standalone canonical generation. Mapped UV slots, write revisions, and fallback payload validity follow the existing rules. This step reduces UV generation on template hits. Resident UV deferral and on-demand reconstruction remain separate work.
 
 After the atomic ownership checkpoint, fold pending canonical position detection into the preflight visibility walk. Previously a fully visible retained static range could require a second walk just to decide whether it needed a certificate. Rebuild and audit transactions already request certification, and do not read position-validity slots for this decision. Exact canonical dependency checks, eligibility, and draw ordering are unchanged. Compare preflight time on retained FULL-mode frames, with ordinary LOD and cell-change misses retained in the gameplay measurements.

@@ -13090,12 +13090,11 @@ bool submit_vdp1_model(
                 }
                 if(!full) { ++g_modelResidentVisibilityRejected;continue; }
                 const auto index=static_cast<std::uint32_t>(source.adaptedModelIndex);
-                const auto* snapshot=azel_bridge::published_adapted_model(index);
-                if(!snapshot || snapshot->polygons.size()!=range.count ||
-                    (snapshot->polygons.size()==6u && snapshot->vertices.size()==36u))continue;
                 ++g_modelResidentOwnerLookups;
                 const auto resource=azel_bridge::published_geometry_resource(index,source.modelGeneration);
-                if(!resource.key.valid())continue;
+                const auto* snapshot=resource.model;
+                if(!resource.key.valid() || !snapshot || snapshot->polygons.size()!=range.count ||
+                    (snapshot->polygons.size()==6u && snapshot->vertices.size()==36u))continue;
                 ++g_modelResidentEligible;
                 ResidentModelBinding binding{};
                 binding.first=range.first;binding.count=range.count;
@@ -13904,14 +13903,13 @@ bool submit_vdp1_model(
                     }
                     if(!full) { ++g_modelResidentVisibilityRejected; continue; }
                     const auto index=static_cast<std::uint32_t>(source.adaptedModelIndex);
-                    const auto* snapshot=azel_bridge::published_adapted_model(index);
-                    if(!snapshot || snapshot->polygons.size()!=range.count ||
-                        (snapshot->polygons.size()==6u && snapshot->vertices.size()==36u))
-                        continue;
                     ++g_modelResidentOwnerLookups;
                     const auto resource=azel_bridge::published_geometry_resource(index,
                         source.modelGeneration);
-                    if(!resource.key.valid()) continue;
+                    const auto* snapshot=resource.model;
+                    if(!resource.key.valid() || !snapshot || snapshot->polygons.size()!=range.count ||
+                        (snapshot->polygons.size()==6u && snapshot->vertices.size()==36u))
+                        continue;
                     ++g_modelResidentEligible;
                     neptune::GeometryRepresentationKey key{};
                     key.source=resource.key;
