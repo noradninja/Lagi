@@ -70,6 +70,7 @@ unsigned char* getVdp1Pointer(unsigned int EA);
 #include <cctype>
 #include <cmath>
 #include <limits>
+#include <new>
 #include <unordered_set>
 #include <unordered_map>
 #include <atomic>
@@ -7772,6 +7773,17 @@ static const std::vector<std::uint16_t>* resolvedLiveTownMaterialIndices(
     if (!modelIdentity)
         return nullptr;
 
+    // Bundle inventory changes can occur without a scene-mode change
+    // (for example, Valley subarea 2 to C). Release obsolete memoized
+    // bindings before preparing the next inventory. Decoded textures and
+    // the indices already stored in the static mesh keep their lifetime.
+    static std::uint64_t resourceRevision=0;
+    const auto currentRevision=azel_bridge::published_resource_revision();
+    if(resourceRevision!=currentRevision) {
+        g_liveTownMaterialCache.clear();
+        resourceRevision=currentRevision;
+    }
+
     for (auto& cached : g_liveTownMaterialCache) {
         if (cached.model == modelIdentity &&
             cached.generation == modelGeneration &&
@@ -7793,7 +7805,23 @@ static const std::vector<std::uint16_t>* resolvedLiveTownMaterialIndices(
     LiveTownResolvedMaterialCache cached{};
     cached.model = modelIdentity;
     cached.generation = modelGeneration;
-    cached.textureIndices.reserve(model.polygons.size());
+    try {
+        cached.textureIndices.reserve(model.polygons.size());
+        if(g_liveTownMaterialCache.size()==g_liveTownMaterialCache.capacity())
+            g_liveTownMaterialCache.reserve(
+                std::max<std::size_t>(1u,g_liveTownMaterialCache.size()*2u));
+    } catch(const std::bad_alloc&) {
+        // Only optional cache allocations are covered. The append caller
+        // can resolve the same materials directly into its existing slots.
+        g_liveTownMaterialCache.clear();
+        static unsigned logBudget=4;
+        if(logBudget) {
+            --logBudget;
+            logging::writef("[NativeMaterialCache] allocation fallback polygons=%u\n",
+                unsigned(model.polygons.size()));
+        }
+        return nullptr;
+    }
     for (const auto& record : model.polygons)
         cached.textureIndices.push_back(liveTownTextureIndex(record));
     g_profileObjectMaterialResolveUs += static_cast<unsigned int>(
