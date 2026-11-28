@@ -8353,7 +8353,7 @@ static bool liveTownSubmissionIsDynamic(
         g_liveTownAutoDynamicIdentities.end();
 }
 
-static void refreshLiveTownStaticLighting()
+static void refreshLiveTownStaticLighting(bool freshlyAppended)
 {
     std::size_t polygonBase = 0u;
     g_fieldPolygonProbes.clear();
@@ -8361,6 +8361,11 @@ static void refreshLiveTownStaticLighting()
         g_fieldProbeBudget != 0u && (++g_fieldProbeFrames % 120u == 1u);
     if (g_fieldProbeActive) --g_fieldProbeBudget;
     static unsigned int fieldFalloffCompareBudget = 0u;
+    // appendSceneModel already wrote this publication's light state for every
+    // static polygon on a complete rebuild. Keep the scan for retained meshes
+    // and diagnostic frames, which also populate the polygon probes.
+    if (freshlyAppended && !g_fieldProbeActive && !fieldFalloffCompareBudget)
+        return;
 
     // Same index math used by updateLiveTownAzelLighting(), but kept local to
     // this diagnostic so the checkpoint cannot alter rendering.
@@ -8901,6 +8906,7 @@ static bool buildNativeSceneFrame()
         fieldCacheClassificationUs=sceKernelGetProcessTimeWide()-started;
     }
 #endif
+    bool freshlyAppendedStaticLighting = g_liveTownStaticRebuilt;
     if (g_liveTownStaticRebuilt) {
         g_sceneSubdivPositionValid.clear();
         // Corner-bit comparison validates shades even when a new polygon
@@ -8921,6 +8927,11 @@ static bool buildNativeSceneFrame()
                 static_cast<std::uint32_t>(submission.adaptedModelIndex));
             if (!model)
                 continue;
+
+            // Preserve the existing refresh path if the append cannot
+            // materialize all the static polygons the refresh would visit.
+            if (!submission.state.hasModelMatrix && !model->polygons.empty())
+                freshlyAppendedStaticLighting = false;
 
             // Static visible-set changes must not redo the resident
             // model-to-texture search. With roughly 1,000 decoded textures,
@@ -9069,10 +9080,8 @@ static bool buildNativeSceneFrame()
     g_profileBuildCacheUs = static_cast<unsigned int>(
         sceKernelGetProcessTimeWide() - tCache);
 
-    // Geometry/materials are cached independently from lighting. Refresh the
-    // current Azel light payload for the cached static polygon ranges every
-    // frame without rebuilding or re-uploading the static mesh.
-    refreshLiveTownStaticLighting();
+    // Retained static polygons still receive the current Azel light payload.
+    refreshLiveTownStaticLighting(freshlyAppendedStaticLighting);
 
     // Task-owned town objects retain their native per-frame transform
     // lifecycle. Their model/material mapping is immutable, though, so cache
