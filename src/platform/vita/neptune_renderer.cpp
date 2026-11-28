@@ -70,7 +70,6 @@ unsigned char* getVdp1Pointer(unsigned int EA);
 #include <cctype>
 #include <cmath>
 #include <limits>
-#include <new>
 #include <unordered_set>
 #include <unordered_map>
 #include <atomic>
@@ -7773,17 +7772,6 @@ static const std::vector<std::uint16_t>* resolvedLiveTownMaterialIndices(
     if (!modelIdentity)
         return nullptr;
 
-    // Bundle inventory changes can occur without a scene-mode change
-    // (for example, Valley subarea 2 to C). Release obsolete memoized
-    // bindings before preparing the next inventory. Decoded textures and
-    // the indices already stored in the static mesh keep their lifetime.
-    static std::uint64_t resourceRevision=0;
-    const auto currentRevision=azel_bridge::published_resource_revision();
-    if(resourceRevision!=currentRevision) {
-        g_liveTownMaterialCache.clear();
-        resourceRevision=currentRevision;
-    }
-
     for (auto& cached : g_liveTownMaterialCache) {
         if (cached.model == modelIdentity &&
             cached.generation == modelGeneration &&
@@ -7805,23 +7793,7 @@ static const std::vector<std::uint16_t>* resolvedLiveTownMaterialIndices(
     LiveTownResolvedMaterialCache cached{};
     cached.model = modelIdentity;
     cached.generation = modelGeneration;
-    try {
-        cached.textureIndices.reserve(model.polygons.size());
-        if(g_liveTownMaterialCache.size()==g_liveTownMaterialCache.capacity())
-            g_liveTownMaterialCache.reserve(
-                std::max<std::size_t>(1u,g_liveTownMaterialCache.size()*2u));
-    } catch(const std::bad_alloc&) {
-        // Only optional cache allocations are covered. The append caller
-        // can resolve the same materials directly into its existing slots.
-        g_liveTownMaterialCache.clear();
-        static unsigned logBudget=4;
-        if(logBudget) {
-            --logBudget;
-            logging::writef("[NativeMaterialCache] allocation fallback polygons=%u\n",
-                unsigned(model.polygons.size()));
-        }
-        return nullptr;
-    }
+    cached.textureIndices.reserve(model.polygons.size());
     for (const auto& record : model.polygons)
         cached.textureIndices.push_back(liveTownTextureIndex(record));
     g_profileObjectMaterialResolveUs += static_cast<unsigned int>(
@@ -13054,9 +13026,7 @@ bool submit_vdp1_model(
         };
         static std::vector<ResidentModelBinding> residentBindings;
         static std::vector<int> residentPolygonBinding;
-        // Reuse scratch capacity. Only the active prefix is readable, and
-        // every active slot is reset before collecting canonical inputs.
-        std::size_t residentBindingCount=0;
+        residentBindings.clear();
         residentPolygonBinding.clear();
 #if NEPTUNE_RESIDENT_GEOMETRY_DEFER_XYZ
         // Only slots whose canonical XYZ was actually omitted are marked.
@@ -13107,14 +13077,7 @@ bool submit_vdp1_model(
                 const auto resource=azel_bridge::published_geometry_resource(index,source.modelGeneration);
                 if(!resource.key.valid())continue;
                 ++g_modelResidentEligible;
-                const auto bindingIndex=static_cast<int>(residentBindingCount++);
-                if(residentBindings.size()<residentBindingCount)
-                    residentBindings.emplace_back();
-                auto& binding=residentBindings[bindingIndex];
-                binding.geometry=nullptr;
-                binding.auditGeometry=nullptr;
-                binding.key={};
-                binding.dependencies.clear();
+                ResidentModelBinding binding{};
                 binding.first=range.first;binding.count=range.count;
                 binding.key.source=resource.key;
                 binding.key.layout=2u;
@@ -13169,6 +13132,8 @@ bool submit_vdp1_model(
 #endif
                     }
                 }
+                const auto bindingIndex=static_cast<int>(residentBindings.size());
+                residentBindings.push_back(std::move(binding));
                 for(std::size_t p=range.first;p<range.first+range.count;++p)
                     residentPolygonBinding[p]=bindingIndex;
             }
@@ -13832,8 +13797,7 @@ bool submit_vdp1_model(
                 const auto start=sceKernelGetProcessTimeWide();
                 auto& arena=*g_geometryPhysicalRanges;
                 auto* base=static_cast<unsigned char*>(g_geometryArenaMemory);
-                for(std::size_t i=0;i<residentBindingCount;++i) {
-                    auto& binding=residentBindings[i];
+                for(auto& binding:residentBindings) {
                     if(binding.geometry) continue;
                     const auto* canonical=g_splitGeometry+
                         binding.first*neptune::kSubdivisionVerticesPerQuad;
