@@ -107,6 +107,8 @@ Roadmap 1D.3C.1 starts by validating directly against the persistent resident ce
 
 ## Shared native-scene static rebuild lighting
 
+The incremental CPU assembly path retains a matching leading run of static placements in FULL. Exact producer generation, instance identity, counts and matrix must match, with centered coordinates and no animated colors or special six-quad shapes. Canonical append rebuilds the suffix after the first mismatch. Retained ranges get the current Azel submission indices and fresh lighting; ordered mesh ranges are truncated at model boundaries. VDP1 binding invalidation, scene epochs and replacement of the CPU texture table reset prefix eligibility. Existing per-model transformed-vertex and material caches provide the inputs for the changed suffix. `NativeStaticPrefix` samples retained models and polygons. This step still uses the flattened draw representation and only preserves an unchanged leading run.
+
 A complete static rebuild already captures current model-space lighting and transient lights during append. Skip the second walk of those same static submissions on that transaction. Retained prefixes, diagnostic samples, and rebuilds with an unappended nonempty submission still use the previous refresh path. Scope follows the shared native scene builder. Azel continues to supply the current light data and submission order. Compare complete build and CPU prep time on rebuild frames with the same Neptune optimization level, and inspect moving light and laser effects in field, town, and battle. This removes duplicated CPU work inside rebuilds. Rebuild frequency and flattened geometry assembly are unchanged.
 
 ## Ordered subdivision submission state

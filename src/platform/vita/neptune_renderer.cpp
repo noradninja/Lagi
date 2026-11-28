@@ -681,6 +681,13 @@ struct LiveTownResolvedMaterialCache {
     std::vector<std::uint16_t> textureIndices;
 };
 static std::vector<LiveTownResolvedMaterialCache> g_liveTownMaterialCache;
+#if LAGI_FIELD_PLACEMENT_CACHE
+struct StaticPrefixPlacement {
+    lagi::FieldPlacementKey key;
+    std::size_t vertexEnd, polygonEnd, lightEnd, meshRangeEnd;
+};
+static std::vector<StaticPrefixPlacement> g_staticPrefixPlacements;
+#endif
 // Render-thread owned descriptor index. The decoded texture vector remains
 // authoritative; values are its stable indices, never pointers into storage.
 static std::unordered_map<std::uint64_t, std::uint16_t> g_fieldTextureIndices;
@@ -2728,6 +2735,9 @@ static void applyPendingRendererInvalidation()
         // VDP1 source writes may change material descriptors as well as texels.
         // Re-resolve model->texture bindings, but do not rebuild model geometry.
         g_liveTownMaterialCache.clear();
+#if LAGI_FIELD_PLACEMENT_CACHE
+        g_staticPrefixPlacements.clear();
+#endif
         g_fieldTextureIndices.clear();
         g_fieldTextureIndexedCount = 0u;
         // Keep mapped texture storage until prepare validates the refreshed
@@ -8746,6 +8756,7 @@ static bool buildNativeSceneFrame()
 #endif
 #if LAGI_FIELD_PLACEMENT_CACHE
         g_fieldPlacementCache.clear();
+        g_staticPrefixPlacements.clear();
 #if LAGI_FIELD_CACHE_TRACE
         g_fieldPlacementWindow={};
 #endif
@@ -8932,14 +8943,77 @@ static bool buildNativeSceneFrame()
         g_sceneSubdivPositionValid.clear();
         // Corner-bit comparison validates shades even when a new polygon
         // occupies an existing mapped slot. Storage replacement resets it.
-        g_sceneCpuMesh.vertices.clear();
-        g_sceneCpuMesh.polygonRecords.clear();
-        g_sceneCpuMesh.gouraud555.clear();
-        g_sceneCpuMesh.polygonTextureIndices.clear();
-        g_liveTownLightStates.clear();
-        g_liveTownPolygonLightIndices.clear();
         const auto& orderedSubmissions=azel_bridge::published_submissions();
-        for (std::size_t submissionOrder=0;submissionOrder<orderedSubmissions.size();++submissionOrder) {
+        std::size_t resumeOrder=0, vertexEnd=0, polygonEnd=0, lightEnd=0;
+#if LAGI_FIELD_PLACEMENT_CACHE && !NEPTUNE_GEOMETRY_PAYLOAD_PROBE
+        const auto prefixKey=[](const azel_bridge::RenderSubmission& sub,
+            const azel_bridge::LiveVdp1Model& model) {
+            lagi::FieldPlacementKey key{};
+            const auto& state=sub.state;
+            if(!sub.model || !sub.modelGeneration || !state.hasModelMatrix ||
+               state.animatedColorCount || state.localCoordinatesX!=176 ||
+               state.localCoordinatesY!=112 || model.polygons.empty() ||
+               model.vertices.size()!=model.polygons.size()*6u ||
+               (model.polygons.size()==6u && model.vertices.size()==36u)) return key;
+            key.model=reinterpret_cast<std::uintptr_t>(sub.model);
+            key.generation=sub.modelGeneration;
+            key.bundle=sub.bundleIndex;
+            key.cell=sub.cellIndex;
+            key.object=sub.objectIndex;
+            key.offset=sub.modelTableOffset;
+            key.vertices=model.vertices.size();
+            key.polygons=model.polygons.size();
+            std::copy_n(state.modelMatrix,12,key.matrix.begin());
+            return key;
+        };
+        const bool allowPrefix=g_viewMode==7;
+        std::size_t retained=0, meshEnd=0;
+        for(;allowPrefix && retained<g_staticPrefixPlacements.size() &&
+              retained<g_sceneStaticSubmissionRanges.size() &&
+              resumeOrder<orderedSubmissions.size();++resumeOrder) {
+            const auto& sub=orderedSubmissions[resumeOrder];
+            if(sub.adaptedModelIndex<0 || liveTownSubmissionIsDynamic(sub)) continue;
+            const auto* model=azel_bridge::published_adapted_model(
+                static_cast<std::uint32_t>(sub.adaptedModelIndex));
+            if(!model) continue;
+            const auto& old=g_staticPrefixPlacements[retained];
+            if(!(prefixKey(sub,*model)==old.key) ||
+               old.vertexEnd>g_sceneCpuMesh.vertices.size() ||
+               old.polygonEnd>g_sceneCpuMesh.polygonRecords.size() ||
+               old.polygonEnd>g_sceneCpuMesh.gouraud555.size() ||
+               old.polygonEnd>g_sceneCpuMesh.polygonTextureIndices.size() ||
+               old.polygonEnd>g_liveTownPolygonLightIndices.size() ||
+               old.lightEnd>g_liveTownLightStates.size() ||
+               old.meshRangeEnd>g_liveTownStaticMeshRanges.size()) break;
+            auto range=g_sceneStaticSubmissionRanges[retained++];
+            range.azelOrder=resumeOrder;
+            g_sceneSubmissionRanges.push_back(range);
+            vertexEnd=old.vertexEnd;
+            polygonEnd=old.polygonEnd;
+            lightEnd=old.lightEnd;
+            meshEnd=old.meshRangeEnd;
+        }
+        g_staticPrefixPlacements.resize(retained);
+        g_liveTownMeshRanges.assign(g_liveTownStaticMeshRanges.begin(),
+            g_liveTownStaticMeshRanges.begin()+meshEnd);
+        bool recordPrefix=allowPrefix;
+        if(retained) {
+            freshlyAppendedStaticLighting=false;
+            if(g_profileAppendSample)
+                logging::writef("[NativeStaticPrefix] frame=%llu retainedModels=%u retainedPolys=%u\n",
+                    static_cast<unsigned long long>(azel_bridge::published_frame_number()),
+                    unsigned(retained),unsigned(polygonEnd));
+        }
+#endif
+        g_sceneCpuMesh.vertices.resize(vertexEnd);
+        g_sceneCpuMesh.polygonRecords.resize(polygonEnd);
+        g_sceneCpuMesh.gouraud555.resize(polygonEnd);
+        std::fill(g_sceneCpuMesh.gouraud555.begin(),g_sceneCpuMesh.gouraud555.end(),
+            azel::SaturnGouraud555Quad{});
+        g_sceneCpuMesh.polygonTextureIndices.resize(polygonEnd);
+        g_liveTownLightStates.resize(lightEnd);
+        g_liveTownPolygonLightIndices.resize(polygonEnd);
+        for (std::size_t submissionOrder=resumeOrder;submissionOrder<orderedSubmissions.size();++submissionOrder) {
             const auto& submission=orderedSubmissions[submissionOrder];
             if (liveTownSubmissionIsDynamic(submission) ||
                 submission.adaptedModelIndex < 0)
@@ -9051,6 +9125,15 @@ static bool buildNativeSceneFrame()
 #endif
             const auto count=g_sceneCpuMesh.polygonRecords.size()-first;
             if(count)g_sceneSubmissionRanges.push_back({first,count,submissionOrder});
+#if LAGI_FIELD_PLACEMENT_CACHE && !NEPTUNE_GEOMETRY_PAYLOAD_PROBE
+            if(recordPrefix) {
+                const auto key=prefixKey(submission,*model);
+                recordPrefix=key.generation && count==key.polygons;
+                if(recordPrefix)g_staticPrefixPlacements.push_back({key,
+                    g_sceneCpuMesh.vertices.size(),g_sceneCpuMesh.polygonRecords.size(),
+                    g_liveTownLightStates.size(),g_liveTownMeshRanges.size()});
+            }
+#endif
         }
         g_liveTownStaticSignature = staticSignature;
         g_liveTownStaticVertexCount = g_sceneCpuMesh.vertices.size();
@@ -12275,6 +12358,9 @@ bool load_static_room_viewer(const azel::StaticRoomDebugMesh& mesh)
     resetCramUsers();
 #endif
     g_staticRoomCpuMesh = mesh;
+#if LAGI_FIELD_PLACEMENT_CACHE
+    g_staticPrefixPlacements.clear();
+#endif
     g_fieldTextureIndices.clear();
     g_fieldTextureIndexedCount = 0u;
     g_staticRoomCpuReady = true;
