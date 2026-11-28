@@ -8012,10 +8012,18 @@ endif()
 # so make its optimization explicit rather than depending on Release flags.
 # Keep floating-point operation order; hardware A/B can disable this separately.
 option(LAGI_OPTIMIZE_NEPTUNE "Optimize Neptune CPU renderer" ON)
+option(LAGI_NEPTUNE_O3 "Test -O3 instead of -O2 for the Neptune renderer only" OFF)
+if(LAGI_NEPTUNE_O3 AND NOT LAGI_OPTIMIZE_NEPTUNE)
+ message(FATAL_ERROR "LAGI_NEPTUNE_O3 requires LAGI_OPTIMIZE_NEPTUNE")
+endif()
 if(LAGI_OPTIMIZE_NEPTUNE)
+ set(_lagi_neptune_opt_level -O2)
+ if(LAGI_NEPTUNE_O3)
+  set(_lagi_neptune_opt_level -O3)
+ endif()
  set_source_files_properties(
   src/platform/vita/neptune_renderer.cpp
-  PROPERTIES COMPILE_OPTIONS "-O2;-fno-fast-math;-ffp-contract=off"
+  PROPERTIES COMPILE_OPTIONS "${_lagi_neptune_opt_level};-fno-fast-math;-ffp-contract=off"
              COMPILE_DEFINITIONS "LAGI_NEPTUNE_OPTIMIZED=1"
  )
 else()
