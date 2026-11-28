@@ -13948,9 +13948,14 @@ bool submit_vdp1_model(
                 if(!tryResidentModels)return;
                 const auto first=firstIndex/neptune::kSubdivisionIndicesPerQuad;
                 const auto end=first+count/neptune::kSubdivisionIndicesPerQuad;
+                bool restored=false;
+                std::uint64_t started=0;
                 for(std::size_t p=first;p<end;++p) {
                     if(!deferredXYZ[p])continue;
-                    const auto started=sceKernelGetProcessTimeWide();
+                    if(!restored) {
+                        started=sceKernelGetProcessTimeWide();
+                        restored=true;
+                    }
                     std::array<float,12> corners{};
                     for(unsigned c=0;c<4;++c) {
                         const auto& v=model.vertices[p*6u+cornerVertex[c]];
@@ -13963,8 +13968,8 @@ bool submit_vdp1_model(
                     g_sceneSubdivPositionValid[p]=1u;
                     deferredXYZ[p]=0u;
                     ++g_modelRestoredXYZQuads;
-                    g_modelRestoreXYZUs+=sceKernelGetProcessTimeWide()-started;
                 }
+                if(restored)g_modelRestoreXYZUs+=sceKernelGetProcessTimeWide()-started;
             };
 #endif
             const std::uint64_t drawStart=sceKernelGetProcessTimeWide();
@@ -14030,6 +14035,18 @@ bool submit_vdp1_model(
 #endif
                             && neptune::localSubdivisionIndexOffset(binding.first,binding.count,
                             run.firstIndex,run.count,localIndex)) {
+#if NEPTUNE_RESIDENT_GEOMETRY_DEFER_XYZ
+                            // Exercise reconstruction on real hardware without
+                            // requiring a GXM failure. A separate low-frequency
+                            // sample from proof audit and binding timing.
+                            const auto runEnd=runPolygon+run.count/neptune::kSubdivisionIndicesPerQuad;
+                            const bool forceFallback=residentSerial%120u==91u &&
+                                std::any_of(deferredXYZ.begin()+runPolygon,
+                                    deferredXYZ.begin()+runEnd,
+                                    [](std::uint8_t v){return v!=0;});
+                            if(forceFallback) ++g_modelForcedFallbackRuns;
+                            else
+#endif
                             if(bindModelStreams(binding.geometry,
                                 g_splitShade+binding.first*neptune::kSubdivisionVerticesPerQuad)) {
                                 indices=g_residentTopology+localIndex;

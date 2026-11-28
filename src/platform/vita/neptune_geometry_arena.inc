@@ -188,6 +188,7 @@ static unsigned g_modelPreflightAudits=0,g_modelPreflightFaults=0;
 static unsigned g_modelPreflightCandidates=0;
 static std::uint64_t g_modelPreflightUs=0;
 static unsigned g_modelDeferredXYZQuads=0,g_modelRestoredXYZQuads=0;
+static unsigned g_modelForcedFallbackRuns=0;
 static std::uint64_t g_modelRestoreXYZUs=0;
 
 static void reportResidentModelGeometry()
@@ -205,7 +206,7 @@ static void reportResidentModelGeometry()
         "visibilityRejected=%u ownerLookups=%u streamChanges=%u bindSamples=%u bindUs=%llu "
         "preflightCandidates=%u certifiedHits=%u certificates=%u certificateRejects=%u "
         "certifiedAudits=%u certificateFaults=%u certificateDisabled=%u preflightUs=%llu "
-        "deferXYZ=%u deferredXYZQuads=%u restoredXYZQuads=%u restoreXYZUs=%llu\n",
+        "deferXYZ=%u deferredXYZQuads=%u restoredXYZQuads=%u restoreXYZUs=%llu forcedFallbackRuns=%u\n",
         static_cast<unsigned long long>(azel_bridge::published_frame_number()),
         unsigned(g_sceneGameMode),g_modelResidentCandidates,g_modelResidentEligible,
         s.hits,s.uploads,s.mismatches,s.skipped,s.retired,
@@ -228,7 +229,7 @@ static void reportResidentModelGeometry()
         static_cast<unsigned long long>(g_modelPreflightUs),
         unsigned(NEPTUNE_RESIDENT_GEOMETRY_DEFER_XYZ),
         g_modelDeferredXYZQuads,g_modelRestoredXYZQuads,
-        static_cast<unsigned long long>(g_modelRestoreXYZUs));
+        static_cast<unsigned long long>(g_modelRestoreXYZUs),g_modelForcedFallbackRuns);
     g_residentModelGeometry.resetStats();
     g_modelResidentCandidates=g_modelResidentEligible=g_modelResidentDraws=0;
     g_modelResidentFallbackRuns=g_modelResidentBindFailures=0;
@@ -238,7 +239,7 @@ static void reportResidentModelGeometry()
     g_modelResidentBindUs=0;
     g_modelPreflightAudits=g_modelPreflightFaults=g_modelPreflightCandidates=0;
     g_modelPreflightUs=0;
-    g_modelDeferredXYZQuads=g_modelRestoredXYZQuads=0;
+    g_modelDeferredXYZQuads=g_modelRestoredXYZQuads=g_modelForcedFallbackRuns=0;
     g_modelRestoreXYZUs=0;
 }
 static unsigned g_geometryEpochCompletions=0, g_geometryEpochFaults=0;
