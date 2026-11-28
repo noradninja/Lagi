@@ -6844,19 +6844,21 @@ bool prepare_vdp1_model(
                     const auto& d =
                         model.vertices[p * 6u + cornerVertex[3]];
 
-                    float gridU[9], gridV[9];
 #if LAGI_FIELD_SUBDIV_CACHE
+                    // The template is independent of scene, polygon and
+                    // texture contents. Consume it before the next lookup.
+                    bool hit=false;
+                    const auto& grid=g_fieldSubdivUvCache.get(
+                        texture.width,texture.height,flip,fillMidpointGrid3x3,hit);
+                    const auto& gridU=grid.u;
+                    const auto& gridV=grid.v;
                     if(fieldTemplates) {
-                        bool hit=false;
-                        const auto& grid=g_fieldSubdivUvCache.get(
-                            texture.width,texture.height,flip,fillMidpointGrid3x3,hit);
-                        std::copy_n(grid.u,9,gridU);
-                        std::copy_n(grid.v,9,gridV);
                         if(hit)LAGI_SUBDIV_COUNT(uvTemplateHits);
                         else LAGI_SUBDIV_COUNT(uvTemplateMisses);
                         LAGI_SUBDIV_COUNT(uvWrites);
-                    } else
-#endif
+                    }
+#else
+                    float gridU[9], gridV[9];
                     {
                         const float u0 =
                             0.5f / static_cast<float>(texture.width);
@@ -6903,6 +6905,7 @@ bool prepare_vdp1_model(
                             cornerUv[2][1], cornerUv[3][1], gridV);
 
                     }
+#endif
 
                     float gridX[9], gridY[9], gridZ[9];
                     if (!reuseGeometry) {
