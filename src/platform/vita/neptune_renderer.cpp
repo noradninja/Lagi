@@ -13736,11 +13736,17 @@ bool submit_vdp1_model(
             const void* boundShade=g_splitShade;
             const auto bindModelStreams=[&](const void* geom,const void* shade)->bool {
                 if(boundGeometry==geom && boundShade==shade) return true;
-                const auto start=sceKernelGetProcessTimeWide();
+                // Do not add two process-clock calls to every ordered run.
+                // Sample a different phase from the periodic byte audit.
+                const bool sampleBind=residentSerial%120u==61u;
+                const auto start=sampleBind?sceKernelGetProcessTimeWide():0u;
                 ++g_modelResidentStreamChanges;
                 const bool ok=sceGxmSetVertexStream(g_probeContext,0,geom)>=0 &&
                     sceGxmSetVertexStream(g_probeContext,1,shade)>=0;
-                g_modelResidentBindUs+=sceKernelGetProcessTimeWide()-start;
+                if(sampleBind) {
+                    ++g_modelResidentBindSamples;
+                    g_modelResidentBindUs+=sceKernelGetProcessTimeWide()-start;
+                }
                 if(!ok) {
                     boundGeometry=boundShade=nullptr;
                     return false;
