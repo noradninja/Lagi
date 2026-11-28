@@ -175,7 +175,6 @@ static std::optional<neptune::GeometryArena<4096>> g_geometryPhysicalRanges;
 #if NEPTUNE_RESIDENT_MODEL_GEOMETRY
 static neptune::GeometrySubmissionEpoch g_geometrySubmissionEpoch;
 static neptune::ResidentGeometryCache<> g_residentModelGeometry;
-static neptune::ResidentGeometryDescriptorCache<> g_residentModelDescriptors;
 #if NEPTUNE_RESIDENT_GEOMETRY_PROOFS
 static neptune::GeometryPayloadRevisions<neptune::kSubdivisionMaxQuads> g_modelGeometryRevisions;
 #endif
@@ -196,7 +195,6 @@ static void reportResidentModelGeometry()
 {
     if(!g_geometryPhysicalRanges) return;
     const auto& s=g_residentModelGeometry.stats();
-    const auto& d=g_residentModelDescriptors.stats();
     if(!g_modelResidentCandidates && !g_modelResidentDraws &&
         !g_modelResidentFallbackRuns && !s.retired) return;
     auto& arena=*g_geometryPhysicalRanges;
@@ -208,8 +206,6 @@ static void reportResidentModelGeometry()
         "visibilityRejected=%u ownerLookups=%u streamChanges=%u bindSamples=%u bindUs=%llu "
         "preflightCandidates=%u certifiedHits=%u certificates=%u certificateRejects=%u "
         "certifiedAudits=%u certificateFaults=%u certificateDisabled=%u preflightUs=%llu "
-        "descriptorHits=%u descriptorBuilds=%u descriptorOwnerRejects=%u descriptorInvalidations=%u descriptorSkipped=%u "
-        "descriptorRetired=%u descriptorEntries=%u "
         "deferXYZ=%u deferredXYZQuads=%u restoredXYZQuads=%u restoreXYZUs=%llu forcedFallbackRuns=%u\n",
         static_cast<unsigned long long>(azel_bridge::published_frame_number()),
         unsigned(g_sceneGameMode),g_modelResidentCandidates,g_modelResidentEligible,
@@ -231,13 +227,10 @@ static void reportResidentModelGeometry()
         g_modelPreflightAudits,g_modelPreflightFaults,
         unsigned(g_residentModelGeometry.certificateFailed()),
         static_cast<unsigned long long>(g_modelPreflightUs),
-        d.hits,d.builds,d.ownerRejects,d.invalidations,d.skipped,d.retired,
-        unsigned(g_residentModelDescriptors.size()),
         unsigned(NEPTUNE_RESIDENT_GEOMETRY_DEFER_XYZ),
         g_modelDeferredXYZQuads,g_modelRestoredXYZQuads,
         static_cast<unsigned long long>(g_modelRestoreXYZUs),g_modelForcedFallbackRuns);
     g_residentModelGeometry.resetStats();
-    g_residentModelDescriptors.resetStats();
     g_modelResidentCandidates=g_modelResidentEligible=g_modelResidentDraws=0;
     g_modelResidentFallbackRuns=g_modelResidentBindFailures=0;
     g_modelResidentPrepareUs=0;
@@ -410,7 +403,6 @@ static void releaseGeometryArena()
         g_geometryEpochCompletions,g_geometryEpochFaults);
     reportResidentModelGeometry();
     g_residentModelGeometry.abandonAfterContextDestruction();
-    g_residentModelDescriptors.clear();
 #if NEPTUNE_RESIDENT_GEOMETRY_PROOFS
     g_modelGeometryRevisions={};
 #endif

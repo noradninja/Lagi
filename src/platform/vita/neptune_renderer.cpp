@@ -13,7 +13,6 @@
 #if NEPTUNE_RESIDENT_MODEL_GEOMETRY
 #include "neptune/geometry_submission_epoch.h"
 #include "neptune/resident_geometry_cache.h"
-#include "neptune/resident_geometry_descriptor_cache.h"
 #endif
 #if NEPTUNE_GEOMETRY_ARENA_PROBE
 #include "neptune/geometry_arena.h"
@@ -13023,7 +13022,7 @@ bool submit_vdp1_model(
             const neptune::SubdivisionGeometryVertex* auditGeometry=nullptr;
             neptune::GeometryRepresentationKey key{};
             std::weak_ptr<const void> owner;
-            neptune::ResidentGeometryDescriptorCache<>::Handle dependencies;
+            neptune::ResidentGeometryDependencies dependencies;
         };
         static std::vector<ResidentModelBinding> residentBindings;
         static std::vector<int> residentPolygonBinding;
@@ -13046,10 +13045,7 @@ bool submit_vdp1_model(
             const auto started=sceKernelGetProcessTimeWide();
             auto& arena=*g_geometryPhysicalRanges;
             auto* base=static_cast<unsigned char*>(g_geometryArenaMemory);
-            if(auditResident) {
-                g_residentModelGeometry.sweep(arena,residentSerial);
-                g_residentModelDescriptors.sweep(residentSerial);
-            }
+            if(auditResident)g_residentModelGeometry.sweep(arena,residentSerial);
             residentPolygonBinding.assign(model.polygonCount,-1);
 #if NEPTUNE_RESIDENT_GEOMETRY_DEFER_XYZ
             deferredXYZ.assign(model.polygonCount,0u);
@@ -13101,91 +13097,39 @@ bool submit_vdp1_model(
                     !g_residentModelGeometry.proofFailed() &&
                     !g_residentModelGeometry.certificateFailed()) {
                     ++g_modelPreflightCandidates;
-                    const auto* materials=resolvedLiveTownMaterialIndices(
-                        source.model,source.modelGeneration,*snapshot);
-                    binding.dependencies=g_residentModelDescriptors.find(
-                        binding.key,binding.owner,residentSerial);
-                    // Texture contents are not baked, but dimensions, binding
-                    // selection and Saturn flip are. Validate those exact
-                    // immutable/model-owned inputs before reusing a descriptor;
-                    // no hash is accepted as authority.
-                    if(binding.dependencies) {
-                        bool materialMatch=materials && materials->size()==range.count &&
-                            binding.dependencies->size()==range.count;
-                        for(std::size_t p=0;materialMatch && p<range.count;++p) {
-                            const auto textureIndex=(*materials)[p];
-                            if(textureIndex>=model.textureCount) {
-                                materialMatch=false;break;
-                            }
-                            const auto& dep=(*binding.dependencies)[p];
-                            const auto& texture=model.textures[textureIndex];
-                            materialMatch=texture.width==dep.width &&
-                                texture.height==dep.height &&
-                                (snapshot->polygons[p].textureFlip()&3u)==dep.flip;
+                    binding.dependencies.reserve(range.count);
+                    for(std::size_t p=range.first;p<range.first+range.count;++p) {
+                        const auto textureIndex=model.polygonTextureIndices[p];
+                        if(textureIndex>=model.textureCount ||
+                            p>=g_sceneSubdivUvStates.size()) {binding.dependencies.clear();break;}
+                        const auto& texture=model.textures[textureIndex];
+                        const auto& uv=g_sceneSubdivUvStates[p];
+                        const unsigned flip=model.polygons[p].textureFlip()&3u;
+                        if(!texture.width || !texture.height ||
+                            uv.width!=texture.width || uv.height!=texture.height ||
+                            uv.flip!=flip) {binding.dependencies.clear();break;}
+                        neptune::ResidentQuadDependency dep{};
+                        dep.width=texture.width;dep.height=texture.height;dep.flip=flip;
+                        for(unsigned c=0;c<4;++c) {
+                            const auto& v=model.vertices[p*6u+cornerVertex[c]];
+                            dep.xyz[c*3u]=v.x;dep.xyz[c*3u+1u]=v.y;dep.xyz[c*3u+2u]=v.z;
                         }
-                        if(!materialMatch) {
-                            g_residentModelDescriptors.discard(binding.key,binding.owner);
-                            binding.dependencies.reset();
-                        }
+                        binding.dependencies.push_back(dep);
                     }
-                    if(!binding.dependencies) {
-                        // Build from the immutable Azel snapshot and its retained
-                        // material mapping, never from flattened scene slots.
-                        // The same float operations as appendSceneModel() preserve
-                        // exact certificate bits. Certificate verification remains
-                        // authoritative if a future adapter diverges.
-                        neptune::ResidentGeometryDependencies dependencies;
-                        if(materials && materials->size()==range.count &&
-                            snapshot->vertices.size()==range.count*6u) {
-                            dependencies.reserve(range.count);
-                            constexpr float invFixed=1.0f/65536.0f;
-                            float transform[12]{};
-                            for(unsigned i=0;i<12;++i)
-                                transform[i]=state.modelMatrix[i]*invFixed;
-                            for(std::size_t p=0;p<range.count;++p) {
-                                const auto textureIndex=(*materials)[p];
-                                if(textureIndex>=model.textureCount) {
-                                    dependencies.clear();break;
-                                }
-                                const auto& texture=model.textures[textureIndex];
-                                if(!texture.width || !texture.height) {
-                                    dependencies.clear();break;
-                                }
-                                neptune::ResidentQuadDependency dep{};
-                                dep.width=texture.width;dep.height=texture.height;
-                                dep.flip=snapshot->polygons[p].textureFlip()&3u;
-                                for(unsigned c=0;c<4;++c) {
-                                    const auto& v=snapshot->vertices[p*6u+cornerVertex[c]];
-                                    dep.xyz[c*3u]=v.x*transform[0]+v.y*transform[1]+
-                                        v.z*transform[2]+transform[3];
-                                    dep.xyz[c*3u+1u]=v.x*transform[4]+v.y*transform[5]+
-                                        v.z*transform[6]+transform[7];
-                                    dep.xyz[c*3u+2u]=v.x*transform[8]+v.y*transform[9]+
-                                        v.z*transform[10]+transform[11];
-                                }
-                                dependencies.push_back(dep);
-                            }
-                        }
-                        if(!dependencies.empty())
-                            binding.dependencies=g_residentModelDescriptors.store(
-                                binding.key,binding.owner,std::move(dependencies),residentSerial);
-                    }
-                    if(binding.dependencies) {
-                        const auto bytes=range.count*neptune::kSubdivisionVerticesPerQuad*
-                            sizeof(neptune::SubdivisionGeometryVertex);
-                        const auto allocation=g_residentModelGeometry.findCertified(arena,
-                            binding.key,binding.owner,*binding.dependencies,bytes,residentSerial);
-                        if(allocation) {
-                            const auto* resident=reinterpret_cast<const neptune::SubdivisionGeometryVertex*>(
-                                base+allocation.offset);
+                    const auto bytes=range.count*neptune::kSubdivisionVerticesPerQuad*
+                        sizeof(neptune::SubdivisionGeometryVertex);
+                    const auto allocation=g_residentModelGeometry.findCertified(arena,
+                        binding.key,binding.owner,binding.dependencies,bytes,residentSerial);
+                    if(allocation) {
+                        const auto* resident=reinterpret_cast<const neptune::SubdivisionGeometryVertex*>(
+                            base+allocation.offset);
 #if NEPTUNE_RESIDENT_GEOMETRY_DEFER_XYZ
-                            // Never omit canonical writes on audit frames.
-                            if(!auditResident) binding.geometry=resident;
-                            else binding.auditGeometry=resident;
+                        // Never omit canonical writes on audit frames.
+                        if(!auditResident) binding.geometry=resident;
+                        else binding.auditGeometry=resident;
 #else
-                            binding.auditGeometry=resident;
+                        binding.auditGeometry=resident;
 #endif
-                        }
                     }
                 }
                 const auto bindingIndex=static_cast<int>(residentBindings.size());
@@ -13872,9 +13816,9 @@ bool submit_vdp1_model(
                     if(!allocation) continue;
                     binding.geometry=reinterpret_cast<const neptune::SubdivisionGeometryVertex*>(
                         base+allocation.offset);
-                    if(binding.dependencies)
+                    if(!binding.dependencies.empty())
                         g_residentModelGeometry.certify(binding.key,allocation,base,
-                            *binding.dependencies,fillMidpointGrid3x3);
+                            binding.dependencies,fillMidpointGrid3x3);
                 }
                 g_modelResidentPrepareUs+=sceKernelGetProcessTimeWide()-start;
             }
