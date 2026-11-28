@@ -949,6 +949,9 @@ static unsigned int g_vdp1SubdivIndexCapacity = 0u;
 static std::vector<std::uint16_t> g_vdp1SubdivQuadIndices;
 struct SubdivUvState {
     unsigned int width = 0u, height = 0u, flip = 0u;
+#if NEPTUNE_RESIDENT_GEOMETRY_DEFER_XYZ && LAGI_FIELD_SUBDIV_CACHE
+    bool pending = false; // Dimensions describe the requested payload.
+#endif
 };
 static std::vector<SubdivUvState> g_sceneSubdivUvStates;
 
@@ -6841,6 +6844,15 @@ bool prepare_vdp1_model(
                         continue;
                     }
 
+#if NEPTUNE_RESIDENT_GEOMETRY_DEFER_XYZ && LAGI_FIELD_SUBDIV_CACHE
+                    if(fieldTemplates && skipBaseTexturedPayload &&
+                        splitSubdivisionPrimary() && p<g_liveTownStaticPolygonCount &&
+                        p*24u<previousSubdivIndexCount) {
+                        uvState={texture.width,texture.height,flip,true};
+                        ++g_modelDeferredUVQuads;
+                        continue;
+                    }
+#endif
                     const auto& a =
                         model.vertices[p * 6u + cornerVertex[0]];
                     const auto& b =
@@ -12995,6 +13007,32 @@ bool submit_vdp1_model(
 #endif
         const bool sceneStaticPositions =
             model.vertices == g_sceneCpuMesh.vertices.data();
+#if NEPTUNE_RESIDENT_GEOMETRY_DEFER_XYZ && LAGI_FIELD_SUBDIV_CACHE
+        const auto pendingUv=[&](std::size_t p) {
+            return p<g_sceneSubdivUvStates.size() && g_sceneSubdivUvStates[p].pending;
+        };
+        const auto restoreUv=[&](std::size_t p) {
+            if(!pendingUv(p)) return;
+            auto& uv=g_sceneSubdivUvStates[p];
+            bool hit=false;
+            const auto& grid=g_fieldSubdivUvCache.get(
+                uv.width,uv.height,uv.flip,fillMidpointGrid3x3,hit);
+            const auto first=p*neptune::kSubdivisionVerticesPerQuad;
+            for(unsigned i=0;i<neptune::kSubdivisionVerticesPerQuad;++i) {
+                if(!primary) {
+                    g_vdp1SubdivVertices[first+i].u=grid.u[i];
+                    g_vdp1SubdivVertices[first+i].v=grid.v[i];
+                }
+                if(g_splitMirrorsReady) {
+                    g_splitGeometry[first+i].u=grid.u[i];
+                    g_splitGeometry[first+i].v=grid.v[i];
+                }
+            }
+            if(g_splitMirrorsReady) g_modelGeometryRevisions.wrote(p);
+            uv.pending=false;
+            ++g_modelRestoredUVQuads;
+        };
+#endif
         if (sceneStaticPositions && g_sceneSubdivPositionValid.size() !=
                 g_liveTownStaticPolygonCount)
             g_sceneSubdivPositionValid.assign(g_liveTownStaticPolygonCount, 0u);
@@ -13091,7 +13129,11 @@ bool submit_vdp1_model(
                     if(!g_liveTownGouraudPrep[p].visible ||
                         model.polygonTextureIndices[p]>=bucketCount ||
                         residentPolygonBinding[p]>=0) { full=false;break; }
-                    if(checkPositionValidity && !g_sceneSubdivPositionValid[p])
+                    if(checkPositionValidity && (!g_sceneSubdivPositionValid[p]
+#if NEPTUNE_RESIDENT_GEOMETRY_DEFER_XYZ && LAGI_FIELD_SUBDIV_CACHE
+                        || pendingUv(p)
+#endif
+                        ))
                         needsCertificate=true;
                 }
                 if(!full) { ++g_modelResidentVisibilityRejected;continue; }
@@ -13188,6 +13230,13 @@ bool submit_vdp1_model(
             if (textureIndex >= bucketCount)
                 continue;
 
+#if NEPTUNE_RESIDENT_GEOMETRY_DEFER_XYZ && LAGI_FIELD_SUBDIV_CACHE
+            if(pendingUv(p)) {
+                const int binding=tryResidentModels?residentPolygonBinding[p]:-1;
+                if(binding<0 || !residentBindings[static_cast<std::size_t>(binding)].geometry)
+                    restoreUv(p);
+            }
+#endif
             const auto& a =
                 model.vertices[p * 6u + cornerVertex[0]];
             const auto& b =
@@ -13983,6 +14032,9 @@ bool submit_vdp1_model(
                 bool restored=false;
                 std::uint64_t started=0;
                 for(std::size_t p=first;p<end;++p) {
+#if LAGI_FIELD_SUBDIV_CACHE
+                    restoreUv(p);
+#endif
                     if(!deferredXYZ[p])continue;
                     if(!restored) {
                         started=sceKernelGetProcessTimeWide();
@@ -14091,10 +14143,15 @@ bool submit_vdp1_model(
                             // requiring a GXM failure. A separate low-frequency
                             // sample from proof audit and binding timing.
                             const auto runEnd=runPolygon+run.count/neptune::kSubdivisionIndicesPerQuad;
-                            const bool forceFallback=residentSerial%120u==91u &&
+                            bool forceFallback=residentSerial%120u==91u &&
                                 std::any_of(deferredXYZ.begin()+runPolygon,
                                     deferredXYZ.begin()+runEnd,
                                     [](std::uint8_t v){return v!=0;});
+#if LAGI_FIELD_SUBDIV_CACHE
+                            if(residentSerial%120u==91u && !forceFallback)
+                                for(auto p=runPolygon;p<runEnd;++p)
+                                    if(pendingUv(p)) {forceFallback=true;break;}
+#endif
                             if(forceFallback) ++g_modelForcedFallbackRuns;
                             else
 #endif

@@ -91,6 +91,8 @@ At native transaction serial modulo 120 equal to 91, runs with deferred XYZ that
 
 ## 1D.3C.1 Direct resident certificate validation
 
+1D.3C.2 defers changed UV writes on reused static slots in field FULL. The slot records the requested dimensions and flip plus a pending bit. Exact resident certification can use that requested state. Audit frames, legacy/diagnostic draws, uncertified draws, crossing runs and binding fallback materialize the canonical UV template before reading or drawing the flattened slot. Only real writes stamp the revision. Fresh storage still initializes UVs in preparation. The existing forced fallback sample also exercises UV-only omissions. Compare deferredUVQuads against restoredUVQuads and check diagnostic-to-FULL switching.
+
 The 1D.3C.2 field FULL UV path retains slot tags through shrink/regrow when mapped geometry and initialized topology survive. A returning slot can skip nine UV-pair writes only when the existing storage and exact width, height and flip checks pass. Fresh storage clears tags. Other views retain their previous size policy. Compare UV slot hits, UV writes and subdivision preparation time on Garil visible-set changes. This is canonical slot reuse. Deferral for resident-only draws remains open.
 
 The render bridge now resolves the current model borrow, resource key and weak owner against one published snapshot lookup for both resident routes. The weak owner refers directly to the snapshot control block, avoiding an intermediate strong alias. The model borrow is frame-scoped. Persistent allocations retain only the versioned key, weak owner and exact certificate as before. The owner lookup counter now includes candidates rejected by the snapshot shape check.
