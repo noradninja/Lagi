@@ -13071,11 +13071,19 @@ bool submit_vdp1_model(
                     state.billboard || liveTownSubmissionIsDynamic(source) ||
                     state.animatedColorCount || state.localCoordinatesX!=176 ||
                     state.localCoordinatesY!=112)continue;
+                const bool staticRange=range.first<g_liveTownStaticPolygonCount &&
+                    range.count<=g_liveTownStaticPolygonCount-range.first;
+                // Check pending canonical position work during the existing
+                // visibility walk instead of traversing the range again.
+                bool needsCertificate=g_liveTownStaticRebuilt || auditResident;
+                const bool checkPositionValidity=staticRange && !needsCertificate;
                 bool full=true;
                 for(std::size_t p=range.first;p<range.first+range.count;++p) {
                     if(!g_liveTownGouraudPrep[p].visible ||
                         model.polygonTextureIndices[p]>=bucketCount ||
                         residentPolygonBinding[p]>=0) { full=false;break; }
+                    if(checkPositionValidity && !g_sceneSubdivPositionValid[p])
+                        needsCertificate=true;
                 }
                 if(!full) { ++g_modelResidentVisibilityRejected;continue; }
                 const auto index=static_cast<std::uint32_t>(source.adaptedModelIndex);
@@ -13096,12 +13104,6 @@ bool submit_vdp1_model(
                 binding.owner=resource.owner;
                 // Certificates initially target the static prefix on rebuilds
                 // or outstanding invalid slots. Audits force canonical writes.
-                bool needsCertificate=g_liveTownStaticRebuilt || auditResident;
-                const bool staticRange=range.first<g_liveTownStaticPolygonCount &&
-                    range.count<=g_liveTownStaticPolygonCount-range.first;
-                if(staticRange && !needsCertificate)
-                    for(std::size_t p=range.first;p<range.first+range.count;++p)
-                        if(!g_sceneSubdivPositionValid[p]) {needsCertificate=true;break;}
                 if(staticRange && needsCertificate &&
                     !g_residentModelGeometry.proofFailed() &&
                     !g_residentModelGeometry.certificateFailed()) {
