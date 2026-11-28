@@ -6781,6 +6781,11 @@ bool prepare_vdp1_model(
                 const std::uint64_t subdivBuildStartUs =
                     sceKernelGetProcessTimeWide();
 #if NEPTUNE_SPLIT_SUBDIV_STREAMS
+#if NEPTUNE_RESIDENT_GEOMETRY_PROOFS
+                // Fresh subdivision storage/association: fail back to exact
+                // comparisons until every slot in the interval is stamped.
+                if(!reuseGeometry) g_modelGeometryRevisions.invalidate();
+#endif
                 if (!reuseGeometry) g_splitMirrorsReady=g_splitGeometry && g_splitShade &&
                     g_vdp1SubdivVertexCapacity<=kSplitVertexCount;
                 else if(g_vdp1SubdivVertexCapacity>kSplitVertexCount) g_splitMirrorsReady=false;
@@ -6940,6 +6945,10 @@ bool prepare_vdp1_model(
                         }
 #endif
                     }
+#if NEPTUNE_RESIDENT_GEOMETRY_PROOFS
+                    // UV and any initial XYZ writes above share one stamp.
+                    if(g_splitMirrorsReady) g_modelGeometryRevisions.wrote(p);
+#endif
                     uvState = {texture.width, texture.height, flip};
 
                     const unsigned int quadIndexBase = p * 24u;
@@ -13162,6 +13171,9 @@ bool submit_vdp1_model(
                     g_vdp1SubdivVertices[baseVertex+i]=readPrimarySubdivisionVertex(baseVertex+i);
 #endif
             }
+#if NEPTUNE_RESIDENT_GEOMETRY_PROOFS
+            if(g_splitMirrorsReady && updatePosition) g_modelGeometryRevisions.wrote(p);
+#endif
             if (updateShade) {
                 shadeState.cornerBits=shadeBits;
                 shadeState.valid=true;
@@ -13689,7 +13701,12 @@ bool submit_vdp1_model(
                         sizeof(neptune::SubdivisionGeometryVertex);
                     const auto allocation=g_residentModelGeometry.acquire(arena,base,key,
                         resource.owner,g_splitGeometry+range.first*neptune::kSubdivisionVerticesPerQuad,
-                        bytes,residentSerial);
+                        bytes,residentSerial
+#if NEPTUNE_RESIDENT_GEOMETRY_PROOFS
+                        ,g_modelGeometryRevisions.proof(range.first,range.count),
+                        residentSerial%120u==1u
+#endif
+                    );
                     if(!allocation) continue;
                     const auto bindingIndex=static_cast<int>(residentBindings.size());
                     residentBindings.push_back({range.first,range.count,

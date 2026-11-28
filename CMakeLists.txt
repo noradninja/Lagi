@@ -233,6 +233,10 @@ option(NEPTUNE_RESIDENT_SUBDIV_INDICES "Use immutable mapped subdivision indices
 option(NEPTUNE_SPLIT_SUBDIV_STREAMS "Bind independent geometry and Gouraud shade streams" OFF)
 option(NEPTUNE_SPLIT_SUBDIV_PRIMARY "Write canonical subdivision payloads only to split streams when available" OFF)
 option(NEPTUNE_RESIDENT_MODEL_GEOMETRY "Experimental immutable model XYZ/UV resident draws" OFF)
+option(NEPTUNE_RESIDENT_GEOMETRY_PROOFS "Skip resident comparisons with audited canonical slot revisions" OFF)
+if(NEPTUNE_RESIDENT_GEOMETRY_PROOFS AND NOT NEPTUNE_RESIDENT_MODEL_GEOMETRY)
+ message(FATAL_ERROR "Resident geometry proofs require resident model geometry")
+endif()
 if(NEPTUNE_RESIDENT_MODEL_GEOMETRY AND NOT NEPTUNE_SPLIT_SUBDIV_PRIMARY)
  message(FATAL_ERROR "Resident model geometry requires primary split subdivision streams")
 endif()
@@ -8104,6 +8108,7 @@ target_compile_definitions(lagi PRIVATE LAGI_FIELD_CRAM_REVERSE_INDEX=$<BOOL:${L
  target_compile_definitions(lagi PRIVATE NEPTUNE_SPLIT_SUBDIV_STREAMS=$<BOOL:${NEPTUNE_SPLIT_SUBDIV_STREAMS}>)
  target_compile_definitions(lagi PRIVATE NEPTUNE_SPLIT_SUBDIV_PRIMARY=$<BOOL:${NEPTUNE_SPLIT_SUBDIV_PRIMARY}>)
  target_compile_definitions(lagi PRIVATE NEPTUNE_RESIDENT_MODEL_GEOMETRY=$<BOOL:${NEPTUNE_RESIDENT_MODEL_GEOMETRY}>)
+ target_compile_definitions(lagi PRIVATE NEPTUNE_RESIDENT_GEOMETRY_PROOFS=$<BOOL:${NEPTUNE_RESIDENT_GEOMETRY_PROOFS}>)
 # Temporary bring-up aid only. The long-term target is the complete Azel
 # runtime graph, not a Ruins-only binary. While enabled, this trims unreachable
 # code so adapter work can proceed against the first playable scene without
