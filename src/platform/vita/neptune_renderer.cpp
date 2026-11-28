@@ -6805,6 +6805,12 @@ bool prepare_vdp1_model(
 #endif
                 if (!reuseGeometry)
                     g_sceneSubdivUvStates.clear();
+#if LAGI_FIELD_SUBDIV_CACHE
+                // Field FULL retains initialized topology through a shrink.
+                // The mapped UV bytes in those inactive slots survive too.
+                // Keep their exact tags until the storage is replaced.
+                if(!fieldTemplates || model.polygonCount>g_sceneSubdivUvStates.size())
+#endif
                 g_sceneSubdivUvStates.resize(model.polygonCount);
 
                 for (unsigned int p = 0;
