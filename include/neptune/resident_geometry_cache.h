@@ -1,6 +1,7 @@
 #pragma once
 #include "neptune/geometry_arena.h"
 #include "neptune/geometry_payload_revision.h"
+#include "neptune/resident_geometry_dependencies.h"
 #include "neptune/geometry_resource_key.h"
 #include <cstring>
 #include <memory>
@@ -20,6 +21,7 @@ public:
     struct Stats {
         unsigned hits=0, uploads=0, mismatches=0, skipped=0, retired=0;
         unsigned proofHits=0, audits=0, proofFaults=0;
+        unsigned certifiedHits=0, certificates=0, certificateRejects=0;
         std::uint64_t comparedBytes=0, uploadedBytes=0, avoidedCompareBytes=0;
     };
     Range acquire(Arena& arena, unsigned char* base,
@@ -83,11 +85,59 @@ public:
             ++stats_.skipped;
             return {};
         }
-        entries_.emplace(key,Entry{range,std::move(owner),serial,proof});
+        entries_.emplace(key,Entry{range,std::move(owner),serial,proof,{}});
         ++stats_.uploads;
         stats_.uploadedBytes+=bytes;
         return range;
     }
+
+    // Preflight before canonical XYZ generation. Compare CPU-side inputs
+    // exactly; neither flattened slot identity nor a hash is sufficient.
+    // Never expose an address before marking the range used by this scene.
+    Range findCertified(Arena& arena,const GeometryRepresentationKey& key,
+        const std::weak_ptr<const void>& owner,const ResidentGeometryDependencies& deps,
+        std::size_t bytes,std::uint64_t serial)
+    {
+        if(proofFailed_ || certificateFailed_ || !key.valid() || owner.expired() ||
+            deps.empty() || !serial) return {};
+        auto it=entries_.find(key);
+        if(it==entries_.end()) return {};
+        auto& e=it->second;
+        if(e.owner.expired() || owner.owner_before(e.owner) ||
+            e.owner.owner_before(owner) || e.range.bytes!=bytes ||
+            e.dependencies!=deps || !arena.markUsed(e.range,serial)) return {};
+        e.lastUse=serial;
+        ++stats_.certifiedHits;
+        return e.range;
+    }
+
+    // Certify only a live range returned by acquire, after the canonical
+    // route has established its bytes. Do not let a stale Range ID attach
+    // dependencies to a replacement allocation.
+    template<class Fill>
+    bool certify(const GeometryRepresentationKey& key,Range range,
+        const unsigned char* base,const ResidentGeometryDependencies& deps,Fill fill)
+    {
+        if(proofFailed_ || certificateFailed_ || !base || deps.empty()) return false;
+        auto it=entries_.find(key);
+        if(it==entries_.end() || it->second.range.id!=range.id ||
+            it->second.range.offset!=range.offset ||
+            it->second.range.bytes!=range.bytes) return false;
+        auto& e=it->second;
+        if(e.dependencies==deps) return true;
+        const auto* vertices=reinterpret_cast<const SubdivisionGeometryVertex*>(base+range.offset);
+        if(!verifyResidentDependencies(deps,vertices,range.bytes,fill)) {
+            ++stats_.certificateRejects;
+            // An unsupported representation stays canonical. A failed
+            // certificate does not invalidate unrelated certified ranges.
+            return false;
+        }
+        e.dependencies=deps;
+        ++stats_.certificates;
+        return true;
+    }
+    bool certificateFailed() const noexcept { return certificateFailed_; }
+    void disableCertificates() noexcept { certificateFailed_=true; }
 
     // Periodic bounded admission pressure relief. Current transaction
     // ranges are pinned even if producer ownership has already ended.
@@ -113,7 +163,7 @@ public:
     // Only after the consuming GPU context has been destroyed. The owner
     // then resets the entire arena; never use this as a live eviction API.
     bool proofFailed() const noexcept { return proofFailed_; }
-    void abandonAfterContextDestruction() { entries_.clear(); stats_={}; proofFailed_=false; }
+    void abandonAfterContextDestruction() { entries_.clear(); stats_={}; proofFailed_=false; certificateFailed_=false; }
 
 private:
     struct Entry {
@@ -121,10 +171,11 @@ private:
         std::weak_ptr<const void> owner;
         std::uint64_t lastUse;
         GeometryPayloadProof proof;
+        ResidentGeometryDependencies dependencies;
     };
     std::unordered_map<GeometryRepresentationKey,Entry,
         GeometryRepresentationKeyHash> entries_;
     Stats stats_{};
-    bool proofFailed_=false;
+    bool proofFailed_=false, certificateFailed_=false;
 };
 } // namespace neptune

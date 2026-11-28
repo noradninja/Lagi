@@ -69,5 +69,36 @@ int main() {
         assert(proofCache.acquire(proofArena,storage.data(),key,owner,changed.data(),changed.size(),1,stamp).id==q.id);
         assert(proofCache.stats().proofHits==1);
     }
+    {
+        neptune::GeometryArena<8> a(1024);
+        neptune::ResidentGeometryCache<8,4> c;
+        alignas(neptune::SubdivisionGeometryVertex) unsigned char data[1024]{};
+        neptune::ResidentGeometryDependencies deps(1);
+        deps[0].width=deps[0].height=2;
+        auto fill=[](float a,float b,float c,float d,float* out) {
+            out[0]=a;out[2]=b;out[8]=c;out[6]=d;
+            out[1]=(a+b)*0.5f;out[3]=(a+d)*0.5f;
+            out[5]=(b+c)*0.5f;out[7]=(d+c)*0.5f;
+            out[4]=(out[1]+out[7])*0.5f;
+        };
+        neptune::SubdivisionGeometryVertex v[9]{};
+        for(unsigned i=0;i<9;++i) v[i]={0,0,0,0.25f+0.25f*(i%3),0.25f+0.25f*(i/3)};
+        auto r=c.acquire(a,data,key,owner,v,sizeof(v),1);
+        assert(r && !c.findCertified(a,key,owner,deps,sizeof(v),1));
+        assert(c.certify(key,r,data,deps,fill));
+        assert(c.findCertified(a,key,owner,deps,sizeof(v),1).id==r.id);
+        auto changed=deps; changed[0].flip=1;
+        assert(!c.findCertified(a,key,owner,changed,sizeof(v),1));
+        assert(!c.certify(key,r,data,changed,fill));
+        assert(c.findCertified(a,key,owner,deps,sizeof(v),1).id==r.id);
+        v[0].x=1;
+        auto replacement=c.acquire(a,data,key,owner,v,sizeof(v),1);
+        assert(replacement && replacement.id!=r.id);
+        assert(!c.certify(key,r,data,deps,fill));
+        assert(!c.findCertified(a,key,owner,deps,sizeof(v),1));
+        assert(c.stats().certifiedHits==2 && c.stats().certificates==1);
+        c.disableCertificates();
+        assert(c.certificateFailed());
+    }
     std::puts("PASS Neptune immutable resident geometry cache");
 }
