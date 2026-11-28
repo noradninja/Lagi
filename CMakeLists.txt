@@ -8174,6 +8174,11 @@ if(LAGI_RECORD_AZEL_INPUT)
 endif()
 target_include_directories(lagi PRIVATE "${CMAKE_BINARY_DIR}" "${CMAKE_SOURCE_DIR}/src/integration")
 target_link_libraries(lagi m SceAudio_stub SceCtrl_stub SceDisplay_stub SceGxm_stub SceKernelThreadMgr_stub SceProcessmgr_stub SceSysmem_stub SceSysmodule_stub)
+# VitaSDK libstdc++ uses a weak pthread_cancel reference to choose atomic
+# shared/weak ownership updates. Native sceKernel threads don't pull pthread
+# from its archive by themselves. Link the runtime as a unit so the probe and
+# the other weak gthread operations resolve together.
+target_link_libraries(lagi "-Wl,--whole-archive" pthread "-Wl,--no-whole-archive")
 if(LAGI_BATTLE_NATIVE_BUILD)
  target_sources(lagi PRIVATE src/integration/lagi_battle_projectile_vita.cpp)
  target_sources(lagi PRIVATE src/integration/lagi_garil_story_worm.cpp)

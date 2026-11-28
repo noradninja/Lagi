@@ -91,6 +91,8 @@ At native transaction serial modulo 120 equal to 91, runs with deferred XYZ that
 
 ## 1D.3C.1 Direct resident certificate validation
 
+The battle crash capture for `0d63a38` put the render PC at a data address equal to r2. The render LR returns immediately after `blx r2` in the geometry observer's inlined weak-reference release. The main-thread PC was in the battle dragon update at the same time. The Vita executable left libstdc++'s weak `pthread_cancel` threading probe unresolved even though Azel and Neptune use separate native kernel threads. The CMake link now includes the VitaSDK pthread implementation so shared and weak reference counts select the atomic path. This fixes a verified build defect and addresses the suspected lifetime failure. Hardware verification must replay battle, return to flight, and the Valley exit with geometry observation still enabled.
+
 Roadmap 1D.3C.1 starts by validating directly against the persistent resident certificate. Each canonical quad is compared in order against the stored exact dependency, with key, owner, size and epoch checks in the resident cache. Only misses build a temporary dependency vector for certification after canonical generation. This retains canonical flattened input authority after the earlier model-derived descriptor regression. Snapshot lookup and per-quad validation remain in this step. Hardware checks include preflight time, certified audit and forced fallback coverage, and zero certificate, proof, binding or epoch faults.
 
 ## Shared native-scene static rebuild lighting
