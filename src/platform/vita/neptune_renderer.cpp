@@ -13013,6 +13013,121 @@ bool submit_vdp1_model(
                 g_viewMode,double(circleHeightOffset),unsigned(circleIdentified),
                 circleMaterialMatches);
         }
+#if NEPTUNE_RESIDENT_GEOMETRY_PREFLIGHT
+        // Transaction-local descriptors are built once, before any XYZ
+        // generation. Do not retain naked GPU pointers across frames.
+        struct ResidentModelBinding {
+            std::size_t first=0,count=0;
+            const neptune::SubdivisionGeometryVertex* geometry=nullptr;
+            const neptune::SubdivisionGeometryVertex* auditGeometry=nullptr;
+            neptune::GeometryRepresentationKey key{};
+            std::weak_ptr<const void> owner;
+            neptune::ResidentGeometryDependencies dependencies;
+        };
+        static std::vector<ResidentModelBinding> residentBindings;
+        static std::vector<int> residentPolygonBinding;
+        residentBindings.clear();
+        residentPolygonBinding.clear();
+        const auto residentSerial=g_geometrySubmissionEpoch.active();
+        const bool auditResident=residentSerial%120u==1u;
+        const bool tryResidentModels=primary && useSplitStreams &&
+            subdividedTexturedLit && g_residentVdp1Model==ResidentVdp1Model::LiveTown &&
+            g_residentTopology && model.polygonCount<=neptune::kSubdivisionMaxQuads &&
+            sceneStaticPositions && g_viewMode==7 && !g_fieldProbeActive &&
+            residentSerial && g_geometryPhysicalRanges;
+        if(tryResidentModels) {
+            const auto started=sceKernelGetProcessTimeWide();
+            auto& arena=*g_geometryPhysicalRanges;
+            auto* base=static_cast<unsigned char*>(g_geometryArenaMemory);
+            if(auditResident)g_residentModelGeometry.sweep(arena,residentSerial);
+            residentPolygonBinding.assign(model.polygonCount,-1);
+            const auto& sources=azel_bridge::published_submissions();
+            for(const auto& range:g_sceneSubmissionRanges) {
+                ++g_modelResidentCandidates;
+                if(!range.count || range.first>=model.polygonCount ||
+                    range.count>model.polygonCount-range.first ||
+                    range.azelOrder>=sources.size())continue;
+                const auto& source=sources[range.azelOrder];
+                const auto& state=source.state;
+                if(source.adaptedModelIndex<0 || !state.hasModelMatrix ||
+                    state.billboard || liveTownSubmissionIsDynamic(source) ||
+                    state.animatedColorCount || state.localCoordinatesX!=176 ||
+                    state.localCoordinatesY!=112)continue;
+                bool full=true;
+                for(std::size_t p=range.first;p<range.first+range.count;++p) {
+                    if(!g_liveTownGouraudPrep[p].visible ||
+                        model.polygonTextureIndices[p]>=bucketCount ||
+                        residentPolygonBinding[p]>=0) { full=false;break; }
+                }
+                if(!full) { ++g_modelResidentVisibilityRejected;continue; }
+                const auto index=static_cast<std::uint32_t>(source.adaptedModelIndex);
+                const auto* snapshot=azel_bridge::published_adapted_model(index);
+                if(!snapshot || snapshot->polygons.size()!=range.count ||
+                    (snapshot->polygons.size()==6u && snapshot->vertices.size()==36u))continue;
+                ++g_modelResidentOwnerLookups;
+                const auto resource=azel_bridge::published_geometry_resource(index,source.modelGeneration);
+                if(!resource.key.valid())continue;
+                ++g_modelResidentEligible;
+                ResidentModelBinding binding{};
+                binding.first=range.first;binding.count=range.count;
+                binding.key.source=resource.key;
+                binding.key.layout=2u;
+                binding.key.coordinateConvention=1u;
+                binding.key.space=neptune::GeometrySpace::Transformed;
+                std::copy_n(state.modelMatrix,12,binding.key.transform.begin());
+                binding.owner=resource.owner;
+                // Certificates initially target the static prefix on rebuilds
+                // or outstanding invalid slots. Audits force canonical writes.
+                bool needsCertificate=g_liveTownStaticRebuilt || auditResident;
+                const bool staticRange=range.first<g_liveTownStaticPolygonCount &&
+                    range.count<=g_liveTownStaticPolygonCount-range.first;
+                if(staticRange && !needsCertificate)
+                    for(std::size_t p=range.first;p<range.first+range.count;++p)
+                        if(!g_sceneSubdivPositionValid[p]) {needsCertificate=true;break;}
+                if(staticRange && needsCertificate &&
+                    !g_residentModelGeometry.proofFailed() &&
+                    !g_residentModelGeometry.certificateFailed()) {
+                    ++g_modelPreflightCandidates;
+                    binding.dependencies.reserve(range.count);
+                    for(std::size_t p=range.first;p<range.first+range.count;++p) {
+                        const auto textureIndex=model.polygonTextureIndices[p];
+                        if(textureIndex>=model.textureCount ||
+                            p>=g_sceneSubdivUvStates.size()) {binding.dependencies.clear();break;}
+                        const auto& texture=model.textures[textureIndex];
+                        const auto& uv=g_sceneSubdivUvStates[p];
+                        const unsigned flip=model.polygons[p].textureFlip()&3u;
+                        if(!texture.width || !texture.height ||
+                            uv.width!=texture.width || uv.height!=texture.height ||
+                            uv.flip!=flip) {binding.dependencies.clear();break;}
+                        neptune::ResidentQuadDependency dep{};
+                        dep.width=texture.width;dep.height=texture.height;dep.flip=flip;
+                        for(unsigned c=0;c<4;++c) {
+                            const auto& v=model.vertices[p*6u+cornerVertex[c]];
+                            dep.xyz[c*3u]=v.x;dep.xyz[c*3u+1u]=v.y;dep.xyz[c*3u+2u]=v.z;
+                        }
+                        binding.dependencies.push_back(dep);
+                    }
+                    const auto bytes=range.count*neptune::kSubdivisionVerticesPerQuad*
+                        sizeof(neptune::SubdivisionGeometryVertex);
+                    const auto allocation=g_residentModelGeometry.findCertified(arena,
+                        binding.key,binding.owner,binding.dependencies,bytes,residentSerial);
+                    if(allocation) {
+                        // This checkpoint still generates all canonical bytes.
+                        // Preflight is audited before it can authorize omission.
+                        binding.auditGeometry=reinterpret_cast<const neptune::SubdivisionGeometryVertex*>(
+                            base+allocation.offset);
+                    }
+                }
+                const auto bindingIndex=static_cast<int>(residentBindings.size());
+                residentBindings.push_back(std::move(binding));
+                for(std::size_t p=range.first;p<range.first+range.count;++p)
+                    residentPolygonBinding[p]=bindingIndex;
+            }
+            const auto elapsed=sceKernelGetProcessTimeWide()-started;
+            g_modelPreflightUs+=elapsed;
+            g_modelResidentPrepareUs+=elapsed;
+        }
+#endif
         for (unsigned int p = 0;
              p < static_cast<unsigned int>(model.polygonCount); ++p) {
             if (!g_liveTownGouraudPrep[p].visible)
@@ -13641,7 +13756,39 @@ bool submit_vdp1_model(
             if(useSplitStreams) ++g_splitDrawFrames;
             else ++g_splitFallbackFrames;
 #endif
-#if NEPTUNE_RESIDENT_MODEL_GEOMETRY
+#if NEPTUNE_RESIDENT_GEOMETRY_PREFLIGHT
+            // The same transaction-local bindings were selected before
+            // subdivision. Complete any canonical misses after payload prep.
+            if(tryResidentModels) {
+                const auto start=sceKernelGetProcessTimeWide();
+                auto& arena=*g_geometryPhysicalRanges;
+                auto* base=static_cast<unsigned char*>(g_geometryArenaMemory);
+                for(auto& binding:residentBindings) {
+                    if(binding.geometry) continue;
+                    const auto* canonical=g_splitGeometry+
+                        binding.first*neptune::kSubdivisionVerticesPerQuad;
+                    const auto bytes=binding.count*neptune::kSubdivisionVerticesPerQuad*
+                        sizeof(neptune::SubdivisionGeometryVertex);
+                    if(binding.auditGeometry) {
+                        ++g_modelPreflightAudits;
+                        if(std::memcmp(binding.auditGeometry,canonical,bytes)) {
+                            ++g_modelPreflightFaults;
+                            g_residentModelGeometry.disableCertificates();
+                        }
+                    }
+                    const auto allocation=g_residentModelGeometry.acquire(arena,base,
+                        binding.key,binding.owner,canonical,bytes,residentSerial,
+                        g_modelGeometryRevisions.proof(binding.first,binding.count),auditResident);
+                    if(!allocation) continue;
+                    binding.geometry=reinterpret_cast<const neptune::SubdivisionGeometryVertex*>(
+                        base+allocation.offset);
+                    if(!binding.dependencies.empty())
+                        g_residentModelGeometry.certify(binding.key,allocation,base,
+                            binding.dependencies,fillMidpointGrid3x3);
+                }
+                g_modelResidentPrepareUs+=sceKernelGetProcessTimeWide()-start;
+            }
+#elif NEPTUNE_RESIDENT_MODEL_GEOMETRY
             // Validation checkpoint: retain the canonical *fully visible*
             // static model XYZ/UV bytes. Do not change the existing preparation,
             // visibility, order, shade evaluation, or run coalescing.
@@ -13729,6 +13876,8 @@ bool submit_vdp1_model(
                 }
                 g_modelResidentPrepareUs+=sceKernelGetProcessTimeWide()-start;
             }
+#endif
+#if NEPTUNE_RESIDENT_MODEL_GEOMETRY
             // Both streams must use the same local index domain. On any
             // resident binding failure, restore BOTH original streams before
             // issuing the unchanged absolute-index fallback draw.
@@ -13811,7 +13960,7 @@ bool submit_vdp1_model(
                     if(bindingIndex>=0) {
                         const auto& binding=residentBindings[static_cast<std::size_t>(bindingIndex)];
                         std::size_t localIndex=0;
-                        if(neptune::localSubdivisionIndexOffset(binding.first,binding.count,
+                        if(binding.geometry && neptune::localSubdivisionIndexOffset(binding.first,binding.count,
                             run.firstIndex,run.count,localIndex)) {
                             if(bindModelStreams(binding.geometry,
                                 g_splitShade+binding.first*neptune::kSubdivisionVerticesPerQuad)) {
