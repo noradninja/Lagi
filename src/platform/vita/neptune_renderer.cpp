@@ -13026,7 +13026,9 @@ bool submit_vdp1_model(
         };
         static std::vector<ResidentModelBinding> residentBindings;
         static std::vector<int> residentPolygonBinding;
-        residentBindings.clear();
+        // Reuse scratch capacity. Only the active prefix is readable, and
+        // every active slot is reset before collecting canonical inputs.
+        std::size_t residentBindingCount=0;
         residentPolygonBinding.clear();
 #if NEPTUNE_RESIDENT_GEOMETRY_DEFER_XYZ
         // Only slots whose canonical XYZ was actually omitted are marked.
@@ -13077,7 +13079,14 @@ bool submit_vdp1_model(
                 const auto resource=azel_bridge::published_geometry_resource(index,source.modelGeneration);
                 if(!resource.key.valid())continue;
                 ++g_modelResidentEligible;
-                ResidentModelBinding binding{};
+                const auto bindingIndex=static_cast<int>(residentBindingCount++);
+                if(residentBindings.size()<residentBindingCount)
+                    residentBindings.emplace_back();
+                auto& binding=residentBindings[bindingIndex];
+                binding.geometry=nullptr;
+                binding.auditGeometry=nullptr;
+                binding.key={};
+                binding.dependencies.clear();
                 binding.first=range.first;binding.count=range.count;
                 binding.key.source=resource.key;
                 binding.key.layout=2u;
@@ -13132,8 +13141,6 @@ bool submit_vdp1_model(
 #endif
                     }
                 }
-                const auto bindingIndex=static_cast<int>(residentBindings.size());
-                residentBindings.push_back(std::move(binding));
                 for(std::size_t p=range.first;p<range.first+range.count;++p)
                     residentPolygonBinding[p]=bindingIndex;
             }
@@ -13797,7 +13804,8 @@ bool submit_vdp1_model(
                 const auto start=sceKernelGetProcessTimeWide();
                 auto& arena=*g_geometryPhysicalRanges;
                 auto* base=static_cast<unsigned char*>(g_geometryArenaMemory);
-                for(auto& binding:residentBindings) {
+                for(std::size_t i=0;i<residentBindingCount;++i) {
+                    auto& binding=residentBindings[i];
                     if(binding.geometry) continue;
                     const auto* canonical=g_splitGeometry+
                         binding.first*neptune::kSubdivisionVerticesPerQuad;
