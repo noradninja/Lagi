@@ -18,6 +18,21 @@ struct ResidentQuadDependency {
 };
 using ResidentGeometryDependencies=std::vector<ResidentQuadDependency>;
 
+// Materialize only XYZ from the canonical CPU-side inputs. UV and the
+// independent shade stream must remain untouched on fallback.
+template<class Fill>
+void restoreSubdivisionXYZ(SubdivisionGeometryVertex* destination,
+    const std::array<float,12>& corners,Fill fill)
+{
+    float x[9],y[9],z[9];
+    fill(corners[0],corners[3],corners[6],corners[9],x);
+    fill(corners[1],corners[4],corners[7],corners[10],y);
+    fill(corners[2],corners[5],corners[8],corners[11],z);
+    for(unsigned i=0;i<9;++i) {
+        destination[i].x=x[i];destination[i].y=y[i];destination[i].z=z[i];
+    }
+}
+
 // Independently reconstruct the bytes when certifying a resident allocation.
 // Use the renderer's canonical midpoint function, not approximate arithmetic.
 template<class Fill>

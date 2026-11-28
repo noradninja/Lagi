@@ -25,4 +25,12 @@ int main() {
     verts[4].x=3;
     assert(!neptune::verifyResidentDependencies(deps,verts,sizeof(verts),midpoint));
     assert(!neptune::verifyResidentDependencies(deps,verts,sizeof(verts)-1,midpoint));
+    neptune::restoreSubdivisionXYZ(verts,d.xyz,midpoint);
+    assert(neptune::verifyResidentDependencies(deps,verts,sizeof(verts),midpoint));
+    auto translated=d;
+    for(unsigned i=0;i<4;++i)translated.xyz[i*3]+=7.f;
+    neptune::restoreSubdivisionXYZ(verts,translated.xyz,midpoint);
+    assert(verts[0].x==7.f && verts[8].x==9.f);
+    assert(verts[0].u==0.25f && verts[8].u==0.75f);
+    assert(neptune::verifyResidentDependencies({translated},verts,sizeof(verts),midpoint));
 }

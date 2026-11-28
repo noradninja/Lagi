@@ -13028,6 +13028,12 @@ bool submit_vdp1_model(
         static std::vector<int> residentPolygonBinding;
         residentBindings.clear();
         residentPolygonBinding.clear();
+#if NEPTUNE_RESIDENT_GEOMETRY_DEFER_XYZ
+        // Only slots whose canonical XYZ was actually omitted are marked.
+        // A deferred slot must never be treated as valid flattened storage.
+        static std::vector<std::uint8_t> deferredXYZ;
+        deferredXYZ.clear();
+#endif
         const auto residentSerial=g_geometrySubmissionEpoch.active();
         const bool auditResident=residentSerial%120u==1u;
         const bool tryResidentModels=primary && useSplitStreams &&
@@ -13041,6 +13047,9 @@ bool submit_vdp1_model(
             auto* base=static_cast<unsigned char*>(g_geometryArenaMemory);
             if(auditResident)g_residentModelGeometry.sweep(arena,residentSerial);
             residentPolygonBinding.assign(model.polygonCount,-1);
+#if NEPTUNE_RESIDENT_GEOMETRY_DEFER_XYZ
+            deferredXYZ.assign(model.polygonCount,0u);
+#endif
             const auto& sources=azel_bridge::published_submissions();
             for(const auto& range:g_sceneSubmissionRanges) {
                 ++g_modelResidentCandidates;
@@ -13112,10 +13121,15 @@ bool submit_vdp1_model(
                     const auto allocation=g_residentModelGeometry.findCertified(arena,
                         binding.key,binding.owner,binding.dependencies,bytes,residentSerial);
                     if(allocation) {
-                        // This checkpoint still generates all canonical bytes.
-                        // Preflight is audited before it can authorize omission.
-                        binding.auditGeometry=reinterpret_cast<const neptune::SubdivisionGeometryVertex*>(
+                        const auto* resident=reinterpret_cast<const neptune::SubdivisionGeometryVertex*>(
                             base+allocation.offset);
+#if NEPTUNE_RESIDENT_GEOMETRY_DEFER_XYZ
+                        // Never omit canonical writes on audit frames.
+                        if(!auditResident) binding.geometry=resident;
+                        else binding.auditGeometry=resident;
+#else
+                        binding.auditGeometry=resident;
+#endif
                     }
                 }
                 const auto bindingIndex=static_cast<int>(residentBindings.size());
@@ -13181,6 +13195,23 @@ bool submit_vdp1_model(
             }
 #endif
 
+#if NEPTUNE_RESIDENT_GEOMETRY_DEFER_XYZ
+            if(tryResidentModels && updatePosition && !auditResident) {
+                const auto index=residentPolygonBinding[p];
+                if(index>=0 && residentBindings[static_cast<std::size_t>(index)].geometry) {
+                    updatePosition=false;
+                    deferredXYZ[p]=1u;
+                    ++g_modelDeferredXYZQuads;
+                    // Existing field-slot bookkeeping may have remembered the
+                    // new corners above. They are NOT present in this slot.
+#if LAGI_FIELD_SUBDIV_CACHE
+                    if(p<g_fieldSubdivPositionSlots.size())
+                        g_fieldSubdivPositionSlots[p].invalidate();
+#endif
+                    g_sceneSubdivPositionValid[p]=0u;
+                }
+            }
+#endif
             // Compare authored corner bits in CPU memory. Identical inputs
             // produce identical midpoint shade payloads; avoid reading the
             // GPU-mapped stream merely to decide whether to write it again.
@@ -13296,8 +13327,11 @@ bool submit_vdp1_model(
             } else {
                 ++g_profileSubdivShadeReusedQuads;
             }
-            if (sceneStaticPositions && p < g_sceneSubdivPositionValid.size())
-                g_sceneSubdivPositionValid[p] = 1u;
+            if (sceneStaticPositions && p < g_sceneSubdivPositionValid.size()
+#if NEPTUNE_RESIDENT_GEOMETRY_DEFER_XYZ
+                && (!tryResidentModels || !deferredXYZ[p])
+#endif
+            ) g_sceneSubdivPositionValid[p] = 1u;
 
             if (g_fieldProbeActive && model.vertices ==
                     g_sceneCpuMesh.vertices.data()) {
@@ -13904,6 +13938,35 @@ bool submit_vdp1_model(
                 return true;
             };
 #endif
+#if NEPTUNE_RESIDENT_GEOMETRY_DEFER_XYZ
+            // Ordered runs may cross a model boundary or fail a stream bind.
+            // Regenerate only the omitted canonical slots of that fallback
+            // run, from authoritative CPU corners, before its absolute draw.
+            // Each replayed polygon appears once; previously queued draws
+            // never reference these omitted flattened slots.
+            const auto restoreDeferredRun=[&](unsigned firstIndex,unsigned count) {
+                if(!tryResidentModels)return;
+                const auto first=firstIndex/neptune::kSubdivisionIndicesPerQuad;
+                const auto end=first+count/neptune::kSubdivisionIndicesPerQuad;
+                for(std::size_t p=first;p<end;++p) {
+                    if(!deferredXYZ[p])continue;
+                    const auto started=sceKernelGetProcessTimeWide();
+                    std::array<float,12> corners{};
+                    for(unsigned c=0;c<4;++c) {
+                        const auto& v=model.vertices[p*6u+cornerVertex[c]];
+                        corners[c*3u]=v.x;corners[c*3u+1u]=v.y;corners[c*3u+2u]=v.z;
+                    }
+                    neptune::restoreSubdivisionXYZ(
+                        g_splitGeometry+p*neptune::kSubdivisionVerticesPerQuad,
+                        corners,fillMidpointGrid3x3);
+                    g_modelGeometryRevisions.wrote(p);
+                    g_sceneSubdivPositionValid[p]=1u;
+                    deferredXYZ[p]=0u;
+                    ++g_modelRestoredXYZQuads;
+                    g_modelRestoreXYZUs+=sceKernelGetProcessTimeWide()-started;
+                }
+            };
+#endif
             const std::uint64_t drawStart=sceKernelGetProcessTimeWide();
             for(const auto& run:orderedRuns) {
                 const unsigned texture=run.texture;
@@ -13960,7 +14023,12 @@ bool submit_vdp1_model(
                     if(bindingIndex>=0) {
                         const auto& binding=residentBindings[static_cast<std::size_t>(bindingIndex)];
                         std::size_t localIndex=0;
-                        if(binding.geometry && neptune::localSubdivisionIndexOffset(binding.first,binding.count,
+                        if(binding.geometry
+#if NEPTUNE_RESIDENT_GEOMETRY_DEFER_XYZ
+                            && !g_residentModelGeometry.certificateFailed()
+                            && !g_residentModelGeometry.proofFailed()
+#endif
+                            && neptune::localSubdivisionIndexOffset(binding.first,binding.count,
                             run.firstIndex,run.count,localIndex)) {
                             if(bindModelStreams(binding.geometry,
                                 g_splitShade+binding.first*neptune::kSubdivisionVerticesPerQuad)) {
@@ -13971,6 +14039,9 @@ bool submit_vdp1_model(
                     }
                     if(!residentDraw) {
                         ++g_modelResidentFallbackRuns;
+#if NEPTUNE_RESIDENT_GEOMETRY_DEFER_XYZ
+                        restoreDeferredRun(run.firstIndex,run.count);
+#endif
                         if(!bindModelStreams(g_splitGeometry,g_splitShade)) {
                             ++g_modelResidentBindFailures;
                             faultGeometryEpoch();
