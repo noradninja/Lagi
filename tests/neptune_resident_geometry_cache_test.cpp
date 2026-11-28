@@ -44,5 +44,30 @@ int main() {
     cache.sweep(arena,4,0);
     assert(cache.size()==0 && arena.used()==128); // Still in flight.
     assert(arena.completeThrough(3) && arena.used()==64);
+    {
+        neptune::GeometryArena<8> proofArena(512);
+        neptune::ResidentGeometryCache<8,4> proofCache;
+        neptune::GeometryPayloadRevisions<8> revisions;
+        revisions.wrote(0);
+        auto stamp=revisions.proof(0,1);
+        auto p=proofCache.acquire(proofArena,storage.data(),key,owner,first.data(),first.size(),1,stamp);
+        assert(p);
+        auto hit=proofCache.acquire(proofArena,storage.data(),key,owner,first.data(),first.size(),1,stamp);
+        assert(hit.id==p.id && proofCache.stats().proofHits==1);
+        assert(proofCache.stats().comparedBytes==0);
+        assert(proofCache.stats().avoidedCompareBytes==first.size());
+        revisions.wrote(0);
+        stamp=revisions.proof(0,1);
+        assert(proofCache.acquire(proofArena,storage.data(),key,owner,first.data(),first.size(),1,stamp).id==p.id);
+        assert(proofCache.stats().comparedBytes==first.size());
+        // Deliberately violate the stamp contract during an audit: fault,
+        // replace (do not overwrite), and disable proof shortcuts.
+        auto q=proofCache.acquire(proofArena,storage.data(),key,owner,changed.data(),changed.size(),1,stamp,true);
+        assert(q && q.id!=p.id && proofCache.proofFailed());
+        assert(proofCache.stats().proofFaults==1 && proofCache.stats().audits==1);
+        assert(storage[p.offset]==0x41 && storage[q.offset]==0x52);
+        assert(proofCache.acquire(proofArena,storage.data(),key,owner,changed.data(),changed.size(),1,stamp).id==q.id);
+        assert(proofCache.stats().proofHits==1);
+    }
     std::puts("PASS Neptune immutable resident geometry cache");
 }

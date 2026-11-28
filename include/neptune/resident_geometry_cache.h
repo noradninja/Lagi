@@ -1,5 +1,6 @@
 #pragma once
 #include "neptune/geometry_arena.h"
+#include "neptune/geometry_payload_revision.h"
 #include "neptune/geometry_resource_key.h"
 #include <cstring>
 #include <memory>
@@ -18,11 +19,13 @@ public:
     using Range=typename Arena::Range;
     struct Stats {
         unsigned hits=0, uploads=0, mismatches=0, skipped=0, retired=0;
-        std::uint64_t comparedBytes=0, uploadedBytes=0;
+        unsigned proofHits=0, audits=0, proofFaults=0;
+        std::uint64_t comparedBytes=0, uploadedBytes=0, avoidedCompareBytes=0;
     };
     Range acquire(Arena& arena, unsigned char* base,
         const GeometryRepresentationKey& key, std::weak_ptr<const void> owner,
-        const void* source, std::size_t bytes, std::uint64_t serial)
+        const void* source, std::size_t bytes, std::uint64_t serial,
+        GeometryPayloadProof proof={}, bool audit=false)
     {
         if (!base || !key.valid() || owner.expired() || !source || !bytes ||
             bytes>arena.capacity() || !serial) {
@@ -35,13 +38,28 @@ public:
                 !it->second.owner.owner_before(owner);
             const auto range=it->second.range;
             if(sameOwner && !it->second.owner.expired() && range.bytes==bytes) {
-                stats_.comparedBytes+=bytes;
-                if(std::memcmp(base+range.offset,source,bytes)==0) {
+                const bool trusted=!proofFailed_ && proof && proof==it->second.proof;
+                bool matches=false;
+                if(trusted && !audit) {
+                    matches=true;
+                    ++stats_.proofHits;
+                    stats_.avoidedCompareBytes+=bytes;
+                } else {
+                    stats_.comparedBytes+=bytes;
+                    if(trusted) ++stats_.audits;
+                    matches=std::memcmp(base+range.offset,source,bytes)==0;
+                    if(trusted && !matches) {
+                        ++stats_.proofFaults;
+                        proofFailed_=true; // Never trust another proof in this arena.
+                    }
+                }
+                if(matches) {
                     if(!arena.markUsed(range,serial)) {
                         ++stats_.skipped;
                         return {};
                     }
                     it->second.lastUse=serial;
+                    it->second.proof=proof;
                     ++stats_.hits;
                     return range;
                 }
@@ -65,7 +83,7 @@ public:
             ++stats_.skipped;
             return {};
         }
-        entries_.emplace(key,Entry{range,std::move(owner),serial});
+        entries_.emplace(key,Entry{range,std::move(owner),serial,proof});
         ++stats_.uploads;
         stats_.uploadedBytes+=bytes;
         return range;
@@ -94,16 +112,19 @@ public:
     void resetStats() noexcept { stats_={}; }
     // Only after the consuming GPU context has been destroyed. The owner
     // then resets the entire arena; never use this as a live eviction API.
-    void abandonAfterContextDestruction() { entries_.clear(); stats_={}; }
+    bool proofFailed() const noexcept { return proofFailed_; }
+    void abandonAfterContextDestruction() { entries_.clear(); stats_={}; proofFailed_=false; }
 
 private:
     struct Entry {
         Range range;
         std::weak_ptr<const void> owner;
         std::uint64_t lastUse;
+        GeometryPayloadProof proof;
     };
     std::unordered_map<GeometryRepresentationKey,Entry,
         GeometryRepresentationKeyHash> entries_;
     Stats stats_{};
+    bool proofFailed_=false;
 };
 } // namespace neptune
