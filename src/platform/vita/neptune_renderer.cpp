@@ -13676,20 +13676,33 @@ bool submit_vdp1_model(
                         state.billboard || liveTownSubmissionIsDynamic(source) ||
                         state.animatedColorCount || state.localCoordinatesX!=176 ||
                         state.localCoordinatesY!=112) continue;
+                    // Visibility is a cheap rejection gate. Do not acquire
+                    // snapshot ownership for a model we cannot draw resident.
+                    bool full=true;
+#if NEPTUNE_RESIDENT_GEOMETRY_PROOFS
+                    std::uint64_t newest=0;
+                    bool stamped=true;
+#endif
+                    for(std::size_t p=range.first;p<range.first+range.count;++p) {
+                        if(!visibleQuads[p] || residentPolygonBinding[p]>=0) {
+                            full=false; break;
+                        }
+#if NEPTUNE_RESIDENT_GEOMETRY_PROOFS
+                        const auto stamp=g_modelGeometryRevisions.stamp(p);
+                        stamped=stamped && stamp!=0;
+                        newest=std::max(newest,stamp);
+#endif
+                    }
+                    if(!full) { ++g_modelResidentVisibilityRejected; continue; }
                     const auto index=static_cast<std::uint32_t>(source.adaptedModelIndex);
                     const auto* snapshot=azel_bridge::published_adapted_model(index);
                     if(!snapshot || snapshot->polygons.size()!=range.count ||
                         (snapshot->polygons.size()==6u && snapshot->vertices.size()==36u))
                         continue;
+                    ++g_modelResidentOwnerLookups;
                     const auto resource=azel_bridge::published_geometry_resource(index,
                         source.modelGeneration);
                     if(!resource.key.valid()) continue;
-                    bool full=true;
-                    for(std::size_t p=range.first;p<range.first+range.count;++p)
-                        if(!visibleQuads[p] || residentPolygonBinding[p]>=0) {
-                            full=false; break;
-                        }
-                    if(!full) continue;
                     ++g_modelResidentEligible;
                     neptune::GeometryRepresentationKey key{};
                     key.source=resource.key;
@@ -13703,7 +13716,7 @@ bool submit_vdp1_model(
                         resource.owner,g_splitGeometry+range.first*neptune::kSubdivisionVerticesPerQuad,
                         bytes,residentSerial
 #if NEPTUNE_RESIDENT_GEOMETRY_PROOFS
-                        ,g_modelGeometryRevisions.proof(range.first,range.count),
+                        ,neptune::GeometryPayloadProof{range.first,range.count,stamped?newest:0u},
                         residentSerial%120u==1u
 #endif
                     );
@@ -13723,8 +13736,12 @@ bool submit_vdp1_model(
             const void* boundShade=g_splitShade;
             const auto bindModelStreams=[&](const void* geom,const void* shade)->bool {
                 if(boundGeometry==geom && boundShade==shade) return true;
-                if(sceGxmSetVertexStream(g_probeContext,0,geom)<0 ||
-                    sceGxmSetVertexStream(g_probeContext,1,shade)<0) {
+                const auto start=sceKernelGetProcessTimeWide();
+                ++g_modelResidentStreamChanges;
+                const bool ok=sceGxmSetVertexStream(g_probeContext,0,geom)>=0 &&
+                    sceGxmSetVertexStream(g_probeContext,1,shade)>=0;
+                g_modelResidentBindUs+=sceKernelGetProcessTimeWide()-start;
+                if(!ok) {
                     boundGeometry=boundShade=nullptr;
                     return false;
                 }

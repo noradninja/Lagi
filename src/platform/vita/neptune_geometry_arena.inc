@@ -181,6 +181,9 @@ static neptune::GeometryPayloadRevisions<neptune::kSubdivisionMaxQuads> g_modelG
 static unsigned g_modelResidentCandidates=0, g_modelResidentEligible=0;
 static unsigned g_modelResidentDraws=0, g_modelResidentFallbackRuns=0, g_modelResidentBindFailures=0;
 static std::uint64_t g_modelResidentPrepareUs=0;
+static unsigned g_modelResidentVisibilityRejected=0, g_modelResidentOwnerLookups=0;
+static unsigned g_modelResidentStreamChanges=0;
+static std::uint64_t g_modelResidentBindUs=0;
 
 static void reportResidentModelGeometry()
 {
@@ -193,7 +196,8 @@ static void reportResidentModelGeometry()
         "candidates=%u eligible=%u hits=%u uploads=%u mismatches=%u skipped=%u retired=%u "
         "comparedBytes=%llu uploadedBytes=%llu draws=%u fallbackRuns=%u bindFailures=%u "
         "modelRanges=%u physicalUsed=%u physicalPeak=%u largestFree=%u prepareUs=%llu "
-        "epochFault=%u proofHits=%u proofAudits=%u proofFaults=%u proofDisabled=%u avoidedCompareBytes=%llu exactCompare=%u\n",
+        "epochFault=%u proofHits=%u proofAudits=%u proofFaults=%u proofDisabled=%u avoidedCompareBytes=%llu exactCompare=%u "
+        "visibilityRejected=%u ownerLookups=%u streamChanges=%u bindUs=%llu\n",
         static_cast<unsigned long long>(azel_bridge::published_frame_number()),
         unsigned(g_sceneGameMode),g_modelResidentCandidates,g_modelResidentEligible,
         s.hits,s.uploads,s.mismatches,s.skipped,s.retired,
@@ -206,11 +210,16 @@ static void reportResidentModelGeometry()
         unsigned(g_geometrySubmissionEpoch.failed()),s.proofHits,s.audits,s.proofFaults,
         unsigned(g_residentModelGeometry.proofFailed()),
         static_cast<unsigned long long>(s.avoidedCompareBytes),
-        unsigned(!NEPTUNE_RESIDENT_GEOMETRY_PROOFS || g_residentModelGeometry.proofFailed()));
+        unsigned(!NEPTUNE_RESIDENT_GEOMETRY_PROOFS || g_residentModelGeometry.proofFailed()),
+        g_modelResidentVisibilityRejected,g_modelResidentOwnerLookups,
+        g_modelResidentStreamChanges,static_cast<unsigned long long>(g_modelResidentBindUs));
     g_residentModelGeometry.resetStats();
     g_modelResidentCandidates=g_modelResidentEligible=g_modelResidentDraws=0;
     g_modelResidentFallbackRuns=g_modelResidentBindFailures=0;
     g_modelResidentPrepareUs=0;
+    g_modelResidentVisibilityRejected=g_modelResidentOwnerLookups=0;
+    g_modelResidentStreamChanges=0;
+    g_modelResidentBindUs=0;
 }
 static unsigned g_geometryEpochCompletions=0, g_geometryEpochFaults=0;
 
