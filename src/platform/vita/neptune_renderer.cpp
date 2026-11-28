@@ -13106,29 +13106,32 @@ bool submit_vdp1_model(
                     !g_residentModelGeometry.proofFailed() &&
                     !g_residentModelGeometry.certificateFailed()) {
                     ++g_modelPreflightCandidates;
-                    binding.dependencies.reserve(range.count);
-                    for(std::size_t p=range.first;p<range.first+range.count;++p) {
+                    const auto readDependency=[&](std::size_t p,
+                        neptune::ResidentQuadDependency& dep) {
                         const auto textureIndex=model.polygonTextureIndices[p];
                         if(textureIndex>=model.textureCount ||
-                            p>=g_sceneSubdivUvStates.size()) {binding.dependencies.clear();break;}
+                            p>=g_sceneSubdivUvStates.size()) return false;
                         const auto& texture=model.textures[textureIndex];
                         const auto& uv=g_sceneSubdivUvStates[p];
                         const unsigned flip=model.polygons[p].textureFlip()&3u;
                         if(!texture.width || !texture.height ||
                             uv.width!=texture.width || uv.height!=texture.height ||
-                            uv.flip!=flip) {binding.dependencies.clear();break;}
-                        neptune::ResidentQuadDependency dep{};
+                            uv.flip!=flip) return false;
                         dep.width=texture.width;dep.height=texture.height;dep.flip=flip;
                         for(unsigned c=0;c<4;++c) {
                             const auto& v=model.vertices[p*6u+cornerVertex[c]];
                             dep.xyz[c*3u]=v.x;dep.xyz[c*3u+1u]=v.y;dep.xyz[c*3u+2u]=v.z;
                         }
-                        binding.dependencies.push_back(dep);
-                    }
+                        return true;
+                    };
                     const auto bytes=range.count*neptune::kSubdivisionVerticesPerQuad*
                         sizeof(neptune::SubdivisionGeometryVertex);
                     const auto allocation=g_residentModelGeometry.findCertified(arena,
-                        binding.key,binding.owner,binding.dependencies,bytes,residentSerial);
+                        binding.key,binding.owner,range.count,bytes,residentSerial,
+                        [&](std::size_t i,const neptune::ResidentQuadDependency& expected) {
+                            neptune::ResidentQuadDependency current{};
+                            return readDependency(range.first+i,current) && current==expected;
+                        });
                     if(allocation) {
                         const auto* resident=reinterpret_cast<const neptune::SubdivisionGeometryVertex*>(
                             base+allocation.offset);
@@ -13139,6 +13142,17 @@ bool submit_vdp1_model(
 #else
                         binding.auditGeometry=resident;
 #endif
+                    } else {
+                        // Only misses need a certificate candidate after canonical generation.
+                        binding.dependencies.reserve(range.count);
+                        for(std::size_t i=0;i<range.count;++i) {
+                            neptune::ResidentQuadDependency dep{};
+                            if(!readDependency(range.first+i,dep)) {
+                                binding.dependencies.clear();
+                                break;
+                            }
+                            binding.dependencies.push_back(dep);
+                        }
                     }
                 }
                 const auto bindingIndex=static_cast<int>(residentBindings.size());

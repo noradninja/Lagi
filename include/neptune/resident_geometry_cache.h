@@ -98,14 +98,28 @@ public:
         const std::weak_ptr<const void>& owner,const ResidentGeometryDependencies& deps,
         std::size_t bytes,std::uint64_t serial)
     {
+        return findCertified(arena,key,owner,deps.size(),bytes,serial,
+            [&](std::size_t i,const ResidentQuadDependency& expected) {
+                return deps[i]==expected;
+            });
+    }
+
+    template<class MatchesQuad>
+    Range findCertified(Arena& arena,const GeometryRepresentationKey& key,
+        const std::weak_ptr<const void>& owner,std::size_t count,
+        std::size_t bytes,std::uint64_t serial,MatchesQuad matchesQuad)
+    {
         if(proofFailed_ || certificateFailed_ || !key.valid() || owner.expired() ||
-            deps.empty() || !serial) return {};
+            !count || !serial) return {};
         auto it=entries_.find(key);
         if(it==entries_.end()) return {};
         auto& e=it->second;
         if(e.owner.expired() || owner.owner_before(e.owner) ||
             e.owner.owner_before(owner) || e.range.bytes!=bytes ||
-            e.dependencies!=deps || !arena.markUsed(e.range,serial)) return {};
+            e.dependencies.size()!=count) return {};
+        for(std::size_t i=0;i<count;++i)
+            if(!matchesQuad(i,e.dependencies[i])) return {};
+        if(!arena.markUsed(e.range,serial)) return {};
         e.lastUse=serial;
         ++stats_.certifiedHits;
         return e.range;
