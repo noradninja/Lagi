@@ -14001,6 +14001,15 @@ bool submit_vdp1_model(
             };
 #endif
             const std::uint64_t drawStart=sceKernelGetProcessTimeWide();
+            // Track only state written by this ordered loop. Its first run
+            // establishes state independently of the preceding draw path.
+            bool firstRun=true;
+            bool orderedPolygonModeSet=false;
+            auto lastCull=cullMode;
+            auto lastDepth=depthFunc;
+            auto lastWrites=SCE_GXM_DEPTH_WRITE_ENABLED;
+            const SceGxmFragmentProgram* lastProgram=nullptr;
+            unsigned boundRunTexture=~0u;
             for(const auto& run:orderedRuns) {
                 const unsigned texture=run.texture;
                 const bool mesh=g_vdp1GpuTextures[texture].mesh;
@@ -14012,37 +14021,47 @@ bool submit_vdp1_model(
                 const bool garilCliff=runPolygon<garilCliffPolygon.size() &&
                     garilCliffPolygon[runPolygon]!=0u;
                 const bool bypassDepth=cliffDepthBypass && garilCliff;
-                if(run.ordered) {
+                if(run.ordered && !orderedPolygonModeSet) {
                     sceGxmSetFrontPolygonMode(g_probeContext,SCE_GXM_POLYGON_MODE_TRIANGLE_FILL);
                     sceGxmSetBackPolygonMode(g_probeContext,SCE_GXM_POLYGON_MODE_TRIANGLE_FILL);
-                    sceGxmSetCullMode(g_probeContext,SCE_GXM_CULL_NONE);
-                    sceGxmSetFrontDepthFunc(g_probeContext,
-                        depthScene?depthFunc:SCE_GXM_DEPTH_FUNC_ALWAYS);
-                    sceGxmSetBackDepthFunc(g_probeContext,
-                        depthScene?depthFunc:SCE_GXM_DEPTH_FUNC_ALWAYS);
-                } else {
-                    sceGxmSetCullMode(g_probeContext,
-                        garilCliff ? SCE_GXM_CULL_NONE : cullMode);
-                    sceGxmSetFrontDepthFunc(g_probeContext,depthFunc);
-                    sceGxmSetBackDepthFunc(g_probeContext,depthFunc);
+                    orderedPolygonModeSet=true;
                 }
                 const bool circleOverride=circleDepthCompare &&
                     g_circleDepthComparePhase==1u && run.count==24u &&
                     runPolygon>=626u && runPolygon<=637u;
-                if(bypassDepth || circleOverride) {
-                    sceGxmSetFrontDepthFunc(g_probeContext,SCE_GXM_DEPTH_FUNC_ALWAYS);
-                    sceGxmSetBackDepthFunc(g_probeContext,SCE_GXM_DEPTH_FUNC_ALWAYS);
+                const auto cull=(run.ordered || garilCliff)?SCE_GXM_CULL_NONE:cullMode;
+                if(firstRun || cull!=lastCull) {
+                    sceGxmSetCullMode(g_probeContext,cull);
+                    lastCull=cull;
+                }
+                const auto depth=(bypassDepth || circleOverride || (run.ordered && !depthScene))
+                    ?SCE_GXM_DEPTH_FUNC_ALWAYS:depthFunc;
+                if(firstRun || depth!=lastDepth) {
+                    sceGxmSetFrontDepthFunc(g_probeContext,depth);
+                    sceGxmSetBackDepthFunc(g_probeContext,depth);
+                    lastDepth=depth;
                 }
                 const auto writes=!bypassDepth && !circleOverride && !blended &&
                     (!run.ordered||depthScene) ?
                     SCE_GXM_DEPTH_WRITE_ENABLED:SCE_GXM_DEPTH_WRITE_DISABLED;
-                sceGxmSetFrontDepthWriteEnable(g_probeContext,writes);
-                sceGxmSetBackDepthWriteEnable(g_probeContext,writes);
-                sceGxmSetFragmentProgram(g_probeContext,
-                    blended?g_nativeBlendPrograms[mesh?BlendMeshSubdiv:BlendSubdiv]:
-                    (mesh?g_meshSubdivFragmentProgram:g_texturedGouraudSubdivFragmentProgram));
-                sceGxmSetFragmentTexture(g_probeContext,0,
-                    &g_vdp1GpuTextures[texture].texture);
+                if(firstRun || writes!=lastWrites) {
+                    sceGxmSetFrontDepthWriteEnable(g_probeContext,writes);
+                    sceGxmSetBackDepthWriteEnable(g_probeContext,writes);
+                    lastWrites=writes;
+                }
+                const auto* program=blended?g_nativeBlendPrograms[mesh?BlendMeshSubdiv:BlendSubdiv]:
+                    (mesh?g_meshSubdivFragmentProgram:g_texturedGouraudSubdivFragmentProgram);
+                const bool programChanged=firstRun || program!=lastProgram;
+                if(programChanged) {
+                    sceGxmSetFragmentProgram(g_probeContext,program);
+                    lastProgram=program;
+                }
+                // Rebind after a program change as well as a texture change.
+                if(programChanged || texture!=boundRunTexture) {
+                    boundRunTexture=sceGxmSetFragmentTexture(g_probeContext,0,
+                        &g_vdp1GpuTextures[texture].texture)>=0 ? texture : ~0u;
+                }
+                firstRun=false;
                 const std::uint16_t* indices=g_vdp1SubdivIndices+run.firstIndex;
 #if NEPTUNE_RESIDENT_SUBDIV_INDICES
                 if(useResidentIndices) {

@@ -102,3 +102,7 @@ Roadmap 1D.3C.1 starts by validating directly against the persistent resident ce
 ## Shared native-scene static rebuild lighting
 
 A complete static rebuild already captures current model-space lighting and transient lights during append. Skip the second walk of those same static submissions on that transaction. Retained prefixes, diagnostic samples, and rebuilds with an unappended nonempty submission still use the previous refresh path. Scope follows the shared native scene builder. Azel continues to supply the current light data and submission order. Compare complete build and CPU prep time on rebuild frames with the same Neptune optimization level, and inspect moving light and laser effects in field, town, and battle. This removes duplicated CPU work inside rebuilds. Rebuild frequency and flattened geometry assembly are unchanged.
+
+## Ordered subdivision submission state
+
+The ordered subdivision loop now emits cull, depth, depth-write, program and texture changes only when the effective per-run state changes. The first run initializes its state and the first ordered run sets triangle fill as before. Fragment program changes force a texture bind, and failed texture binds remain eligible for retry. Existing run order, draw boundaries, overrides, fallback routing and exit restoration stay intact. Compare draw submission time and inspect blended and mesh surfaces, cliffs and diagnostic depth views on Vita.
