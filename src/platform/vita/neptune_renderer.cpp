@@ -9487,14 +9487,28 @@ static bool buildNativeSceneFrame()
     // address is reused or its palette changes. An inactive stale entry is
     // refreshed when it next becomes active, not uploaded on every transition.
     auto& decodedTextures = g_staticRoomCpuMesh.decodedTextureData;
+    const auto& materialIndices = g_sceneCpuMesh.polygonTextureIndices;
+    const auto& polygonRecords = g_sceneCpuMesh.polygonRecords;
     if (g_nativeDecodedTextureGenerations.size() > decodedTextures.size())
         g_nativeDecodedTextureGenerations.clear();
     g_nativeDecodedTextureGenerations.resize(decodedTextures.size(), 0u);
+
+    // Offscreen material preparation may append to the atlas without
+    // changing the current frame. Keep the existing ordered active-binding
+    // signature and validate it during the material refresh walk.
+    std::uint64_t signature = staticSignature;
+    signature ^= polygonRecords.size();
+    signature *= 1099511628211ull;
+    std::size_t unresolvedPolygon = materialIndices.size();
+    const std::size_t materialPolygonCount =
+        std::min(materialIndices.size(), polygonRecords.size());
     const auto refreshStartUs = sceKernelGetProcessTimeWide();
-    for (std::size_t polygon = 0;
-         polygon < g_sceneCpuMesh.polygonTextureIndices.size() &&
-         polygon < g_sceneCpuMesh.polygonRecords.size(); ++polygon) {
-        const auto index = g_sceneCpuMesh.polygonTextureIndices[polygon];
+    for (std::size_t polygon = 0; polygon < materialPolygonCount; ++polygon) {
+        const auto index = materialIndices[polygon];
+        signature ^= index;
+        signature *= 1099511628211ull;
+        if (index == 0xFFFFu && unresolvedPolygon == materialIndices.size())
+            unresolvedPolygon = polygon;
         if (index >= decodedTextures.size())continue;
         if (g_nativeDecodedTextureGenerations[index] == g_nativeTextureGeneration) {
 #if LAGI_FIELD_TEXTURE_DECOUPLE
@@ -9503,7 +9517,8 @@ static bool buildNativeSceneFrame()
             // payload (or an interrupted upload). Check active entries even
             // after leaving field mode. Existing prefix validation remains
             // responsible for descriptor compatibility when upload is needed.
-            if(g_residentVdp1Model==ResidentVdp1Model::LiveTown &&
+            if(!g_vdp1TextureDataDirty &&
+                g_residentVdp1Model==ResidentVdp1Model::LiveTown &&
                 index<g_vdp1GpuTextures.size() &&
                 (index>=g_nativeGpuTextureGenerations.size() ||
                  g_nativeGpuTextureGenerations[index]!=g_nativeDecodedTextureGenerations[index]))
@@ -9511,7 +9526,7 @@ static bool buildNativeSceneFrame()
 #endif
             continue;
         }
-        const auto& descriptor = g_sceneCpuMesh.polygonRecords[polygon];
+        const auto& descriptor = polygonRecords[polygon];
         azel::DecodedMode1Texture refreshed{};
         if (!decodeLiveVdp1Texture(descriptor, refreshed))
             return false;
@@ -9529,24 +9544,12 @@ static bool buildNativeSceneFrame()
     }
     g_profileTextureRefreshUs = static_cast<unsigned int>(
         sceKernelGetProcessTimeWide() - refreshStartUs);
-    std::uint64_t signature = staticSignature;
-    signature ^= g_sceneCpuMesh.polygonRecords.size();
-    signature *= 1099511628211ull;
-    // Offscreen material preparation appends to the atlas without changing
-    // this frame's topology or bindings. Hash referenced bindings instead;
-    // a new active material still changes the signature even at equal counts.
-    for (const auto index : g_sceneCpuMesh.polygonTextureIndices) {
-        signature ^= index;
-        signature *= 1099511628211ull;
-    }
     g_sceneCpuMesh.polygons = static_cast<unsigned int>(
-        g_sceneCpuMesh.polygonRecords.size());
+        polygonRecords.size());
     if (g_sceneCpuMesh.vertices.empty() ||
         g_sceneCpuMesh.vertices.size() > 65535u ||
-        g_sceneCpuMesh.polygonTextureIndices.size() !=
-            g_sceneCpuMesh.polygonRecords.size() ||
-        g_liveTownPolygonLightIndices.size() !=
-            g_sceneCpuMesh.polygonRecords.size()) {
+        materialIndices.size() != polygonRecords.size() ||
+        g_liveTownPolygonLightIndices.size() != polygonRecords.size()) {
         static bool loggedInvalidGeometry = false;
         if (!loggedInvalidGeometry) {
             logging::writef(
@@ -9564,24 +9567,19 @@ static bool buildNativeSceneFrame()
         return false;
     }
 
-    for (std::size_t i = 0;
-         i < g_sceneCpuMesh.polygonTextureIndices.size(); ++i) {
-        if (g_sceneCpuMesh.polygonTextureIndices[i] == 0xFFFFu) {
-            static bool loggedInvalidMaterial = false;
-            if (!loggedInvalidMaterial) {
-                logging::writef(
-                    "[SceneRender] live frame rejected unresolved material "
-                    "poly=%u polys=%u atlas=%u submissions=%u\n",
-                    static_cast<unsigned>(i),
-                    static_cast<unsigned>(
-                        g_sceneCpuMesh.polygonRecords.size()),
-                    static_cast<unsigned>(
-                        g_staticRoomCpuMesh.decodedTextureData.size()),
-                    g_liveTownSubmissionCount);
-                loggedInvalidMaterial = true;
-            }
-            return false;
+    if (unresolvedPolygon != materialIndices.size()) {
+        static bool loggedInvalidMaterial = false;
+        if (!loggedInvalidMaterial) {
+            logging::writef(
+                "[SceneRender] live frame rejected unresolved material "
+                "poly=%u polys=%u atlas=%u submissions=%u\n",
+                static_cast<unsigned>(unresolvedPolygon),
+                static_cast<unsigned>(polygonRecords.size()),
+                static_cast<unsigned>(decodedTextures.size()),
+                g_liveTownSubmissionCount);
+            loggedInvalidMaterial = true;
         }
+        return false;
     }
     g_profileBuildValidateUs = static_cast<unsigned int>(
         sceKernelGetProcessTimeWide() - tValidate);
