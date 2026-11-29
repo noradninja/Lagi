@@ -682,6 +682,7 @@ struct LiveTownResolvedMaterialCache {
     sProcessed3dModel* model = nullptr;
     std::uint64_t generation = 0;
     std::vector<std::uint16_t> textureIndices;
+    bool ordinaryOnly = true;
 };
 static std::vector<LiveTownResolvedMaterialCache> g_liveTownMaterialCache;
 #if LAGI_FIELD_PLACEMENT_CACHE
@@ -7815,16 +7816,20 @@ static bool prepareRegisteredNativeMaterial()
 static const std::vector<std::uint16_t>* resolvedLiveTownMaterialIndices(
     sProcessed3dModel* modelIdentity,
     std::uint64_t modelGeneration,
-    const azel_bridge::LiveVdp1Model& model)
+    const azel_bridge::LiveVdp1Model& model,
+    bool* ordinaryOnly=nullptr)
 {
+    if(ordinaryOnly) *ordinaryOnly=false;
     if (!modelIdentity)
         return nullptr;
 
     for (auto& cached : g_liveTownMaterialCache) {
         if (cached.model == modelIdentity &&
             cached.generation == modelGeneration &&
-            cached.textureIndices.size() == model.polygons.size())
+            cached.textureIndices.size() == model.polygons.size()) {
+            if(ordinaryOnly) *ordinaryOnly=modelGeneration && cached.ordinaryOnly;
             return &cached.textureIndices;
+        }
     }
 
     // A retired native address may be reused with the same polygon count.
@@ -7842,13 +7847,17 @@ static const std::vector<std::uint16_t>* resolvedLiveTownMaterialIndices(
     cached.model = modelIdentity;
     cached.generation = modelGeneration;
     cached.textureIndices.reserve(model.polygons.size());
-    for (const auto& record : model.polygons)
+    for (const auto& record : model.polygons) {
         cached.textureIndices.push_back(liveTownTextureIndex(record));
+        cached.ordinaryOnly=cached.ordinaryOnly && !(record.cmdPmod & 0x0100u) &&
+            !lagi::vdp1_half_transparent(record.cmdPmod);
+    }
     g_profileObjectMaterialResolveUs += static_cast<unsigned int>(
         sceKernelGetProcessTimeWide() - resolveStartUs);
     ++g_profileObjectMaterialCacheMisses;
 
     g_liveTownMaterialCache.push_back(std::move(cached));
+    if(ordinaryOnly) *ordinaryOnly=modelGeneration && g_liveTownMaterialCache.back().ordinaryOnly;
     return &g_liveTownMaterialCache.back().textureIndices;
 }
 
@@ -7882,7 +7891,8 @@ static void appendSceneModel(
     const azel_bridge::SubmissionState& state,
     const std::uint16_t* resolvedTextureIndices = nullptr,
     std::size_t resolvedTextureIndexCount = 0,
-    const azel::DebugColorVertex* preparedVertices = nullptr)
+    const azel::DebugColorVertex* preparedVertices = nullptr,
+    bool resolvedOrdinaryOnly = false)
 {
     if (!state.hasModelMatrix)
         return;
@@ -8175,6 +8185,18 @@ static void appendSceneModel(
             model.polygons.size(),lightIndex);
     }
     appendPhase(g_profileAppendLightUs);
+    // Model-local material bindings and command classification survive a
+    // flattened slot move. Animated overrides still use the canonical walk.
+    if(resolvedOrdinaryOnly && !state.animatedColorCount &&
+       resolvedTextureIndices && resolvedTextureIndexCount==model.polygons.size()) {
+        std::copy_n(resolvedTextureIndices,resolvedTextureIndexCount,
+            g_sceneCpuMesh.polygonTextureIndices.begin()+polygonBase);
+        for(std::size_t p=0;p<model.polygons.size();++p)
+            g_sceneCpuMesh.polygonRecords[polygonBase+p].model=
+                static_cast<unsigned int>(polygonBase);
+        appendPhase(g_profileAppendBindingUs);
+        return;
+    }
     std::size_t runStart = 0u;
     std::size_t runCount = 0u;
     for (std::size_t p = 0; p < model.polygons.size(); ++p) {
@@ -9056,8 +9078,9 @@ static bool buildNativeSceneFrame()
             // dominant ~110 ms cache cost in FLD_A3. The binding is a stable
             // property of the adapted Azel model and uses the same generic
             // cache as task-owned/dynamic submissions.
+            bool resolvedOrdinaryOnly=false;
             const auto* resolved = resolvedLiveTownMaterialIndices(
-                submission.model, submission.modelGeneration, *model);
+                submission.model, submission.modelGeneration, *model,&resolvedOrdinaryOnly);
             const std::size_t first=g_sceneCpuMesh.polygonRecords.size();
             const azel::DebugColorVertex* preparedVertices=nullptr;
 #if LAGI_FIELD_PLACEMENT_CACHE
@@ -9102,7 +9125,7 @@ static bool buildNativeSceneFrame()
                 submission.state,
                 resolved && !resolved->empty() ? resolved->data() : nullptr,
                 resolved ? resolved->size() : 0u,
-                preparedVertices);
+                preparedVertices,resolvedOrdinaryOnly);
 #if NEPTUNE_GEOMETRY_PAYLOAD_PROBE
             const auto& payloadState=submission.state;
             if (submission.modelGeneration && payloadState.hasModelMatrix &&
