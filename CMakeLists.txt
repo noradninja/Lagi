@@ -3255,6 +3255,25 @@ static void a5ParticleEntity_Draw(sA5ParticleEntity* p) { Unimplemented(); } // 
    message(FATAL_ERROR "Garil subarea 4 ruin task boundary changed")
   endif()
   string(REPLACE "${garil_ruin_old}" "${garil_ruin_source}" source_text "${source_text}")
+  set(garil_tornado_path "${CMAKE_CURRENT_SOURCE_DIR}/src/integration/lagi_garil_sub4_tornado.inc")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${garil_tornado_path}")
+  file(READ "${garil_tornado_path}" garil_tornado_source)
+  set(garil_tornado_old [=[struct sA5LightEffectSubtask : public s_workAreaTemplate<sA5LightEffectSubtask>
+{
+    u8 m0_data[0x4C];
+    // size 0x4C
+};
+static void a5LightEffectSubtask_Init(sA5LightEffectSubtask*) { Unimplemented(); }  // 0605FF00
+static void a5LightEffectSubtask_Update(sA5LightEffectSubtask*) { Unimplemented(); } // 0605FF5C
+static void a5LightEffectSubtask_Draw(sA5LightEffectSubtask*) { Unimplemented(); }   // 06060114
+
+]=])
+  string(FIND "${source_text}" "${garil_tornado_old}" garil_tornado_found)
+  if(garil_tornado_found LESS 0)
+   message(FATAL_ERROR "Garil native tornado task boundary changed")
+  endif()
+  string(REPLACE "${garil_tornado_old}" "${garil_tornado_source}\n" source_text "${source_text}")
+  string(REPLACE "(sVec3_FP*)&pEffect->m0_data[8]" "&pEffect->position" source_text "${source_text}")
   string(PREPEND source_text "#include \"processModel.h\"\n#include \"3dModels.h\"\n#include \"lagi/lagi_render_bridge.h\"\n#include \"lagi/platform.h\"\n")
   set(oasis_baldor_path "${CMAKE_CURRENT_SOURCE_DIR}/src/integration/lagi_oasis_baldor.inc")
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${oasis_baldor_path}")
