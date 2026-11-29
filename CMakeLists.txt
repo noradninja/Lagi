@@ -3239,6 +3239,23 @@ void s_LCSLaser_DeleteTrailSub0(s32 r4)]=]
   endif()
   string(REPLACE "${mound_setup_old}" "    lagiSetupGarilMoundField(pDT3, fieldA5_0_startTasks);" source_text "${source_text}")
  elseif(relative_path STREQUAL "field/field_a5/o_fld_a5.cpp")
+  set(garil_ruin_path "${CMAKE_CURRENT_SOURCE_DIR}/src/integration/lagi_garil_sub4_ruin.inc")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${garil_ruin_path}")
+  file(READ "${garil_ruin_path}" garil_ruin_source)
+  set(garil_ruin_old [=[// Particle system entity (size 0x150)
+struct sA5ParticleEntity : public s_workAreaTemplate<sA5ParticleEntity>
+{
+    u8 m0_data[0x150]; // size 0x150
+};
+static void a5ParticleEntity_Init(sA5ParticleEntity* p) { Unimplemented(); } // 0605E99C
+static void a5ParticleEntity_Update(sA5ParticleEntity* p) { Unimplemented(); } // 0605E8EE
+static void a5ParticleEntity_Draw(sA5ParticleEntity* p) { Unimplemented(); } // 0605E7E8]=])
+  string(FIND "${source_text}" "${garil_ruin_old}" garil_ruin_found)
+  if(garil_ruin_found LESS 0)
+   message(FATAL_ERROR "Garil subarea 4 ruin task boundary changed")
+  endif()
+  string(REPLACE "${garil_ruin_old}" "${garil_ruin_source}" source_text "${source_text}")
+  string(PREPEND source_text "#include \"processModel.h\"\n#include \"3dModels.h\"\n#include \"lagi/lagi_render_bridge.h\"\n#include \"lagi/platform.h\"\n")
   set(oasis_baldor_path "${CMAKE_CURRENT_SOURCE_DIR}/src/integration/lagi_oasis_baldor.inc")
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${oasis_baldor_path}")
   file(READ "${oasis_baldor_path}" oasis_baldor_source)
