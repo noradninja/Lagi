@@ -652,6 +652,7 @@ struct SceneSubmissionRange {
 };
 static std::vector<SceneSubmissionRange> g_sceneSubmissionRanges;
 static std::vector<SceneSubmissionRange> g_sceneStaticSubmissionRanges;
+static std::optional<std::size_t> g_sceneSubmissionPolygonPrefix;
 // Diagnostic readback points selected from projected overlaps of the
 // previously identified circle polygons and other VDP1 submissions.
 struct Vdp1CircleAuditPoint {int x=0,y=0;unsigned circle=0,other=0;};
@@ -8973,6 +8974,7 @@ static bool buildNativeSceneFrame()
     g_liveTownSubmissionCount = 0u;
     g_liveTownMeshRanges.clear();
     g_sceneSubmissionRanges.clear();
+    g_sceneSubmissionPolygonPrefix.reset();
     g_liveTownStaticSubmissionCount = 0u;
     g_liveTownBillboardSubmissionCount = 0u;
     g_liveTownStaticSubmittedPolygons = 0u;
@@ -9417,6 +9419,23 @@ static bool buildNativeSceneFrame()
         const auto count=g_sceneCpuMesh.polygonRecords.size()-first;
         if(count)g_sceneSubmissionRanges.push_back({first,count,submissionOrder});
     }
+    // Assembly emits ranges in physical order before the Azel sort. Prove
+    // exact coverage with a walk over model descriptors. Any Edge or shadow
+    // polygons are appended below, after this covered prefix.
+    const auto scenePolygonCount = g_sceneCpuMesh.polygonRecords.size();
+    std::size_t coveredPolygons = 0;
+    bool exactCoverage = true;
+    for (const auto& range : g_sceneSubmissionRanges) {
+        if (range.first != coveredPolygons || !range.count ||
+            range.count > scenePolygonCount - coveredPolygons) {
+            exactCoverage = false;
+            break;
+        }
+        coveredPolygons += range.count;
+    }
+    if (exactCoverage && coveredPolygons == scenePolygonCount)
+        g_sceneSubmissionPolygonPrefix = coveredPolygons;
+
     // The flattening cache is grouped by lifetime, but draw order belongs to
     // the Azel task frame. Sort only the range descriptors, not cached meshes.
     std::sort(g_sceneSubmissionRanges.begin(),g_sceneSubmissionRanges.end(),
@@ -9448,9 +9467,9 @@ static bool buildNativeSceneFrame()
                 p=next;
             }
         }
-        logging::writef("[NativeOrderReplay] submissions=%u runs=%u orderedRuns=%u storageDiscontinuities=%u polygons=%u originalOrder=1 depthOpaque=LEQUAL depthOrdered=native\n",
+        logging::writef("[NativeOrderReplay] submissions=%u runs=%u orderedRuns=%u storageDiscontinuities=%u polygons=%u originalOrder=1 depthOpaque=LEQUAL depthOrdered=native exactCoverage=%u\n",
             unsigned(g_sceneSubmissionRanges.size()),materialRuns,orderedRuns,
-            discontinuities,unsigned(g_sceneCpuMesh.polygonRecords.size()));
+            discontinuities,unsigned(scenePolygonCount),unsigned(g_sceneSubmissionPolygonPrefix.has_value()));
     }
     g_profileObjectAppendUs = static_cast<unsigned int>(
         sceKernelGetProcessTimeWide() - tObjects);
@@ -13907,25 +13926,41 @@ bool submit_vdp1_model(
             // The static/dynamic cache is intentionally flattened by
             // lifetime. Replay its original Azel submission descriptors.
             // Index writes still address the original per-polygon slots.
-            static std::vector<std::uint8_t> replayed;
-            replayed.assign(model.polygonCount,0u);
-            for(const auto& range:g_sceneSubmissionRanges) {
-                if(range.first>=model.polygonCount)continue;
-                const std::size_t end=range.first+
-                    std::min(range.count,model.polygonCount-range.first);
-                ++replayedSubmissions;
-                for(std::size_t p=range.first;p<end;++p) {
+            const bool exactRangeReplay = g_sceneSubmissionPolygonPrefix &&
+                model.polygons == g_sceneCpuMesh.polygonRecords.data() &&
+                model.polygonCount == g_sceneCpuMesh.polygonRecords.size() &&
+                *g_sceneSubmissionPolygonPrefix <= model.polygonCount;
+            if (exactRangeReplay) {
+                for (const auto& range : g_sceneSubmissionRanges) {
+                    ++replayedSubmissions;
+                    const auto end = range.first + range.count;
+                    for (std::size_t p = range.first; p < end; ++p)
+                        if (!appendPolygon(p)) return false;
+                }
+                // Edge and shadow polygons synthesized after assembly.
+                for (std::size_t p = *g_sceneSubmissionPolygonPrefix; p < model.polygonCount; ++p) {
+                    ++unrangedPolygons;
+                    if (!appendPolygon(p)) return false;
+                }
+            } else {
+                static std::vector<std::uint8_t> replayed;
+                replayed.assign(model.polygonCount,0u);
+                for(const auto& range:g_sceneSubmissionRanges) {
+                    if(range.first>=model.polygonCount)continue;
+                    const std::size_t end=range.first+
+                        std::min(range.count,model.polygonCount-range.first);
+                    ++replayedSubmissions;
+                    for(std::size_t p=range.first;p<end;++p) {
+                        if(replayed[p])continue;
+                        replayed[p]=1u;
+                        if(!appendPolygon(p))return false;
+                    }
+                }
+                for(std::size_t p=0;p<model.polygonCount;++p) {
                     if(replayed[p])continue;
-                    replayed[p]=1u;
+                    ++unrangedPolygons;
                     if(!appendPolygon(p))return false;
                 }
-            }
-            // Edge and shadow polygons synthesized by the bridge are not
-            // part of the published ranges; append them once, at the end.
-            for(std::size_t p=0;p<model.polygonCount;++p) {
-                if(replayed[p])continue;
-                ++unrangedPolygons;
-                if(!appendPolygon(p))return false;
             }
             // Controlled order experiment only (view 20). Reuse the exact
             // visible quads, index slots, textures, shading, and draw policy.
@@ -14512,11 +14547,11 @@ bool submit_vdp1_model(
             static unsigned orderedTraceBudget=4u;
             if(orderedTraceBudget) {
                 --orderedTraceBudget;
-                logging::writef("[NativeVdp1CommandOrder] scene=%u polygons=%u visible=%u runs=%u textureChanges=%u orderedPolys=%u depthScene=%u depthFunc=LEQUAL opaqueWrites=1 halfWrites=0 nativeSourceOrder=1 azelSubmissionReplay=%u unrangedPolys=%u blendStateSplits=%u texturePmodMismatches=%u\n",
+                logging::writef("[NativeVdp1CommandOrder] scene=%u polygons=%u visible=%u runs=%u textureChanges=%u orderedPolys=%u depthScene=%u depthFunc=LEQUAL opaqueWrites=1 halfWrites=0 nativeSourceOrder=1 azelSubmissionReplay=%u unrangedPolys=%u blendStateSplits=%u texturePmodMismatches=%u exactRangeReplay=%u\n",
                     unsigned(g_sceneGameMode),unsigned(model.polygonCount),
                     visibleCount,unsigned(orderedRuns.size()),textureTransitions,
                     orderedCount,unsigned(depthScene),replayedSubmissions,
-                    unrangedPolygons,blendStateSplits,materialPmodMismatches);
+                    unrangedPolygons,blendStateSplits,materialPmodMismatches,unsigned(exactRangeReplay));
             }
             return true;
         }
