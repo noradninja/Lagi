@@ -8522,7 +8522,8 @@ static bool liveTownSubmissionIsDynamic(
         g_liveTownAutoDynamicIdentities.end();
 }
 
-static void refreshLiveTownStaticLighting(bool freshlyAppended)
+static void refreshLiveTownStaticLighting(bool freshlyAppended,
+    const std::vector<std::size_t>& staticOrders)
 {
     std::size_t polygonBase = 0u;
     g_fieldPolygonProbes.clear();
@@ -8563,15 +8564,11 @@ static void refreshLiveTownStaticLighting(bool freshlyAppended)
             return std::clamp(byteOffset >> 3, 0, 31);
         };
 
-    for (const auto& submission : azel_bridge::published_submissions()) {
-        if (liveTownSubmissionIsDynamic(submission) ||
-            submission.adaptedModelIndex < 0)
-            continue;
-
+    const auto& orderedSubmissions = azel_bridge::published_submissions();
+    for (const auto order : staticOrders) {
+        const auto& submission = orderedSubmissions[order];
         const auto* model = azel_bridge::published_adapted_model(
             static_cast<std::uint32_t>(submission.adaptedModelIndex));
-        if (!model)
-            continue;
 
         const std::size_t polygonCount = model->polygons.size();
         if (polygonBase + polygonCount > g_liveTownStaticPolygonCount ||
@@ -8924,7 +8921,8 @@ static bool buildNativeSceneFrame()
     // Promote transform-changing instances to the universal dynamic path.
     // The key deliberately excludes the matrix: the matrix is what we observe
     // for change. Explicit dynamic/billboard submissions already bypass this.
-    for (const auto& submission : azel_bridge::published_submissions()) {
+    const auto& orderedSubmissions = azel_bridge::published_submissions();
+    for (const auto& submission : orderedSubmissions) {
         if (submission.state.dynamic ||
             submission.state.billboard ||
             submission.adaptedModelIndex < 0 ||
@@ -8954,25 +8952,33 @@ static bool buildNativeSceneFrame()
         history.valid = true;
     }
 
-    for (const auto& submission : azel_bridge::published_submissions()) {
+    // Classify only after observing every transform in this publication.
+    // Cache order indices for this build, without keeping snapshot borrows.
+    static std::vector<std::size_t> staticOrders, dynamicOrders;
+    staticOrders.clear();
+    dynamicOrders.clear();
+    for (std::size_t order = 0; order < orderedSubmissions.size(); ++order) {
+        const auto& submission = orderedSubmissions[order];
         if (submission.adaptedModelIndex < 0)
             continue;
         const auto* model = azel_bridge::published_adapted_model(
             static_cast<std::uint32_t>(submission.adaptedModelIndex));
         if (!model) continue;
 
+        const bool dynamic = liveTownSubmissionIsDynamic(submission);
+        (dynamic ? dynamicOrders : staticOrders).push_back(order);
         ++g_liveTownSubmissionCount;
         if (submission.state.billboard) {
             ++g_liveTownBillboardSubmissionCount;
             g_liveTownBillboardSubmittedPolygons +=
                 static_cast<unsigned int>(model->polygons.size());
-        } else if (!liveTownSubmissionIsDynamic(submission)) {
+        } else if (!dynamic) {
             ++g_liveTownStaticSubmissionCount;
             g_liveTownStaticSubmittedPolygons +=
                 static_cast<unsigned int>(model->polygons.size());
         }
 
-        if (!liveTownSubmissionIsDynamic(submission)) {
+        if (!dynamic) {
             // Geometry/material identity only. Lighting is renderer state and
             // must not invalidate/rebuild the static world mesh.
             staticSignature ^= static_cast<std::uint64_t>(
@@ -9058,13 +9064,11 @@ static bool buildNativeSceneFrame()
         const auto started=sceKernelGetProcessTimeWide();
         fieldCacheBaseline=!g_fieldCacheHistory.initialized();
         g_fieldCacheHistory.begin();
-        for(const auto& submission:azel_bridge::published_submissions()) {
-            if(!submission.state.fieldEnvironment ||
-               submission.adaptedModelIndex<0 ||
-               liveTownSubmissionIsDynamic(submission)) continue;
+        for(const auto order:staticOrders) {
+            const auto& submission=orderedSubmissions[order];
+            if(!submission.state.fieldEnvironment) continue;
             const auto* model=azel_bridge::published_adapted_model(
                 static_cast<std::uint32_t>(submission.adaptedModelIndex));
-            if(!model)continue;
             lagi::FieldCacheVariant v{};
             v.placement={submission.bundleIndex,submission.cellIndex,submission.objectIndex};
             v.model=reinterpret_cast<std::uintptr_t>(submission.model);
@@ -9113,18 +9117,16 @@ static bool buildNativeSceneFrame()
         g_sceneSubdivPositionValid.clear();
         // Corner-bit comparison validates shades even when a new polygon
         // occupies an existing mapped slot. Storage replacement resets it.
-        const auto& orderedSubmissions=azel_bridge::published_submissions();
-        std::size_t resumeOrder=0, vertexEnd=0, polygonEnd=0, lightEnd=0;
+        std::size_t resumeStatic=0, vertexEnd=0, polygonEnd=0, lightEnd=0;
 #if LAGI_FIELD_PLACEMENT_CACHE && !NEPTUNE_GEOMETRY_PAYLOAD_PROBE
         std::size_t retained=0, meshEnd=0;
         for(;allowExactPlacements && retained<g_staticPrefixPlacements.size() &&
               retained<g_sceneStaticSubmissionRanges.size() &&
-              resumeOrder<orderedSubmissions.size();++resumeOrder) {
-            const auto& sub=orderedSubmissions[resumeOrder];
-            if(sub.adaptedModelIndex<0 || liveTownSubmissionIsDynamic(sub)) continue;
+              resumeStatic<staticOrders.size();++resumeStatic) {
+            const auto order=staticOrders[resumeStatic];
+            const auto& sub=orderedSubmissions[order];
             const auto* model=azel_bridge::published_adapted_model(
                 static_cast<std::uint32_t>(sub.adaptedModelIndex));
-            if(!model) continue;
             const auto& old=g_staticPrefixPlacements[retained];
             if(!exactQuadPlacement(*model) || !(placementKey(sub,*model)==old.key) ||
                old.vertexEnd>g_sceneCpuMesh.vertices.size() ||
@@ -9135,7 +9137,7 @@ static bool buildNativeSceneFrame()
                old.lightEnd>g_liveTownLightStates.size() ||
                old.meshRangeEnd>g_liveTownStaticMeshRanges.size()) break;
             auto range=g_sceneStaticSubmissionRanges[retained++];
-            range.azelOrder=resumeOrder;
+            range.azelOrder=order;
             g_sceneSubmissionRanges.push_back(range);
             vertexEnd=old.vertexEnd;
             polygonEnd=old.polygonEnd;
@@ -9164,15 +9166,11 @@ static bool buildNativeSceneFrame()
         g_sceneCpuMesh.polygonTextureIndices.resize(polygonEnd);
         g_liveTownLightStates.resize(lightEnd);
         g_liveTownPolygonLightIndices.resize(polygonEnd);
-        for (std::size_t submissionOrder=resumeOrder;submissionOrder<orderedSubmissions.size();++submissionOrder) {
+        for (std::size_t i=resumeStatic;i<staticOrders.size();++i) {
+            const auto submissionOrder=staticOrders[i];
             const auto& submission=orderedSubmissions[submissionOrder];
-            if (liveTownSubmissionIsDynamic(submission) ||
-                submission.adaptedModelIndex < 0)
-                continue;
             const auto* model = azel_bridge::published_adapted_model(
                 static_cast<std::uint32_t>(submission.adaptedModelIndex));
-            if (!model)
-                continue;
 
             // Preserve the existing refresh path if the append cannot
             // materialize all the static polygons the refresh would visit.
@@ -9309,14 +9307,11 @@ static bool buildNativeSceneFrame()
         // dynamic submissions may occupy different Azel slots each frame.
         // Rebind current producer indices without rebuilding any vertices.
         std::size_t staticRange=0;
-        const auto& frameSubmissions=azel_bridge::published_submissions();
-        for(std::size_t order=0;order<frameSubmissions.size();++order) {
-            const auto& submission=frameSubmissions[order];
-            if(liveTownSubmissionIsDynamic(submission) ||
-                submission.adaptedModelIndex<0)continue;
+        for(const auto order:staticOrders) {
+            const auto& submission=orderedSubmissions[order];
             const auto* adapted=azel_bridge::published_adapted_model(
                 static_cast<std::uint32_t>(submission.adaptedModelIndex));
-            if(!adapted || adapted->polygons.empty())continue;
+            if(adapted->polygons.empty())continue;
             if(staticRange<g_sceneSubmissionRanges.size())
                 g_sceneSubmissionRanges[staticRange++].azelOrder=order;
         }
@@ -9325,7 +9320,7 @@ static bool buildNativeSceneFrame()
         sceKernelGetProcessTimeWide() - tCache);
 
     // Retained static polygons still receive the current Azel light payload.
-    refreshLiveTownStaticLighting(freshlyAppendedStaticLighting);
+    refreshLiveTownStaticLighting(freshlyAppendedStaticLighting, staticOrders);
 
     // Task-owned town objects retain their native per-frame transform
     // lifecycle. Their model/material mapping is immutable, though, so cache
@@ -9335,16 +9330,10 @@ static bool buildNativeSceneFrame()
     const std::uint64_t tObjects = sceKernelGetProcessTimeWide();
     g_profileAppendSetupUs=g_profileAppendStorageUs=0;
     g_profileAppendTransformUs=g_profileAppendLightUs=g_profileAppendBindingUs=0;
-    const auto& orderedDynamicSubmissions=azel_bridge::published_submissions();
-    for(std::size_t submissionOrder=0;submissionOrder<orderedDynamicSubmissions.size();++submissionOrder) {
-        const auto& submission=orderedDynamicSubmissions[submissionOrder];
-        if (!liveTownSubmissionIsDynamic(submission) ||
-            submission.adaptedModelIndex < 0)
-            continue;
+    for(const auto submissionOrder:dynamicOrders) {
+        const auto& submission=orderedSubmissions[submissionOrder];
         const auto* model = azel_bridge::published_adapted_model(
             static_cast<std::uint32_t>(submission.adaptedModelIndex));
-        if (!model)
-            continue;
 
         const auto* resolved = resolvedLiveTownMaterialIndices(
             submission.model, submission.modelGeneration, *model);
