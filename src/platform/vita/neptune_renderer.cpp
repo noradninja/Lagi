@@ -716,12 +716,12 @@ static unsigned int g_liveTownBillboardSubmittedPolygons = 0;
 static bool g_liveTownHasBillboards = false;
 
 struct LiveTownResolvedMaterialCache {
-    sProcessed3dModel* model = nullptr;
     std::uint64_t generation = 0;
     std::vector<std::uint16_t> textureIndices;
     bool ordinaryOnly = true;
 };
-static std::vector<LiveTownResolvedMaterialCache> g_liveTownMaterialCache;
+static std::unordered_map<const sProcessed3dModel*, LiveTownResolvedMaterialCache>
+    g_liveTownMaterialCache;
 #if LAGI_FIELD_PLACEMENT_CACHE
 struct StaticPrefixPlacement {
     lagi::FieldPlacementKey key;
@@ -8017,28 +8017,17 @@ static const std::vector<std::uint16_t>* resolvedLiveTownMaterialIndices(
     if (!modelIdentity)
         return nullptr;
 
-    for (auto& cached : g_liveTownMaterialCache) {
-        if (cached.model == modelIdentity &&
-            cached.generation == modelGeneration &&
-            cached.textureIndices.size() == model.polygons.size()) {
-            if(ordinaryOnly) *ordinaryOnly=modelGeneration && cached.ordinaryOnly;
-            return &cached.textureIndices;
-        }
+    const auto found = g_liveTownMaterialCache.find(modelIdentity);
+    if (found != g_liveTownMaterialCache.end() &&
+        found->second.generation == modelGeneration &&
+        found->second.textureIndices.size() == model.polygons.size()) {
+        const auto& cached = found->second;
+        if (ordinaryOnly) *ordinaryOnly = modelGeneration && cached.ordinaryOnly;
+        return &cached.textureIndices;
     }
-
-    // A retired native address may be reused with the same polygon count.
-    // No caller retains these indices past appendSceneModel(), so discard
-    // obsolete bindings for this identity before resolving the new snapshot.
-    g_liveTownMaterialCache.erase(std::remove_if(
-        g_liveTownMaterialCache.begin(), g_liveTownMaterialCache.end(),
-        [modelIdentity, modelGeneration](const auto& entry) {
-            return entry.model == modelIdentity &&
-                entry.generation != modelGeneration;
-        }), g_liveTownMaterialCache.end());
 
     const std::uint64_t resolveStartUs = sceKernelGetProcessTimeWide();
     LiveTownResolvedMaterialCache cached{};
-    cached.model = modelIdentity;
     cached.generation = modelGeneration;
     cached.textureIndices.reserve(model.polygons.size());
     for (const auto& record : model.polygons) {
@@ -8050,9 +8039,13 @@ static const std::vector<std::uint16_t>* resolvedLiveTownMaterialIndices(
         sceKernelGetProcessTimeWide() - resolveStartUs);
     ++g_profileObjectMaterialCacheMisses;
 
-    g_liveTownMaterialCache.push_back(std::move(cached));
-    if(ordinaryOnly) *ordinaryOnly=modelGeneration && g_liveTownMaterialCache.back().ordinaryOnly;
-    return &g_liveTownMaterialCache.back().textureIndices;
+    // A recycled native address may have the same polygon count. Replace its
+    // binding only after resolving the current version. Callers borrow it
+    // through the current append and keep only the resulting atlas indices.
+    const auto& stored = g_liveTownMaterialCache.insert_or_assign(
+        modelIdentity, std::move(cached)).first->second;
+    if (ordinaryOnly) *ordinaryOnly = modelGeneration && stored.ordinaryOnly;
+    return &stored.textureIndices;
 }
 
 static void transformLiveLightVectorToModelSpace(
@@ -9637,7 +9630,7 @@ static bool buildNativeSceneFrame()
     g_profileObjectAppendUs = static_cast<unsigned int>(
         sceKernelGetProcessTimeWide() - tObjects);
     if(g_profileAppendSample) {
-        logging::writef("[LiveAppendPerf] frame=%llu submissions=%u setup=%llu storage=%llu transform=%llu light=%llu binding=%llu total=%u sampled=1\n",
+        logging::writef("[LiveAppendPerf] frame=%llu submissions=%u setup=%llu storage=%llu transform=%llu light=%llu binding=%llu total=%u sampled=1 materialModels=%u\n",
             static_cast<unsigned long long>(azel_bridge::published_frame_number()),
             g_liveTownSubmissionCount,
             static_cast<unsigned long long>(g_profileAppendSetupUs),
@@ -9645,7 +9638,8 @@ static bool buildNativeSceneFrame()
             static_cast<unsigned long long>(g_profileAppendTransformUs),
             static_cast<unsigned long long>(g_profileAppendLightUs),
             static_cast<unsigned long long>(g_profileAppendBindingUs),
-            g_profileObjectAppendUs);
+            g_profileObjectAppendUs,
+            static_cast<unsigned>(g_liveTownMaterialCache.size()));
     }
 
     const std::uint64_t tEdge = sceKernelGetProcessTimeWide();
