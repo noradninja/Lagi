@@ -8981,6 +8981,35 @@ static bool buildNativeSceneFrame()
     }
 #endif
     bool freshlyAppendedStaticLighting = g_liveTownStaticRebuilt;
+#if LAGI_FIELD_PLACEMENT_CACHE
+    const bool allowExactPlacements=g_viewMode==7;
+    const auto placementKey=[](const azel_bridge::RenderSubmission& sub,
+        const azel_bridge::LiveVdp1Model& model) {
+        lagi::FieldPlacementKey key{};
+        const auto& state=sub.state;
+        if(!sub.model || !sub.modelGeneration || !state.hasModelMatrix ||
+           state.dynamic || state.billboard || state.animatedColorCount ||
+           state.localCoordinatesX!=176 || state.localCoordinatesY!=112 ||
+           model.vertices.empty()) return key;
+        key.model=reinterpret_cast<std::uintptr_t>(sub.model);
+        key.generation=sub.modelGeneration;
+        key.bundle=sub.bundleIndex;
+        key.cell=sub.cellIndex;
+        key.object=sub.objectIndex;
+        key.offset=sub.modelTableOffset;
+        key.vertices=model.vertices.size();
+        key.polygons=model.polygons.size();
+        std::copy_n(state.modelMatrix,12,key.matrix.begin());
+        return key;
+    };
+    const auto exactQuadPlacement=[](const azel_bridge::LiveVdp1Model& model) {
+        // Six-quad Camp floor patches may have an additional position
+        // correction. Keep them on the canonical path.
+        return !model.polygons.empty() &&
+            model.vertices.size()==model.polygons.size()*6u &&
+            model.polygons.size()!=6u;
+    };
+#endif
     if (g_liveTownStaticRebuilt) {
         g_sceneSubdivPositionValid.clear();
         // Corner-bit comparison validates shades even when a new polygon
@@ -8988,29 +9017,8 @@ static bool buildNativeSceneFrame()
         const auto& orderedSubmissions=azel_bridge::published_submissions();
         std::size_t resumeOrder=0, vertexEnd=0, polygonEnd=0, lightEnd=0;
 #if LAGI_FIELD_PLACEMENT_CACHE && !NEPTUNE_GEOMETRY_PAYLOAD_PROBE
-        const auto prefixKey=[](const azel_bridge::RenderSubmission& sub,
-            const azel_bridge::LiveVdp1Model& model) {
-            lagi::FieldPlacementKey key{};
-            const auto& state=sub.state;
-            if(!sub.model || !sub.modelGeneration || !state.hasModelMatrix ||
-               state.animatedColorCount || state.localCoordinatesX!=176 ||
-               state.localCoordinatesY!=112 || model.polygons.empty() ||
-               model.vertices.size()!=model.polygons.size()*6u ||
-               (model.polygons.size()==6u && model.vertices.size()==36u)) return key;
-            key.model=reinterpret_cast<std::uintptr_t>(sub.model);
-            key.generation=sub.modelGeneration;
-            key.bundle=sub.bundleIndex;
-            key.cell=sub.cellIndex;
-            key.object=sub.objectIndex;
-            key.offset=sub.modelTableOffset;
-            key.vertices=model.vertices.size();
-            key.polygons=model.polygons.size();
-            std::copy_n(state.modelMatrix,12,key.matrix.begin());
-            return key;
-        };
-        const bool allowPrefix=g_viewMode==7;
         std::size_t retained=0, meshEnd=0;
-        for(;allowPrefix && retained<g_staticPrefixPlacements.size() &&
+        for(;allowExactPlacements && retained<g_staticPrefixPlacements.size() &&
               retained<g_sceneStaticSubmissionRanges.size() &&
               resumeOrder<orderedSubmissions.size();++resumeOrder) {
             const auto& sub=orderedSubmissions[resumeOrder];
@@ -9019,7 +9027,7 @@ static bool buildNativeSceneFrame()
                 static_cast<std::uint32_t>(sub.adaptedModelIndex));
             if(!model) continue;
             const auto& old=g_staticPrefixPlacements[retained];
-            if(!(prefixKey(sub,*model)==old.key) ||
+            if(!exactQuadPlacement(*model) || !(placementKey(sub,*model)==old.key) ||
                old.vertexEnd>g_sceneCpuMesh.vertices.size() ||
                old.polygonEnd>g_sceneCpuMesh.polygonRecords.size() ||
                old.polygonEnd>g_sceneCpuMesh.gouraud555.size() ||
@@ -9038,7 +9046,7 @@ static bool buildNativeSceneFrame()
         g_staticPrefixPlacements.resize(retained);
         g_liveTownMeshRanges.assign(g_liveTownStaticMeshRanges.begin(),
             g_liveTownStaticMeshRanges.begin()+meshEnd);
-        bool recordPrefix=allowPrefix;
+        bool recordPrefix=allowExactPlacements;
         if(retained) {
             freshlyAppendedStaticLighting=false;
             if(g_profileAppendSample)
@@ -9084,27 +9092,15 @@ static bool buildNativeSceneFrame()
             const std::size_t first=g_sceneCpuMesh.polygonRecords.size();
             const azel::DebugColorVertex* preparedVertices=nullptr;
 #if LAGI_FIELD_PLACEMENT_CACHE
-            const auto& state=submission.state;
-            // Exclude view-relative offsets, billboards, animated colors and
-            // unversioned resources even if classified static elsewhere.
-            const bool eligible=g_sceneGameMode==3u && state.fieldEnvironment &&
-                state.hasModelMatrix && !state.dynamic && !state.billboard &&
-                !state.animatedColorCount && state.localCoordinatesX==176 &&
-                state.localCoordinatesY==112 && submission.model &&
-                submission.modelGeneration && !model->vertices.empty();
-            lagi::FieldPlacementKey key{};
+            const auto key=placementKey(submission,*model);
+            const bool eligible=key.generation &&
+                ((g_sceneGameMode==3u && submission.state.fieldEnvironment) ||
+                 (allowExactPlacements && exactQuadPlacement(*model)));
             const std::size_t firstVertex=g_sceneCpuMesh.vertices.size();
             if(eligible) {
 #if LAGI_FIELD_CACHE_TRACE
                 const auto lookupStart=sceKernelGetProcessTimeWide();
 #endif
-                key.model=reinterpret_cast<std::uintptr_t>(submission.model);
-                key.generation=submission.modelGeneration;
-                key.bundle=submission.bundleIndex;
-                key.cell=submission.cellIndex;key.object=submission.objectIndex;
-                key.offset=submission.modelTableOffset;
-                key.vertices=model->vertices.size();key.polygons=model->polygons.size();
-                std::copy_n(state.modelMatrix,12,key.matrix.begin());
                 preparedVertices=g_fieldPlacementCache.find(key);
 #if LAGI_FIELD_CACHE_TRACE
                 auto& w=g_fieldPlacementWindow;
@@ -9114,7 +9110,7 @@ static bool buildNativeSceneFrame()
 #endif
             }
 #if LAGI_FIELD_CACHE_TRACE
-            else if(g_sceneGameMode==3u)++g_fieldPlacementWindow.bypass;
+            else ++g_fieldPlacementWindow.bypass;
 #endif
 #endif
 #if NEPTUNE_GEOMETRY_PAYLOAD_PROBE
@@ -9172,8 +9168,8 @@ static bool buildNativeSceneFrame()
             if(count)g_sceneSubmissionRanges.push_back({first,count,submissionOrder});
 #if LAGI_FIELD_PLACEMENT_CACHE && !NEPTUNE_GEOMETRY_PAYLOAD_PROBE
             if(recordPrefix) {
-                const auto key=prefixKey(submission,*model);
-                recordPrefix=key.generation && count==key.polygons;
+                recordPrefix=key.generation && exactQuadPlacement(*model) &&
+                    count==key.polygons;
                 if(recordPrefix)g_staticPrefixPlacements.push_back({key,
                     g_sceneCpuMesh.vertices.size(),g_sceneCpuMesh.polygonRecords.size(),
                     g_liveTownLightStates.size(),g_liveTownMeshRanges.size()});
@@ -9515,6 +9511,23 @@ static bool buildNativeSceneFrame()
     g_profileBuildUploadUs = static_cast<unsigned int>(
         sceKernelGetProcessTimeWide() - tUpload);
 
+#if LAGI_FIELD_PLACEMENT_CACHE && LAGI_FIELD_CACHE_TRACE
+    auto& pw=g_fieldPlacementWindow;
+    if(++pw.frames==120u) {
+        const auto evictions=g_fieldPlacementCache.evictions();
+        logging::writef("[FieldPlacementWindow] frame=%llu frames=%u hits=%u misses=%u stored=%u bypass=%u "
+            "hitVerts=%llu missVerts=%llu entries=%u bytes=%u peakBytes=%u evictions=%llu lookupUs=%llu storeUs=%llu mode=%u\n",
+            static_cast<unsigned long long>(azel_bridge::published_frame_number()),
+            pw.frames,pw.hits,pw.misses,pw.stored,pw.bypass,
+            static_cast<unsigned long long>(pw.hitVertices),static_cast<unsigned long long>(pw.missVertices),
+            static_cast<unsigned>(g_fieldPlacementCache.size()),static_cast<unsigned>(g_fieldPlacementCache.bytes()),
+            static_cast<unsigned>(pw.peakBytes),
+            static_cast<unsigned long long>(evictions-pw.lastEvictions),
+            static_cast<unsigned long long>(pw.lookupUs),static_cast<unsigned long long>(pw.storeUs),
+            g_sceneGameMode);
+        pw={};pw.lastEvictions=evictions;pw.peakBytes=g_fieldPlacementCache.bytes();
+    }
+#endif
     if (g_sceneGameMode == 3u) {
         static unsigned int fieldStreamHeartbeat = 0u;
         const unsigned int decodedTexturesAfter =
@@ -9553,22 +9566,6 @@ static bool buildNativeSceneFrame()
                 static_cast<unsigned long long>(w.rebuilds?w.rebuildBuildUs/w.rebuilds:0),
                 static_cast<unsigned long long>(w.frames>w.rebuilds?w.retainedBuildUs/(w.frames-w.rebuilds):0));
             w={};
-        }
-#endif
-#if LAGI_FIELD_PLACEMENT_CACHE && LAGI_FIELD_CACHE_TRACE
-        auto& pw=g_fieldPlacementWindow;
-        if(++pw.frames==120u) {
-            const auto evictions=g_fieldPlacementCache.evictions();
-            logging::writef("[FieldPlacementWindow] frame=%llu frames=%u hits=%u misses=%u stored=%u bypass=%u "
-                "hitVerts=%llu missVerts=%llu entries=%u bytes=%u peakBytes=%u evictions=%llu lookupUs=%llu storeUs=%llu\n",
-                static_cast<unsigned long long>(azel_bridge::published_frame_number()),
-                pw.frames,pw.hits,pw.misses,pw.stored,pw.bypass,
-                static_cast<unsigned long long>(pw.hitVertices),static_cast<unsigned long long>(pw.missVertices),
-                static_cast<unsigned>(g_fieldPlacementCache.size()),static_cast<unsigned>(g_fieldPlacementCache.bytes()),
-                static_cast<unsigned>(pw.peakBytes),
-                static_cast<unsigned long long>(evictions-pw.lastEvictions),
-                static_cast<unsigned long long>(pw.lookupUs),static_cast<unsigned long long>(pw.storeUs));
-            pw={};pw.lastEvictions=evictions;pw.peakBytes=g_fieldPlacementCache.bytes();
         }
 #endif
 #if LAGI_FIELD_CACHE_TRACE
