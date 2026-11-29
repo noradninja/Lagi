@@ -503,6 +503,7 @@ struct FieldSubdivCounters {
     unsigned positionCandidates=0,positionReused=0,positionWrites=0;
     unsigned uvSlotHits=0,uvTemplateHits=0,uvTemplateMisses=0,uvWrites=0,topologyQuads=0;
     unsigned uvPrefixSkipped=0,uvPrefixAudits=0,uvPrefixFaults=0;
+    unsigned positionPrefixReused=0;
 };
 static FieldSubdivCounters g_fieldSubdivCounters;
 #define LAGI_SUBDIV_COUNT(member) (++g_fieldSubdivCounters.member)
@@ -594,6 +595,11 @@ static bool g_liveTownStaticRebuilt = true;
 // Exact CPU prefix kept at the same vertex offsets in this scene build.
 static std::size_t g_liveTownRetainedPrefixVertices = 0;
 static bool g_liveTownMappedStaticPrefixValid = false;
+static std::size_t g_liveTownRetainedSubdivPolygons = 0;
+static bool g_liveTownCanonicalSubdivFull = false;
+#if NEPTUNE_SPLIT_SUBDIV_PRIMARY
+static bool g_liveTownCanonicalSubdivPrimary = false;
+#endif
 #if LAGI_FIELD_SUBDIV_CACHE
 static std::size_t g_liveTownPreparedUvPolygons = 0;
 static std::size_t g_liveTownRetainedUvPolygons = 0;
@@ -6543,6 +6549,8 @@ static bool buildVdp1TexturedBuffers(
 
 static void releaseResidentVdp1Model(bool preserveTextures = false)
 {
+    g_liveTownCanonicalSubdivFull = false;
+    g_liveTownRetainedSubdivPolygons = 0;
     auto freeMapped = [](SceUID& uid, void*& ptr) {
         if (uid >= 0) {
             void* mem = nullptr;
@@ -6866,8 +6874,13 @@ bool prepare_vdp1_model(
 
         if (subdivBuffersRequired) {
             // Prepare can reuse storage with a different polygon association.
-            // Invalidate independently of the CPU static-prefix rebuild flag.
-            g_sceneSubdivPositionValid.clear();
+            // Only the previously proven FULL prefix keeps its association.
+            const bool retainPositions = reuseGeometry && g_viewMode == 7 &&
+                g_residentVdp1Model == ResidentVdp1Model::LiveTown &&
+                model.vertices == g_sceneCpuMesh.vertices.data();
+            if (!retainPositions)
+                g_liveTownRetainedSubdivPolygons = 0;
+            g_sceneSubdivPositionValid.resize(g_liveTownRetainedSubdivPolygons);
 #if LAGI_FIELD_SUBDIV_CACHE
             if(!reuseGeometry)g_fieldSubdivPositionSlots.clear();
 #endif
@@ -8885,6 +8898,7 @@ static bool buildNativeSceneFrame()
     const bool previousMappedPrefixValid=g_liveTownMappedStaticPrefixValid;
     g_liveTownMappedStaticPrefixValid=false;
     g_liveTownRetainedPrefixVertices=0;
+    g_liveTownRetainedSubdivPolygons=0;
 #if LAGI_FIELD_SUBDIV_CACHE
     g_liveTownRetainedUvPolygons=0;
 #endif
@@ -8938,6 +8952,7 @@ static bool buildNativeSceneFrame()
     const std::uint32_t identityResetEpoch =
         g_liveTownStaticIdentityResetEpoch.load(std::memory_order_relaxed);
     if (identityResetEpoch != g_liveTownStaticIdentityAppliedEpoch) {
+        g_liveTownCanonicalSubdivFull = false;
         g_liveTownKnownStaticIdentities.clear();
         g_liveTownTransformHistory.clear();
         g_liveTownAutoDynamicIdentities.clear();
@@ -9176,7 +9191,6 @@ static bool buildNativeSceneFrame()
     };
 #endif
     if (g_liveTownStaticRebuilt) {
-        g_sceneSubdivPositionValid.clear();
         // Corner-bit comparison validates shades even when a new polygon
         // occupies an existing mapped slot. Storage replacement resets it.
         std::size_t resumeStatic=0, vertexEnd=0, polygonEnd=0, lightEnd=0;
@@ -9220,6 +9234,14 @@ static bool buildNativeSceneFrame()
 #endif
         if(previousMappedPrefixValid)
             g_liveTownRetainedPrefixVertices=vertexEnd;
+        if (previousMappedPrefixValid && g_liveTownCanonicalSubdivFull && g_viewMode == 7 &&
+            g_residentVdp1Model == ResidentVdp1Model::LiveTown && !g_profileAppendSample) {
+            g_liveTownRetainedSubdivPolygons =
+                std::min(polygonEnd, g_sceneSubdivPositionValid.size());
+        }
+        // Invalidate reassigned slots, including those currently invisible.
+        // A zero bit in a retained slot still requires writing canonical XYZ.
+        g_sceneSubdivPositionValid.resize(g_liveTownRetainedSubdivPolygons);
 #if LAGI_FIELD_SUBDIV_CACHE
         if (previousMappedPrefixValid)
             g_liveTownRetainedUvPolygons = std::min(polygonEnd, g_liveTownPreparedUvPolygons);
@@ -12889,6 +12911,7 @@ bool submit_vdp1_model(
     const Vdp1ModelSource& model,
     const Vdp1DrawState& drawState)
 {
+    g_liveTownCanonicalSubdivFull = false;
     if (!model.valid() || !g_probeContext ||
         !g_vdp1Vertices || !g_vdp1LightingVertices ||
         !g_vdp1Indices)
@@ -13317,6 +13340,13 @@ bool submit_vdp1_model(
 #endif
         const bool sceneStaticPositions =
             model.vertices == g_sceneCpuMesh.vertices.data();
+#if NEPTUNE_SPLIT_SUBDIV_PRIMARY
+        if (sceneStaticPositions && g_liveTownRetainedSubdivPolygons &&
+            primary != g_liveTownCanonicalSubdivPrimary) {
+            g_sceneSubdivPositionValid.clear();
+            g_liveTownRetainedSubdivPolygons = 0;
+        }
+#endif
 #if NEPTUNE_RESIDENT_GEOMETRY_DEFER_XYZ && LAGI_FIELD_SUBDIV_CACHE
         const auto pendingUv=[&](std::size_t p) {
             return p<g_sceneSubdivUvStates.size() && g_sceneSubdivUvStates[p].pending;
@@ -13344,8 +13374,12 @@ bool submit_vdp1_model(
         };
 #endif
         if (sceneStaticPositions && g_sceneSubdivPositionValid.size() !=
-                g_liveTownStaticPolygonCount)
-            g_sceneSubdivPositionValid.assign(g_liveTownStaticPolygonCount, 0u);
+                g_liveTownStaticPolygonCount) {
+            if (g_liveTownRetainedSubdivPolygons)
+                g_sceneSubdivPositionValid.resize(g_liveTownStaticPolygonCount, 0u);
+            else
+                g_sceneSubdivPositionValid.assign(g_liveTownStaticPolygonCount, 0u);
+        }
         g_sceneSubdivShadeStates.resize(model.polygonCount);
 #if LAGI_FIELD_SUBDIV_CACHE
         const bool fieldSlotReuse=sceneStaticPositions && g_sceneGameMode==3u &&
@@ -13432,7 +13466,10 @@ bool submit_vdp1_model(
                     range.count<=g_liveTownStaticPolygonCount-range.first;
                 // Check pending canonical position work during the existing
                 // visibility walk instead of traversing the range again.
-                bool needsCertificate=g_liveTownStaticRebuilt || auditResident;
+                const bool retainedRange = staticRange &&
+                    range.first + range.count <= g_liveTownRetainedSubdivPolygons;
+                bool needsCertificate = auditResident ||
+                    (g_liveTownStaticRebuilt && !retainedRange);
                 const bool checkPositionValidity=staticRange && !needsCertificate;
                 bool full=true;
                 for(std::size_t p=range.first;p<range.first+range.count;++p) {
@@ -13561,13 +13598,17 @@ bool submit_vdp1_model(
                 p>=626u && p<=637u && model.polygons[p].cmdColr==0x2100u;
             bool updatePosition =
                 (heightTarget && circleHeightMode!=0u) ||
-                g_liveTownStaticRebuilt ||
+                (g_liveTownStaticRebuilt &&
+                    (!sceneStaticPositions || p >= g_liveTownRetainedSubdivPolygons)) ||
                 p >= static_cast<unsigned int>(
                     g_liveTownStaticPolygonCount) ||
                 (sceneStaticPositions && !g_sceneSubdivPositionValid[p]);
 #if LAGI_FIELD_SUBDIV_CACHE
-            // Old validity is reset on any flattened-set change. A physical
-            // slot can nevertheless still contain exactly the right XYZ.
+            if (!updatePosition && sceneStaticPositions && g_liveTownStaticRebuilt &&
+                p < g_liveTownRetainedSubdivPolygons)
+                LAGI_SUBDIV_COUNT(positionPrefixReused);
+            // Reassigned slots lose validity. A physical slot can
+            // nevertheless still contain exactly the right XYZ.
             // Never read the mapped buffer to decide, and never use stale
             // tags for a dynamic overwrite or a diagnostic height offset.
             if(fieldSlotReuse && updatePosition) {
@@ -14553,6 +14594,10 @@ bool submit_vdp1_model(
                     orderedCount,unsigned(depthScene),replayedSubmissions,
                     unrangedPolygons,blendStateSplits,materialPmodMismatches,unsigned(exactRangeReplay));
             }
+            g_liveTownCanonicalSubdivFull = sceneStaticPositions && g_viewMode == 7;
+#if NEPTUNE_SPLIT_SUBDIV_PRIMARY
+            g_liveTownCanonicalSubdivPrimary = primary;
+#endif
             return true;
         }
 
@@ -17239,6 +17284,7 @@ static void renderBasicWingViewer()
         sc.uvPrefixSkipped+=g_fieldSubdivCounters.uvPrefixSkipped;
         sc.uvPrefixAudits+=g_fieldSubdivCounters.uvPrefixAudits;
         sc.uvPrefixFaults+=g_fieldSubdivCounters.uvPrefixFaults;
+        sc.positionPrefixReused+=g_fieldSubdivCounters.positionPrefixReused;
         sc.uvTemplateHits+=g_fieldSubdivCounters.uvTemplateHits;
         sc.uvTemplateMisses+=g_fieldSubdivCounters.uvTemplateMisses;
         sc.uvWrites+=g_fieldSubdivCounters.uvWrites;
@@ -17250,12 +17296,12 @@ static void renderBasicWingViewer()
 #if LAGI_FIELD_SUBDIV_CACHE && LAGI_FIELD_CACHE_TRACE
             logging::writef("[FieldSubdivWindow] frame=%llu mode=%u frames=%u candidates=%u reused=%u writes=%u "
                 "uvSlotHits=%u uvTemplateHits=%u uvTemplateMisses=%u uvWrites=%u topologyQuads=%u "
-                "uvPrefixSkipped=%u uvPrefixAudits=%u uvPrefixFaults=%u "
+                "uvPrefixSkipped=%u uvPrefixAudits=%u uvPrefixFaults=%u positionPrefixReused=%u "
                 "subBuildUs=%llu payloadUs=%llu slots=%u\n",
                 static_cast<unsigned long long>(azel_bridge::published_frame_number()),
                 flightTimingMode,flightTiming.frames,sc.positionCandidates,sc.positionReused,sc.positionWrites,
                 sc.uvSlotHits,sc.uvTemplateHits,sc.uvTemplateMisses,sc.uvWrites,sc.topologyQuads,
-                sc.uvPrefixSkipped,sc.uvPrefixAudits,sc.uvPrefixFaults,
+                sc.uvPrefixSkipped,sc.uvPrefixAudits,sc.uvPrefixFaults,sc.positionPrefixReused,
                 static_cast<unsigned long long>(flightTiming.subdivBuildUs),
                 static_cast<unsigned long long>(flightTiming.payloadUs),
                 static_cast<unsigned>(g_fieldSubdivPositionSlots.size()));
