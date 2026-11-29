@@ -502,6 +502,7 @@ static lagi::FieldSubdivUvCache g_fieldSubdivUvCache;
 struct FieldSubdivCounters {
     unsigned positionCandidates=0,positionReused=0,positionWrites=0;
     unsigned uvSlotHits=0,uvTemplateHits=0,uvTemplateMisses=0,uvWrites=0,topologyQuads=0;
+    unsigned uvPrefixSkipped=0,uvPrefixAudits=0,uvPrefixFaults=0;
 };
 static FieldSubdivCounters g_fieldSubdivCounters;
 #define LAGI_SUBDIV_COUNT(member) (++g_fieldSubdivCounters.member)
@@ -593,6 +594,10 @@ static bool g_liveTownStaticRebuilt = true;
 // Exact CPU prefix kept at the same vertex offsets in this scene build.
 static std::size_t g_liveTownRetainedPrefixVertices = 0;
 static bool g_liveTownMappedStaticPrefixValid = false;
+#if LAGI_FIELD_SUBDIV_CACHE
+static std::size_t g_liveTownPreparedUvPolygons = 0;
+static std::size_t g_liveTownRetainedUvPolygons = 0;
+#endif
 #if LAGI_FIELD_PLACEMENT_CACHE
 // Only rigid, centered, explicit field placements. Other scenes and task
 // objects retain their existing append path. Cache survives LOD and culling.
@@ -2838,6 +2843,9 @@ static void applyPendingRendererInvalidation()
         // VDP1 source writes may change material descriptors as well as texels.
         // Re-resolve model->texture bindings, but do not rebuild model geometry.
         g_liveTownMaterialCache.clear();
+#if LAGI_FIELD_SUBDIV_CACHE
+        g_liveTownPreparedUvPolygons = 0;
+#endif
 #if LAGI_FIELD_PLACEMENT_CACHE
         g_staticPrefixPlacements.clear();
 #endif
@@ -6614,6 +6622,9 @@ bool prepare_vdp1_model(
     bool preserveResidentTextures,
     bool deferBaseTexturedPayload)
 {
+#if LAGI_FIELD_SUBDIV_CACHE
+    g_liveTownPreparedUvPolygons = 0;
+#endif
     if (!g_gxmInitialized || !g_probeContext || !model.valid())
         return false;
 
@@ -6910,10 +6921,46 @@ bool prepare_vdp1_model(
                 constexpr auto& gridTris = neptune::kSubdivisionGridTriangles;
                 const std::size_t previousSubdivIndexCount =
                     g_vdp1SubdivQuadIndices.size();
+                std::size_t firstUvPolygon = 0;
 #if LAGI_FIELD_SUBDIV_CACHE
                 // Absolute indices for slot p always use p*9. Keep the
                 // initialized suffix through a field shrink/regrow.
                 const bool fieldTemplates=g_sceneGameMode==3u && g_viewMode==7;
+                const bool liveFullMesh = g_viewMode == 7 &&
+                    model.vertices == g_sceneCpuMesh.vertices.data();
+                static bool uvPrefixFaulted = false;
+                if (!uvPrefixFaulted && liveFullMesh && reuseGeometry && reuseTextures &&
+                    preserveTexturePrefix &&
+                    g_residentVdp1Model == ResidentVdp1Model::LiveTown) {
+                    // The retained CPU prefix has the same commands and
+                    // material indices. Reused textures keep their dimensions.
+                    // Preserve both initialized and pending UV tags.
+                    firstUvPolygon = std::min({g_liveTownRetainedUvPolygons,
+                        model.polygonCount, g_sceneSubdivUvStates.size(),
+                        previousSubdivIndexCount / neptune::kSubdivisionIndicesPerQuad});
+                }
+                if (firstUvPolygon && g_profileAppendSample) {
+                    LAGI_SUBDIV_COUNT(uvPrefixAudits);
+                    for (std::size_t p = 0; p < firstUvPolygon; ++p) {
+                        const auto index = model.polygonTextureIndices[p];
+                        const auto& tag = g_sceneSubdivUvStates[p];
+                        if (index < model.textureCount && tag.width && tag.height &&
+                            tag.width == model.textures[index].width &&
+                            tag.height == model.textures[index].height &&
+                            tag.flip == (model.polygons[p].textureFlip() & 3u))
+                            continue;
+                        uvPrefixFaulted = true;
+                        firstUvPolygon = 0;
+                        LAGI_SUBDIV_COUNT(uvPrefixFaults);
+                        logging::writef("[NativeStaticUvPrefixFault] frame=%llu polygon=%u\n",
+                            static_cast<unsigned long long>(azel_bridge::published_frame_number()),
+                            static_cast<unsigned>(p));
+                        break;
+                    }
+                }
+#if LAGI_FIELD_CACHE_TRACE
+                g_fieldSubdivCounters.uvPrefixSkipped += static_cast<unsigned>(firstUvPolygon);
+#endif
                 if(!fieldTemplates || subdivIndexCount>previousSubdivIndexCount)
                     g_vdp1SubdivQuadIndices.resize(subdivIndexCount);
 #else
@@ -6929,7 +6976,7 @@ bool prepare_vdp1_model(
 #endif
                 g_sceneSubdivUvStates.resize(model.polygonCount);
 
-                for (unsigned int p = 0;
+                for (unsigned int p = static_cast<unsigned>(firstUvPolygon);
                      p < static_cast<unsigned int>(model.polygonCount); ++p) {
                     const auto& record = model.polygons[p];
                     const std::uint16_t textureIndex =
@@ -7099,6 +7146,15 @@ bool prepare_vdp1_model(
                 }
                 g_profilePrepareSubdivBuildUs = static_cast<unsigned int>(
                     sceKernelGetProcessTimeWide() - subdivBuildStartUs);
+#if LAGI_FIELD_SUBDIV_CACHE
+                if (liveFullMesh) {
+                    g_liveTownPreparedUvPolygons = g_liveTownStaticPolygonCount;
+                    if (firstUvPolygon && g_profileAppendSample)
+                        logging::writef("[NativeStaticUvPrefix] frame=%llu quads=%u\n",
+                            static_cast<unsigned long long>(azel_bridge::published_frame_number()),
+                            static_cast<unsigned>(firstUvPolygon));
+                }
+#endif
             }
         }
     } else {
@@ -8828,6 +8884,9 @@ static bool buildNativeSceneFrame()
     const bool previousMappedPrefixValid=g_liveTownMappedStaticPrefixValid;
     g_liveTownMappedStaticPrefixValid=false;
     g_liveTownRetainedPrefixVertices=0;
+#if LAGI_FIELD_SUBDIV_CACHE
+    g_liveTownRetainedUvPolygons=0;
+#endif
 #if NEPTUNE_GEOMETRY_ARENA_PROBE
     ensureGeometryArena();
 #if NEPTUNE_RESIDENT_SUBDIV_INDICES
@@ -8891,6 +8950,7 @@ static bool buildNativeSceneFrame()
 #endif
 #if LAGI_FIELD_SUBDIV_CACHE
         g_fieldSubdivPositionSlots.clear();
+        g_liveTownPreparedUvPolygons = 0;
 #endif
 #if LAGI_FIELD_PLACEMENT_CACHE
         g_fieldPlacementCache.clear();
@@ -9158,6 +9218,10 @@ static bool buildNativeSceneFrame()
 #endif
         if(previousMappedPrefixValid)
             g_liveTownRetainedPrefixVertices=vertexEnd;
+#if LAGI_FIELD_SUBDIV_CACHE
+        if (previousMappedPrefixValid)
+            g_liveTownRetainedUvPolygons = std::min(polygonEnd, g_liveTownPreparedUvPolygons);
+#endif
         g_sceneCpuMesh.vertices.resize(vertexEnd);
         g_sceneCpuMesh.polygonRecords.resize(polygonEnd);
         g_sceneCpuMesh.gouraud555.resize(polygonEnd);
@@ -9280,6 +9344,13 @@ static bool buildNativeSceneFrame()
         g_liveTownStaticMeshRanges = g_liveTownMeshRanges;
         g_sceneStaticSubmissionRanges = g_sceneSubmissionRanges;
     } else {
+#if LAGI_FIELD_SUBDIV_CACHE
+        // A dynamic material change can require preparation while the
+        // entire static prefix keeps its original slot association.
+        if (previousMappedPrefixValid)
+            g_liveTownRetainedUvPolygons =
+                std::min(g_liveTownStaticPolygonCount, g_liveTownPreparedUvPolygons);
+#endif
         g_sceneCpuMesh.vertices.resize(g_liveTownStaticVertexCount);
         g_sceneCpuMesh.polygonRecords.resize(g_liveTownStaticPolygonCount);
         g_sceneCpuMesh.gouraud555.resize(g_liveTownStaticPolygonCount);
@@ -9595,6 +9666,10 @@ static bool buildNativeSceneFrame()
             sceKernelGetProcessTimeWide() - positionSyncStartUs);
         // LAGI_LIVE_POSITION_SYNC_END
         g_liveTownMappedStaticPrefixValid=!g_liveTownStaticRebuilt;
+#if LAGI_FIELD_SUBDIV_CACHE
+        if (g_liveTownStaticRebuilt || g_viewMode != 7)
+            g_liveTownPreparedUvPolygons = 0;
+#endif
     }
     g_profileBuildUploadUs = static_cast<unsigned int>(
         sceKernelGetProcessTimeWide() - tUpload);
@@ -17128,6 +17203,9 @@ static void renderBasicWingViewer()
         sc.positionReused+=g_fieldSubdivCounters.positionReused;
         sc.positionWrites+=g_fieldSubdivCounters.positionWrites;
         sc.uvSlotHits+=g_fieldSubdivCounters.uvSlotHits;
+        sc.uvPrefixSkipped+=g_fieldSubdivCounters.uvPrefixSkipped;
+        sc.uvPrefixAudits+=g_fieldSubdivCounters.uvPrefixAudits;
+        sc.uvPrefixFaults+=g_fieldSubdivCounters.uvPrefixFaults;
         sc.uvTemplateHits+=g_fieldSubdivCounters.uvTemplateHits;
         sc.uvTemplateMisses+=g_fieldSubdivCounters.uvTemplateMisses;
         sc.uvWrites+=g_fieldSubdivCounters.uvWrites;
@@ -17139,10 +17217,12 @@ static void renderBasicWingViewer()
 #if LAGI_FIELD_SUBDIV_CACHE && LAGI_FIELD_CACHE_TRACE
             logging::writef("[FieldSubdivWindow] frame=%llu mode=%u frames=%u candidates=%u reused=%u writes=%u "
                 "uvSlotHits=%u uvTemplateHits=%u uvTemplateMisses=%u uvWrites=%u topologyQuads=%u "
+                "uvPrefixSkipped=%u uvPrefixAudits=%u uvPrefixFaults=%u "
                 "subBuildUs=%llu payloadUs=%llu slots=%u\n",
                 static_cast<unsigned long long>(azel_bridge::published_frame_number()),
                 flightTimingMode,flightTiming.frames,sc.positionCandidates,sc.positionReused,sc.positionWrites,
                 sc.uvSlotHits,sc.uvTemplateHits,sc.uvTemplateMisses,sc.uvWrites,sc.topologyQuads,
+                sc.uvPrefixSkipped,sc.uvPrefixAudits,sc.uvPrefixFaults,
                 static_cast<unsigned long long>(flightTiming.subdivBuildUs),
                 static_cast<unsigned long long>(flightTiming.payloadUs),
                 static_cast<unsigned>(g_fieldSubdivPositionSlots.size()));
