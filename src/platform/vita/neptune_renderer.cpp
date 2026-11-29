@@ -557,6 +557,31 @@ static std::uint32_t fieldRecordHash(const azel::SaturnPolygonRecord& r)
     return hash;
 }
 
+#if LAGI_FIELD_PLACEMENT_CACHE && !NEPTUNE_GEOMETRY_PAYLOAD_PROBE
+static bool sameStaticPolygonRecord(const azel::SaturnPolygonRecord& retained,
+    const azel::SaturnPolygonRecord& source, std::size_t modelBase)
+{
+    if (retained.model != modelBase ||
+        retained.polygonInModel != source.polygonInModel ||
+        retained.lightingControl != source.lightingControl ||
+        retained.lightingCount != source.lightingCount ||
+        retained.cmdCtrl != source.cmdCtrl || retained.cmdPmod != source.cmdPmod ||
+        retained.cmdColr != source.cmdColr || retained.cmdSrca != source.cmdSrca ||
+        retained.cmdSize != source.cmdSize ||
+        !std::equal(std::begin(retained.indices),std::end(retained.indices),source.indices))
+        return false;
+    for (std::size_t i=0;i<4u;++i) {
+        const auto& a=retained.lighting[i];
+        const auto& b=source.lighting[i];
+        if (a.hasColor!=b.hasColor ||
+            !std::equal(std::begin(a.normal),std::end(a.normal),b.normal) ||
+            !std::equal(std::begin(a.color),std::end(a.color),b.color))
+            return false;
+    }
+    return true;
+}
+#endif
+
 static void traceFieldPolygonStage(const char* stage)
 {
     if (!g_fieldProbeActive) return;
@@ -8063,7 +8088,8 @@ static void appendSceneModel(
     const azel::DebugColorVertex* preparedVertices = nullptr,
     bool resolvedOrdinaryOnly = false,
     std::size_t* vertexCursor = nullptr,
-    bool retainVertices = false)
+    bool retainVertices = false,
+    bool retainRecords = false)
 {
     if (!state.hasModelMatrix)
         return;
@@ -8115,7 +8141,11 @@ static void appendSceneModel(
     auto& vertices = g_sceneCpuMesh.vertices;
     const std::size_t vertexBase = vertexCursor ? *vertexCursor : vertices.size();
     const bool overwriteVertices = vertexBase < vertices.size();
-    const std::size_t polygonBase = g_sceneCpuMesh.polygonRecords.size();
+    auto& records = g_sceneCpuMesh.polygonRecords;
+    // Static assembly can keep older record objects alive beyond its write
+    // cursor. Material indices still grow only with the current model list.
+    const std::size_t polygonBase = vertexCursor
+        ? g_sceneCpuMesh.polygonTextureIndices.size() : records.size();
     appendPhase(g_profileAppendSetupUs);
     // Append final transformed vertices, without value-initializing every
     // attribute first. Retain geometric capacity growth for new high-water
@@ -8125,11 +8155,13 @@ static void appendSceneModel(
         vertices.reserve(std::max(neededVertices, vertices.capacity()*2u));
     if (overwriteVertices && neededVertices > vertices.size())
         vertices.resize(neededVertices);
-    // Copy immutable descriptors directly into their final slots. resize()
-    // first value-initialized their full lighting payload only to overwrite
-    // it below for every dynamic model, on every frame.
-    g_sceneCpuMesh.polygonRecords.insert(g_sceneCpuMesh.polygonRecords.end(),
-        model.polygons.begin(),model.polygons.end());
+    if (!retainRecords) {
+        const auto existing = std::min(model.polygons.size(), records.size()-polygonBase);
+        if (existing)
+            std::copy_n(model.polygons.begin(), existing, records.begin()+polygonBase);
+        if (existing < model.polygons.size())
+            records.insert(records.end(), model.polygons.begin()+existing, model.polygons.end());
+    }
     // Apply sparse frame-owned material updates to the final descriptors,
     // never the cached model. Existing Gouraud payload/GXM draw does the rest:
     // no extra draw pass, texture upload, mesh adaptation or GPU synchronization.
@@ -8378,9 +8410,10 @@ static void appendSceneModel(
        resolvedTextureIndices && resolvedTextureIndexCount==model.polygons.size()) {
         std::copy_n(resolvedTextureIndices,resolvedTextureIndexCount,
             g_sceneCpuMesh.polygonTextureIndices.begin()+polygonBase);
-        for(std::size_t p=0;p<model.polygons.size();++p)
-            g_sceneCpuMesh.polygonRecords[polygonBase+p].model=
-                static_cast<unsigned int>(polygonBase);
+        if (!retainRecords) {
+            for(std::size_t p=0;p<model.polygons.size();++p)
+                records[polygonBase+p].model=static_cast<unsigned int>(polygonBase);
+        }
         appendPhase(g_profileAppendBindingUs);
         return;
     }
@@ -9212,7 +9245,7 @@ static bool buildNativeSceneFrame()
         // Corner-bit comparison validates shades even when a new polygon
         // occupies an existing mapped slot. Storage replacement resets it.
         std::size_t resumeStatic=0, vertexEnd=0, polygonEnd=0, lightEnd=0;
-        std::size_t previousVertexLimit=0;
+        std::size_t previousVertexLimit=0, previousPolygonLimit=0;
 #if LAGI_FIELD_PLACEMENT_CACHE && !NEPTUNE_GEOMETRY_PAYLOAD_PROBE
         static std::vector<StaticPrefixPlacement> previousPlacements;
         static bool suffixReuseFaulted=false;
@@ -9222,6 +9255,8 @@ static bool buildNativeSceneFrame()
             !previousPlacements.empty()) {
             previousVertexLimit = std::min(g_liveTownStaticVertexCount,
                 g_sceneCpuMesh.vertices.size());
+            previousPolygonLimit = std::min(g_liveTownStaticPolygonCount,
+                g_sceneCpuMesh.polygonRecords.size());
         }
         std::size_t retained=0, meshEnd=0;
         for(;allowExactPlacements && retained<previousPlacements.size() &&
@@ -9253,7 +9288,10 @@ static bool buildNativeSceneFrame()
         g_liveTownMeshRanges.assign(g_liveTownStaticMeshRanges.begin(),
             g_liveTownStaticMeshRanges.begin()+meshEnd);
         std::size_t previousPlacement = retained;
-        unsigned retainedSuffixVertices=0, suffixAudits=0;
+        unsigned retainedSuffixVertices=0, suffixAudits=0, retainedSuffixRecords=0, recordAudits=0;
+        static bool suffixRecordsFaulted=false;
+        if (suffixRecordsFaulted)
+            previousPolygonLimit=0;
         if(retained) {
             freshlyAppendedStaticLighting=false;
             if(g_profileAppendSample)
@@ -9280,7 +9318,7 @@ static bool buildNativeSceneFrame()
         // Each append touches only its own vertex extent.
         g_sceneCpuMesh.vertices.resize(std::max(vertexEnd, previousVertexLimit));
         std::size_t vertexCursor=vertexEnd;
-        g_sceneCpuMesh.polygonRecords.resize(polygonEnd);
+        g_sceneCpuMesh.polygonRecords.resize(std::max(polygonEnd, previousPolygonLimit));
         g_sceneCpuMesh.gouraud555.resize(polygonEnd);
         std::fill(g_sceneCpuMesh.gouraud555.begin(),g_sceneCpuMesh.gouraud555.end(),
             azel::SaturnGouraud555Quad{});
@@ -9307,9 +9345,9 @@ static bool buildNativeSceneFrame()
             bool resolvedOrdinaryOnly=false;
             const auto* resolved = resolvedLiveTownMaterialIndices(
                 submission.model, submission.modelGeneration, *model,&resolvedOrdinaryOnly);
-            const std::size_t first=g_sceneCpuMesh.polygonRecords.size();
+            const std::size_t first=g_sceneCpuMesh.polygonTextureIndices.size();
             const azel::DebugColorVertex* preparedVertices=nullptr;
-            bool retainVertices=false;
+            bool retainVertices=false, retainRecords=false;
 #if LAGI_FIELD_PLACEMENT_CACHE
             const auto key=placementKey(submission,*model);
             const bool eligible=key.generation &&
@@ -9327,6 +9365,9 @@ static bool buildNativeSceneFrame()
                         old.vertexBegin==firstVertex && old.vertexEnd==firstVertex+key.vertices &&
                         old.vertexEnd<=previousVertexLimit &&
                         old.key==key;
+                    retainRecords=retainVertices && !suffixRecordsFaulted &&
+                        resolvedOrdinaryOnly && resolved && resolved->size()==key.polygons &&
+                        old.polygonEnd==first+key.polygons && old.polygonEnd<=previousPolygonLimit;
                 }
             }
             if (retainVertices && g_profileAppendSample) {
@@ -9348,6 +9389,24 @@ static bool buildNativeSceneFrame()
             }
             if (retainVertices)
                 retainedSuffixVertices+=static_cast<unsigned>(key.vertices);
+            if (!retainVertices)
+                retainRecords=false;
+            if (retainRecords && g_profileAppendSample) {
+                ++recordAudits;
+                const auto& records=g_sceneCpuMesh.polygonRecords;
+                for (std::size_t p=0;p<key.polygons;++p) {
+                    if (sameStaticPolygonRecord(records[first+p],model->polygons[p],first))
+                        continue;
+                    retainRecords=false;
+                    suffixRecordsFaulted=true;
+                    logging::writef("[NativeStaticRecordFault] frame=%llu polygon=%u\n",
+                        static_cast<unsigned long long>(azel_bridge::published_frame_number()),
+                        static_cast<unsigned>(first+p));
+                    break;
+                }
+            }
+            if (retainRecords)
+                retainedSuffixRecords+=static_cast<unsigned>(key.polygons);
 #endif
             if(eligible && !retainVertices) {
 #if LAGI_FIELD_CACHE_TRACE
@@ -9373,7 +9432,7 @@ static bool buildNativeSceneFrame()
                 submission.state,
                 resolved && !resolved->empty() ? resolved->data() : nullptr,
                 resolved ? resolved->size() : 0u,
-                preparedVertices,resolvedOrdinaryOnly,&vertexCursor,retainVertices);
+                preparedVertices,resolvedOrdinaryOnly,&vertexCursor,retainVertices,retainRecords);
 #if NEPTUNE_GEOMETRY_PAYLOAD_PROBE
             const auto& payloadState=submission.state;
             if (submission.modelGeneration && payloadState.hasModelMatrix &&
@@ -9416,25 +9475,32 @@ static bool buildNativeSceneFrame()
 #endif
             }
 #endif
-            const auto count=g_sceneCpuMesh.polygonRecords.size()-first;
+            const auto polygonCursor=g_sceneCpuMesh.polygonTextureIndices.size();
+            const auto count=polygonCursor-first;
             if(count)g_sceneSubmissionRanges.push_back({first,count,submissionOrder});
 #if LAGI_FIELD_PLACEMENT_CACHE && !NEPTUNE_GEOMETRY_PAYLOAD_PROBE
             if(allowExactPlacements && count) {
                 const bool exact=key.generation && exactQuadPlacement(*model) &&
                     count==key.polygons;
                 g_staticPrefixPlacements.push_back({exact?key:lagi::FieldPlacementKey{},
-                    firstVertex,vertexCursor,g_sceneCpuMesh.polygonRecords.size(),
+                    firstVertex,vertexCursor,polygonCursor,
                     g_liveTownLightStates.size(),g_liveTownMeshRanges.size()});
             }
 #endif
         }
         g_sceneCpuMesh.vertices.resize(vertexCursor);
+        g_sceneCpuMesh.polygonRecords.resize(g_sceneCpuMesh.polygonTextureIndices.size());
 #if LAGI_FIELD_PLACEMENT_CACHE && !NEPTUNE_GEOMETRY_PAYLOAD_PROBE
         if((retainedSuffixVertices || suffixAudits) && g_profileAppendSample)
             logging::writef("[NativeStaticSuffix] frame=%llu vertices=%u savedBytes=%u audits=%u\n",
                 static_cast<unsigned long long>(azel_bridge::published_frame_number()),
                 retainedSuffixVertices, unsigned(retainedSuffixVertices*sizeof(azel::DebugColorVertex)),
                 suffixAudits);
+        if((retainedSuffixRecords || recordAudits) && g_profileAppendSample)
+            logging::writef("[NativeStaticRecordSuffix] frame=%llu polygons=%u savedBytes=%u audits=%u\n",
+                static_cast<unsigned long long>(azel_bridge::published_frame_number()),
+                retainedSuffixRecords, unsigned(retainedSuffixRecords*sizeof(azel::SaturnPolygonRecord)),
+                recordAudits);
 #endif
         g_liveTownStaticSignature = staticSignature;
         g_liveTownStaticVertexCount = g_sceneCpuMesh.vertices.size();
