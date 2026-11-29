@@ -590,6 +590,9 @@ static std::size_t g_liveTownStaticVertexCount = 0;
 static std::size_t g_liveTownStaticPolygonCount = 0;
 static std::size_t g_liveTownStaticLightStateCount = 0;
 static bool g_liveTownStaticRebuilt = true;
+// Exact CPU prefix kept at the same vertex offsets in this scene build.
+static std::size_t g_liveTownRetainedPrefixVertices = 0;
+static bool g_liveTownMappedStaticPrefixValid = false;
 #if LAGI_FIELD_PLACEMENT_CACHE
 // Only rigid, centered, explicit field placements. Other scenes and task
 // objects retain their existing append path. Cache survives LOD and culling.
@@ -7013,8 +7016,22 @@ bool prepare_vdp1_model(
             g_vdp1VertexCapacity, g_vdp1SubdivVertexCapacity,
             g_vdp1SubdivIndexCapacity);
     }
-    std::memcpy(g_vdp1Vertices, model.vertices, vertexBytes);
-    std::memcpy(g_vdp1LightingVertices, model.lightingVertices, vertexBytes);
+    // A retained CPU prefix also retains its mapped base positions when
+    // this preparation reuses the same LiveTown geometry allocation.
+    const auto retainedVertices = reuseGeometry && g_viewMode==7 &&
+        g_residentVdp1Model==ResidentVdp1Model::LiveTown &&
+        model.vertices==g_sceneCpuMesh.vertices.data() &&
+        model.lightingVertices==model.vertices
+        ? std::min(g_liveTownRetainedPrefixVertices,model.vertexCount) : 0u;
+    const auto copyBytes=(model.vertexCount-retainedVertices)*sizeof(*model.vertices);
+    if(copyBytes) {
+        std::memcpy(g_vdp1Vertices+retainedVertices,model.vertices+retainedVertices,copyBytes);
+        std::memcpy(g_vdp1LightingVertices+retainedVertices,
+            model.lightingVertices+retainedVertices,copyBytes);
+    }
+    if(retainedVertices && g_profileAppendSample)
+        logging::writef("[NativeStaticMappedPrefix] vertices=%u savedBytes=%u\n",
+            unsigned(retainedVertices),unsigned(2u*retainedVertices*sizeof(*model.vertices)));
     for (unsigned int i = 0; i < vertexCount; ++i)
         g_vdp1Indices[i] = static_cast<std::uint16_t>(i);
     g_profilePrepareCopyUs = static_cast<unsigned int>(
@@ -8690,6 +8707,9 @@ static void observeNativeSceneGeometry()
 
 static bool buildNativeSceneFrame()
 {
+    const bool previousMappedPrefixValid=g_liveTownMappedStaticPrefixValid;
+    g_liveTownMappedStaticPrefixValid=false;
+    g_liveTownRetainedPrefixVertices=0;
 #if NEPTUNE_GEOMETRY_ARENA_PROBE
     ensureGeometryArena();
 #if NEPTUNE_RESIDENT_SUBDIV_INDICES
@@ -9005,6 +9025,8 @@ static bool buildNativeSceneFrame()
                     unsigned(retained),unsigned(polygonEnd));
         }
 #endif
+        if(previousMappedPrefixValid)
+            g_liveTownRetainedPrefixVertices=vertexEnd;
         g_sceneCpuMesh.vertices.resize(vertexEnd);
         g_sceneCpuMesh.polygonRecords.resize(polygonEnd);
         g_sceneCpuMesh.gouraud555.resize(polygonEnd);
@@ -9391,7 +9413,7 @@ static bool buildNativeSceneFrame()
     g_profilePositionSyncVertices = 0u;
     g_profilePositionSyncLegacyVertices = 0u;
     const bool fullSubdivMode = g_viewMode == 7 || g_viewMode == 13 || g_viewMode == 14 || g_viewMode == 15 || g_viewMode == 16 || g_viewMode == 17 || g_viewMode == 18 || g_viewMode == 19 || g_viewMode == 20 || g_viewMode == 21 || g_viewMode == 22 || g_viewMode == 23 || g_viewMode == 24;
-    const bool changed = !g_liveTownPrepared ||
+    const bool changed = !previousMappedPrefixValid || !g_liveTownPrepared ||
         g_residentVdp1Model != ResidentVdp1Model::LiveTown ||
         g_vdp1TextureDataDirty ||
         g_vdp1GpuTextures.size() != g_staticRoomCpuMesh.decodedTextureData.size() ||
@@ -9418,6 +9440,7 @@ static bool buildNativeSceneFrame()
             return false;
         g_residentVdp1Model = ResidentVdp1Model::LiveTown;
         g_liveTownPrepared = true;
+        g_liveTownMappedStaticPrefixValid=true;
     } else {
         const bool subdivisionOnly = fullSubdivMode &&
             liveSubdivisionBuffersReady(liveTownVdp1Source()) &&
@@ -9464,6 +9487,7 @@ static bool buildNativeSceneFrame()
         g_profilePositionSyncUs = static_cast<unsigned int>(
             sceKernelGetProcessTimeWide() - positionSyncStartUs);
         // LAGI_LIVE_POSITION_SYNC_END
+        g_liveTownMappedStaticPrefixValid=!g_liveTownStaticRebuilt;
     }
     g_profileBuildUploadUs = static_cast<unsigned int>(
         sceKernelGetProcessTimeWide() - tUpload);
