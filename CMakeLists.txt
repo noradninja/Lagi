@@ -3292,6 +3292,14 @@ void s_LCSLaser_DeleteTrailSub0(s32 r4)]=]
   string(REPLACE "${oasis_setup}" "    lagiSetupGreenOasisField(pDT3, fieldA5_2_startTasks);" source_text "${source_text}")
   string(REPLACE "// 0605a768" "${oasis_pits_source}\n// 0605a768" source_text "${source_text}")
   set(source_text "#include \"lagi/lagi_azel_upstream_prelude.h\"\n#include \"lagi/native_field_cells.h\"\n#include \"field/fieldVisibilityGrid.h\"\n#include \"kernel/fileBundle.h\"\n#include \"kernel/vdp1AnimatedQuad.h\"\n#include \"field/fieldModelRender.h\"\n#include \"3dEngine.h\"\n${source_text}")
+ elseif(relative_path STREQUAL "field/field_a5/o_fld_a5_4.cpp")
+  set(garil_sub4_setup "    setupField2(pDT3, fieldA5_4_startTasks);")
+  string(FIND "${source_text}" "${garil_sub4_setup}" garil_sub4_setup_position)
+  if(garil_sub4_setup_position LESS 0)
+   message(FATAL_ERROR "Garil subarea 4 field-cell setup boundary changed")
+  endif()
+  string(REPLACE "${garil_sub4_setup}" "    lagiSetupGarilSub4Field(pDT3, fieldA5_4_startTasks);" source_text "${source_text}")
+  string(REPLACE "// 0605a816" "extern void lagiSetupGarilSub4Field(s_DataTable3*, void(*)(p_workArea));\n\n// 0605a816" source_text "${source_text}")
  elseif(relative_path STREQUAL "field/fieldDebrisScatter.cpp")
   set(debris_pose_old [=[    // Get pose data for initial bone positions
     s_3dModel* pModel = nullptr;

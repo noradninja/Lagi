@@ -75,11 +75,19 @@ struct LagiOasisWormSprite : s_workAreaTemplateWithArg<LagiOasisWormSprite, std:
     }
 };
 
-struct LagiOasisSandPit : s_workAreaTemplateWithArg<LagiOasisSandPit, std::pair<sVec3_FP, unsigned>>
+struct LagiGarilSandPitPlacement
+{
+    sVec3_FP position;
+    unsigned variant;
+    int memoryArea;
+};
+
+struct LagiOasisSandPit : s_workAreaTemplateWithArg<LagiOasisSandPit, LagiGarilSandPitPlacement>
 {
     s_memoryAreaOutput memory;
     sVec3_FP position;
     unsigned variant;
+    int memoryArea;
     int frame;
     fixedPoint scale;
     bool visible;
@@ -94,11 +102,12 @@ struct LagiOasisSandPit : s_workAreaTemplateWithArg<LagiOasisSandPit, std::pair<
         pit->burstTimer = 15;
     }
 
-    static void Init(LagiOasisSandPit* pit, std::pair<sVec3_FP, unsigned> placement)
+    static void Init(LagiOasisSandPit* pit, LagiGarilSandPitPlacement placement)
     {
-        getMemoryArea(&pit->memory, 3);
-        pit->position = placement.first;
-        pit->variant = placement.second;
+        pit->memoryArea = placement.memoryArea;
+        getMemoryArea(&pit->memory, pit->memoryArea);
+        pit->position = placement.position;
+        pit->variant = placement.variant;
         pit->frame = performModulo2(49, randomNumber());
         pit->scale = (randomNumber() & 0x7FFF) + 0x8000;
         pit->visible = false;
@@ -153,7 +162,11 @@ struct LagiOasisSandPit : s_workAreaTemplateWithArg<LagiOasisSandPit, std::pair<
     {
         if (!pit->visible)
             return;
-        const unsigned tableAddress = pit->burstTimer ? 0x0609C61C : 0x0609C610;
+        // The shared Saturn draw task uses the field-specific day/night
+        // animation tables installed by initA5_wormColorTables_*.
+        const unsigned tableAddress = pit->memoryArea == 4
+            ? (pit->burstTimer ? 0x0609C634 : 0x0609C628)
+            : (pit->burstTimer ? 0x0609C61C : 0x0609C610);
         const auto frameTable = readSaturnEA(gFLD_A5->getSaturnPtr(tableAddress + pit->variant * 4));
         const auto modelOffset = readSaturnU16(frameTable + pit->frame * 2);
         if (!modelOffset)
@@ -183,16 +196,22 @@ static void lagiCreateOasisSandPit(s_visdibilityCellTask* cell,
     if (field->m18_wormColorState1++ % readSaturnU32(row + 4) != 0)
         return;
 
-    unsigned variant = 0;
-    if (placement.m0_function.m_offset == 0x0605EDBA)
-        variant = 1;
-    else if (placement.m0_function.m_offset == 0x0605EE34)
-        variant = 2;
+    unsigned variant;
+    int memoryArea;
+    switch (placement.m0_function.m_offset) {
+    case 0x0605ED66: variant = 0; memoryArea = 3; break;
+    case 0x0605EDBA: variant = 1; memoryArea = 3; break;
+    case 0x0605EE34: variant = 2; memoryArea = 3; break;
+    case 0x0605EE88: variant = 0; memoryArea = 4; break;
+    case 0x0605EEDC: variant = 1; memoryArea = 4; break;
+    case 0x0605EF30: variant = 2; memoryArea = 4; break;
+    default: return;
+    }
     static const LagiOasisSandPit::TypedTaskDefinition definition = {
         &LagiOasisSandPit::Init, &LagiOasisSandPit::Update, &LagiOasisSandPit::Draw, nullptr,
     };
     createSubTaskWithArg<LagiOasisSandPit>(cell,
-        std::make_pair(placement.m4_position, variant), &definition);
+        LagiGarilSandPitPlacement{placement.m4_position, variant, memoryArea}, &definition);
 }
 
 static void lagiSetupGreenOasisField(s_DataTable3* environment, void(*startTasks)(p_workArea))
@@ -201,6 +220,15 @@ static void lagiSetupGreenOasisField(s_DataTable3* environment, void(*startTasks
         lagiRegisterNativeFieldCellFactory(gFLD_A5, factory, lagiCreateOasisSandPit);
     setupFieldWithCellObjects(environment,
         readDataTable2(gFLD_A5->getSaturnPtr(0x0608FFA8)), startTasks);
+}
+
+// FLD_A5 06054744 setup uses both the environment and cell-object tables.
+void lagiSetupGarilSub4Field(s_DataTable3* environment, void(*startTasks)(p_workArea))
+{
+    for (unsigned factory : {0x0605EE88u, 0x0605EEDCu, 0x0605EF30u})
+        lagiRegisterNativeFieldCellFactory(gFLD_A5, factory, lagiCreateOasisSandPit);
+    setupFieldWithCellObjects(environment,
+        readDataTable2(gFLD_A5->getSaturnPtr(0x06092830)), startTasks);
 }
 
 // FLD_A5 0605F6F0 -> 0605F624. The item-box impact emits four copies
