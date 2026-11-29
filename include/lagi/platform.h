@@ -15,6 +15,8 @@ namespace renderer { void launcher_present(const bool available[4], int selected
 // NBG2 state is captured only after its associated text/VRAM snapshot.
 void presentation_set_menu_nbg2(const lagi::MenuNbg2State& state);
 void presentation_set_scene_nbg0(const lagi::SceneNbg0State& state);
+void presentation_profile_field_phase(bool sceneTransition, bool battleCover,
+    bool fieldPaused, bool fadeActive);
 void presentation_set_sprite_color_state(const lagi::Vdp2SpriteColorState& state);
 // Native scene cadence; title and Cinepak retain their separate schedulers.
 void presentation_set_native_frame_vblanks(unsigned int count);

@@ -1459,6 +1459,28 @@ static Vdp1ModelSource staticRoomVdp1Source(bool authenticCamera)
 
 static bool g_presentClockInitialized = false;
 static unsigned int g_lastPresentVcount = 0;
+constexpr unsigned kUnknownFieldScene = ~0u;
+struct FlightTimingContext {
+    unsigned area = kUnknownFieldScene;
+    unsigned phase = 0u;
+    bool operator==(const FlightTimingContext& other) const {
+        return area == other.area && phase == other.phase;
+    }
+};
+static FlightTimingContext g_pendingFlightTimingContext, g_flightTimingContext;
+
+struct FlightSubmissionProfile {
+    std::uint64_t epoch = 0u;
+    std::uint64_t preflightUs = 0u;
+    std::uint64_t residentPrepareUs = 0u;
+    std::uint64_t restoreXYZUs = 0u;
+    unsigned audits = 0u;
+    unsigned forcedRuns = 0u;
+    unsigned fallbackRuns = 0u;
+    unsigned restoredXYZ = 0u;
+    unsigned restoredUV = 0u;
+};
+static FlightSubmissionProfile g_flightSubmissionProfile;
 
 // Defined below with the textured-viewer helpers; shutdown() needs it earlier.
 static void freeVdp1Textures(bool releaseArena = false);
@@ -1507,15 +1529,54 @@ static void markPresented()
 static void recordFlightPresentation(
     bool nativeField, std::uint64_t nowUs, unsigned int postRenderUs = 0u)
 {
+    struct ContextTotals {
+        FlightTimingContext context{};
+        bool boundary = false;
+        unsigned intervals = 0u, late = 0u, early = 0u, maxVblanks = 0u;
+        std::uint64_t totalUs = 0u, maxUs = 0u;
+
+        void add(unsigned vblanks, std::uint64_t intervalUs) {
+            ++intervals;
+            late += vblanks > 2u;
+            early += vblanks < 2u;
+            maxVblanks = std::max(maxVblanks, vblanks);
+            totalUs += intervalUs;
+            maxUs = std::max(maxUs, intervalUs);
+        }
+    };
     struct Window {
-        std::uint64_t lastUs = 0u, totalUs = 0u, maxUs = 0u;
+        std::uint64_t lastUs = 0u, lastFrame = 0u, totalUs = 0u, maxUs = 0u;
         std::uint64_t totalPreRender = 0u, totalPostRender = 0u;
         std::uint64_t totalPublish = 0u, totalPresent = 0u;
         unsigned int lastVcount = 0u, intervals = 0u;
         unsigned int over2Vblanks = 0u, maxVblanks = 0u;
+        FlightTimingContext lastContext{};
+        std::array<ContextTotals, 12> contexts{};
+        unsigned contextCount = 0u;
+        ContextTotals overflow{};
         int mode = -1;
     };
     static Window window;
+    const auto reportContexts = [&] {
+        const auto report = [&](const ContextTotals& totals, bool overflow) {
+            logging::writef(
+                "[FlightDeadlineContext] mode=%d area=%u sub=%u phase=%u boundary=%u overflow=%u "
+                "intervals=%u late=%u early=%u maxVblanks=%u totalUs=%llu maxUs=%llu frame=%llu processUs=%llu\n",
+                window.mode, totals.context.area >> 16, totals.context.area & 0xffffu,
+                totals.context.phase, unsigned(totals.boundary), unsigned(overflow),
+                totals.intervals, totals.late, totals.early, totals.maxVblanks,
+                static_cast<unsigned long long>(totals.totalUs),
+                static_cast<unsigned long long>(totals.maxUs),
+                static_cast<unsigned long long>(window.lastFrame),
+                static_cast<unsigned long long>(window.lastUs));
+        };
+        for (unsigned i = 0; i < window.contextCount; ++i)
+            report(window.contexts[i], false);
+        if (window.overflow.intervals)
+            report(window.overflow, true);
+        window.contextCount = 0u;
+        window.overflow = {};
+    };
 #if LAGI_FIELD_MOTION_TRACE
     static lagi::MotionCadence<12,24> motion;
     static unsigned motionBudget=24;
@@ -1547,6 +1608,7 @@ static void recordFlightPresentation(
     }
 #endif
     if (!nativeField || window.mode != g_viewMode) {
+        reportContexts();
         window = {};
         window.mode = g_viewMode;
     }
@@ -1560,6 +1622,10 @@ static void recordFlightPresentation(
         ? nowUs - window.lastUs : 0u;
     const unsigned int intervalVblanks = window.lastUs != 0u
         ? g_lastPresentVcount - window.lastVcount : 0u;
+    const bool contextBoundary = !(window.lastContext == g_flightTimingContext);
+    const std::uint64_t accountedUs =
+        static_cast<std::uint64_t>(g_profileRenderUs) + postRenderUs + g_profilePresentUs;
+    const std::uint64_t preRenderUs = intervalUs > accountedUs ? intervalUs - accountedUs : 0u;
     if (g_profileRenderUs > 30000u || intervalVblanks > 2u) {
         logging::writef(
             "[FlightPresentOutlier] mode=%u baseline=%u render=%uus "
@@ -1568,7 +1634,9 @@ static void recordFlightPresentation(
             "gxmend=%u gxmfinish=%u rbgPrep=%u rbgResolve=%u "
             "light=%u primaryTests=%u primaryReuses=%u transientMax=%u transientTests=%u transientHits=%u transientReuses=%u "
             "gourPrep=%u polys=%u spriteDraws=%u spritePixels=%llu "
-            "fadeR=%d fadeG=%d fadeB=%d frame=%llu scene=%u processUs=%llu\n",
+            "fadeR=%d fadeG=%d fadeB=%d frame=%llu scene=%u processUs=%llu "
+            "area=%u sub=%u phase=%u prevArea=%u prevSub=%u prevPhase=%u "
+            "tasksUs=%u gameWaitUs=%u publishUs=%u preRenderUs=%llu postRenderUs=%u\n",
             static_cast<unsigned int>(g_viewMode), window.lastUs != 0u ? 1u : 0u,
             g_profileRenderUs, g_profileBuildUs,
             static_cast<unsigned long long>(intervalUs), intervalVblanks,
@@ -1587,7 +1655,25 @@ static void recordFlightPresentation(
             static_cast<unsigned long long>(g_profileSprites.bboxPixels),
             g_sceneColorOffset[0], g_sceneColorOffset[1], g_sceneColorOffset[2],
             static_cast<unsigned long long>(azel_bridge::published_frame_number()),
-            unsigned(g_sceneGameMode),static_cast<unsigned long long>(nowUs));
+            unsigned(g_sceneGameMode),static_cast<unsigned long long>(nowUs),
+            g_flightTimingContext.area >> 16, g_flightTimingContext.area & 0xffffu,
+            g_flightTimingContext.phase, window.lastContext.area >> 16,
+            window.lastContext.area & 0xffffu, window.lastContext.phase,
+            g_profileTasksUs, g_profileGameWaitUs, g_profileFramePublishUs,
+            static_cast<unsigned long long>(preRenderUs), postRenderUs);
+        logging::writef(
+            "[FlightPresentSubmit] frame=%llu epoch=%llu auditHits=%u forcedRuns=%u "
+            "fallbackRuns=%u restoredXYZ=%u restoredUV=%u preflightUs=%llu "
+            "residentPrepareUs=%llu restoreXYZUs=%llu gourPayloadUs=%u gourIndexUs=%u gourDrawUs=%u\n",
+            static_cast<unsigned long long>(azel_bridge::published_frame_number()),
+            static_cast<unsigned long long>(g_flightSubmissionProfile.epoch),
+            g_flightSubmissionProfile.audits, g_flightSubmissionProfile.forcedRuns,
+            g_flightSubmissionProfile.fallbackRuns, g_flightSubmissionProfile.restoredXYZ,
+            g_flightSubmissionProfile.restoredUV,
+            static_cast<unsigned long long>(g_flightSubmissionProfile.preflightUs),
+            static_cast<unsigned long long>(g_flightSubmissionProfile.residentPrepareUs),
+            static_cast<unsigned long long>(g_flightSubmissionProfile.restoreXYZUs),
+            g_profileGouraudPayloadUs, g_profileGouraudIndexUs, g_profileGouraudDrawUs);
     }
     if (window.lastUs != 0u) {
         const std::uint64_t intervalUs = nowUs - window.lastUs;
@@ -1597,17 +1683,29 @@ static void recordFlightPresentation(
         window.maxUs = std::max(window.maxUs, intervalUs);
         window.maxVblanks = std::max(window.maxVblanks, vblanks);
         window.over2Vblanks += vblanks > 2u;
-        const std::uint64_t accountedUs =
-            static_cast<std::uint64_t>(g_profileRenderUs) +
-            postRenderUs + g_profilePresentUs;
-        window.totalPreRender += intervalUs > accountedUs
-            ? intervalUs - accountedUs : 0u;
+        window.totalPreRender += preRenderUs;
         window.totalPostRender += postRenderUs;
         window.totalPublish += g_profileFramePublishUs;
         window.totalPresent += g_profilePresentUs;
+        unsigned i = 0u;
+        while (i < window.contextCount &&
+               (!(window.contexts[i].context == g_flightTimingContext) ||
+                window.contexts[i].boundary != contextBoundary))
+            ++i;
+        if (i < window.contexts.size()) {
+            if (i == window.contextCount) {
+                window.contexts[i] = {g_flightTimingContext, contextBoundary};
+                ++window.contextCount;
+            }
+            window.contexts[i].add(vblanks, intervalUs);
+        } else {
+            window.overflow.add(vblanks, intervalUs);
+        }
     }
     window.lastUs = nowUs;
+    window.lastFrame = azel_bridge::published_frame_number();
     window.lastVcount = g_lastPresentVcount;
+    window.lastContext = g_flightTimingContext;
     if (window.intervals == 120u) {
         logging::writef(
             "[FlightPresentWindow] mode=%u intervals=%u mean=%lluus max=%lluus "
@@ -1625,6 +1723,7 @@ static void recordFlightPresentation(
             static_cast<unsigned long long>(window.totalPresent / window.intervals),
             static_cast<unsigned long long>(azel_bridge::published_frame_number()),
             unsigned(g_sceneGameMode),static_cast<unsigned long long>(nowUs));
+        reportContexts();
         // Retain the endpoint so the next window includes the following
         // interval, including any work or logging between these presents.
         window.intervals = window.over2Vblanks = window.maxVblanks = 0u;
@@ -16169,6 +16268,8 @@ static void renderBasicWingViewer()
     g_fieldSubdivCounters={};
 #endif
     g_profileSubmitUs = 0u;
+    g_flightSubmissionProfile = {};
+    g_profileGouraudPayloadUs = g_profileGouraudIndexUs = g_profileGouraudDrawUs = 0u;
     g_profileGxmWaitUs = 0u;
     g_profileGxmEndSceneUs = 0u;
     g_profileGxmFinishUs = 0u;
@@ -16812,11 +16913,28 @@ static void renderBasicWingViewer()
         menuBackingUs = static_cast<unsigned int>(sceKernelGetProcessTimeWide() - menuBackingStartUs);
     }
 
+#if NEPTUNE_RESIDENT_MODEL_GEOMETRY
+    const FlightSubmissionProfile beforeSubmit{
+        g_geometrySubmissionEpoch.active(), g_modelPreflightUs, g_modelResidentPrepareUs,
+        g_modelRestoreXYZUs, g_modelPreflightAudits, g_modelForcedFallbackRuns,
+        g_modelResidentFallbackRuns, g_modelRestoredXYZQuads, g_modelRestoredUVQuads};
+#endif
     const std::uint64_t submitStartUs = sceKernelGetProcessTimeWide();
     const bool submitted = nativeSceneContext && !nativeSceneMode
         ? true : submit_vdp1_model(model, drawState);
     g_profileSubmitUs = static_cast<unsigned int>(
         sceKernelGetProcessTimeWide() - submitStartUs);
+#if NEPTUNE_RESIDENT_MODEL_GEOMETRY
+    g_flightSubmissionProfile = {
+        beforeSubmit.epoch, g_modelPreflightUs - beforeSubmit.preflightUs,
+        g_modelResidentPrepareUs - beforeSubmit.residentPrepareUs,
+        g_modelRestoreXYZUs - beforeSubmit.restoreXYZUs,
+        g_modelPreflightAudits - beforeSubmit.audits,
+        g_modelForcedFallbackRuns - beforeSubmit.forcedRuns,
+        g_modelResidentFallbackRuns - beforeSubmit.fallbackRuns,
+        g_modelRestoredXYZQuads - beforeSubmit.restoredXYZ,
+        g_modelRestoredUVQuads - beforeSubmit.restoredUV};
+#endif
     if (!submitted && !nativeMenuFrame) {
         const int endResult=sceGxmEndScene(g_probeContext, nullptr, nullptr);
         sceGxmFinish(g_probeContext);
@@ -17378,6 +17496,7 @@ static int renderThreadMain(SceSize, void*)
         // the game thread for the next completed frame.
         sceKernelSignalSema(g_renderFrameFreeSema, 1);
     }
+    recordFlightPresentation(false, 0u);
     return 0;
 }
 
@@ -18639,6 +18758,7 @@ void presentation_publish_frame()
             1u, std::memory_order_release);
     }
     g_sceneGameMode = g_pendingSceneGameMode;
+    g_flightTimingContext = g_pendingFlightTimingContext;
     g_nativeFrameVblanks = g_pendingNativeFrameVblanks;
     g_scenePlayerPresent = g_pendingScenePlayerPresent;
     g_sceneRbg0Enabled = g_pendingSceneRbg0Enabled;
@@ -18782,6 +18902,8 @@ void presentation_camera_update()
 
 void presentation_set_scene_mode(unsigned int gameMode)
 {
+    if (g_pendingSceneGameMode != gameMode)
+        g_pendingFlightTimingContext.area = kUnknownFieldScene;
     g_pendingSceneGameMode = gameMode;
     g_pendingNativeSceneViewValid = false;
     g_pendingScenePlayerPresent = false;
@@ -18790,9 +18912,16 @@ void presentation_set_scene_mode(unsigned int gameMode)
 
 void presentation_set_field_scene_key(unsigned int key)
 {
-    // Kept as a bridge entry point; renderer lighting no longer samples or
-    // carries sky ambient across field scenes.
-    (void)key;
+    g_pendingFlightTimingContext.area = key;
+}
+
+void presentation_profile_field_phase(bool sceneTransition, bool battleCover,
+    bool fieldPaused, bool fadeActive)
+{
+    // Diagnostic evidence only. A pause or fade does not prove loading.
+    g_pendingFlightTimingContext.phase = unsigned(sceneTransition) |
+        (unsigned(battleCover) << 1) | (unsigned(fieldPaused) << 2) |
+        (unsigned(fadeActive) << 3);
 }
 
 void presentation_set_clip_planes(float nearPlane, float farPlane)

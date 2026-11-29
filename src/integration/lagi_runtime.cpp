@@ -482,7 +482,8 @@ void runtime_frame()
     // snapshot only after it owns the front-end render slot.
     capture_azel_vdp1_frontend_commands();
 
-    const bool incomingBattleSceneReady=lagi::battleLoadingCover.active &&
+    const bool battleCoverActive = lagi::battleLoadingCover.active;
+    const bool incomingBattleSceneReady = battleCoverActive &&
         gBattleManager && gBattleManager->m10_battleOverlay &&
         gBattleManager->m10_battleOverlay->m4_battleEngine;
     const bool retainBattleLoadingScene=lagi::battleLoadingCover.retainPreviousScene(
@@ -1249,6 +1250,11 @@ void runtime_frame()
         // began in a supported native scene mode.
         lagi::platform::renderer::movie_clear_frame();
         if (nativeSceneFrame) {
+            lagi::platform::renderer::presentation_profile_field_phase(
+                nativeTransitionFrame || gGameStatus.m0_gameMode == -1,
+                battleCoverActive, pauseEngine[2] != 0,
+                !g_fadeControls.m0_fade0.m20_stopped ||
+                !g_fadeControls.m24_fade1.m20_stopped);
             // All scene adapters write staging state. Acquire the render slot
             // only at the publish boundary so a scene->movie/module transition
             // inside runTasks() cannot deadlock against movie presentation.
