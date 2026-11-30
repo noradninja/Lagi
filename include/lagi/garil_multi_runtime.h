@@ -30,3 +30,6 @@ struct sVec3_FP;
 // 06056144. The owner retains a liveness flag until projectile retirement.
 bool lagiCreateGarilMultiProjectile(s_workAreaCopy* owner,const sVec3_FP& source,
     const sVec3_FP& target,bool& active);
+
+// 06058724. The formation sets the returned fade byte once.
+std::uint8_t* lagiCreateGarilMultiPalette();

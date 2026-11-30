@@ -37,3 +37,4 @@ void createExplosionAtPosition(sVec3_FP*,sVec3_FP*,int,u8);
 #include "lagi_garil_multi_member_task.inc"
 #include "lagi_garil_multi_projectile.inc"
 #include "lagi_garil_multi_lead_task.inc"
+#include "lagi_garil_multi_palette.inc"
