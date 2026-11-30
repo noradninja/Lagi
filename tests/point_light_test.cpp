@@ -58,5 +58,17 @@ int main()
     if (positive.vector[0]!=4096 || negative.vector[0]!=-4096) return 5;
     matrix[3]=-65536;
     if (lagi::native_point_light(matrix,params).vector!=zero.vector) return 6;
+    matrix[3]=0;
+    std::int32_t battlePosition[3]={0x3FFF,0,0};
+    auto battle=lagi::native_battle_point_light(matrix,battlePosition,0xA000);
+    if (battle.distance!=0xFFF || battle.divisor!=63 || battle.outside) return 11;
+    battlePosition[0]=0x4000;
+    battle=lagi::native_battle_point_light(matrix,battlePosition,0xA000);
+    if (battle.distance!=0x1000 || battle.divisor!=0x1000 || battle.vector[0]!=0x2800) return 12;
+    battlePosition[0]=0x3298B0;
+    battle=lagi::native_battle_point_light(matrix,battlePosition,0xA000);
+    if (battle.distance!=0x9FFFFD1 || battle.outside) return 13;
+    ++battlePosition[0];
+    if (!lagi::native_battle_point_light(matrix,battlePosition,0xA000).outside) return 14;
     std::printf("PASS: %u native point-light distance/sqrt branches, signed direction, translation and zero-distance overflow (host math; not renderer integration)\n",cases);
 }

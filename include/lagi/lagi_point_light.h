@@ -77,4 +77,15 @@ inline NativePointLightResult native_point_light(
     }
     return native_point_light_from_delta(matrix,params,delta,squared);
 }
+
+// Disc 1 0601EF58 uses the same projection as 0601FCDC. Its near
+// threshold comes from the slave literal, not the staged radius-squared word.
+inline NativePointLightResult native_battle_point_light(
+    const std::int32_t matrix[12],const std::int32_t viewPosition[3],std::uint32_t range)
+{
+    const std::int32_t params[5]{
+        viewPosition[0],viewPosition[1],viewPosition[2],
+        static_cast<std::int32_t>(range<<12),0x1000};
+    return native_point_light(matrix,params);
+}
 }
