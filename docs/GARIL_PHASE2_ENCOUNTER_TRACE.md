@@ -61,3 +61,5 @@ The subbattle table identifies the 060547DA variant formation for 9/10/14; CMake
 ## Validation boundary
 
 Only the table bytes, SH-2 decode excerpts and existing integration boundaries have been inspected. No new runtime implementation, host build, or hardware acceptance is claimed. Keep the 1A–D hardware-verified field work and renderer behavior unchanged. Next implementation work is the 060585E8 family, including both authored variants, followed by Hopper death and the outstanding boss/field return routes. Hardware test only once the phase has functioning, build-checked runtime changes.
+
+The 060586F4 entry gate tests main-game bit 88 and the encounter-count byte at 0024BCC8. The latter is byte 40 in the persisted battle record array at 0024BCA0, so the scripted entry is selected when both the story bit and record 20's count are clear. The native dispatcher now routes 11–13 through 060585E8.

@@ -4295,6 +4295,18 @@ static void particleDrawBillboard(sParticleSlot* pEntry)
   string(APPEND source_text "
 ${a5_environment_source}")
  elseif(relative_path STREQUAL "battle/BTL_A5/BTL_A5_data.cpp" AND LAGI_BATTLE_NATIVE_BUILD)
+  set(a5_pludger_factory [=[    case 0x060585e8:
+        Unimplemented(); // BTL_A5_createFormation_multi - 0x50 task with dual NPC allocations
+        break;]=])
+  string(FIND "${source_text}" "${a5_pludger_factory}" a5_pludger_factory_found)
+  if(a5_pludger_factory_found LESS 0)
+   message(FATAL_ERROR "Garil multi-Pludger factory dispatch boundary changed")
+  endif()
+  string(REPLACE "${a5_pludger_factory}" [=[    case 0x060585e8:
+        if (!lagiCreateGarilMultiFormation(pParent, static_cast<s32>(arg0)))
+            PDS_Log("[GarilMulti] formation initialization failed argument=%u\n", unsigned(arg0));
+        break;]=] source_text "${source_text}")
+  set(source_text "#include \"lagi/garil_multi_runtime.h\"\n${source_text}")
   set(a5_environment_dispatch [=[    case 0x0605a71a:
         Create_BTL_A5_env_grid(pParent);
         break;]=])

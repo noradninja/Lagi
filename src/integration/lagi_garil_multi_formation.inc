@@ -4,6 +4,7 @@
 #include "battle/battleFormationIntroEffect.h"
 
 void battleEngine_displayAttackName(int textIndex,int duration,int param3);
+extern std::array<std::uint8_t,0x104> battleResults;
 
 namespace {
 struct LagiGarilMultiFormation : s_workAreaTemplateWithCopy<LagiGarilMultiFormation> {
@@ -38,6 +39,11 @@ struct LagiGarilMultiFormation : s_workAreaTemplateWithCopy<LagiGarilMultiFormat
         auto* intro=gBattleManager->m10_battleOverlay->m4_battleEngine->m3CC;
         intro->m2=0x78;
         intro->m0=static_cast<s16>(intro->m2*10/100);
+        // 060586F4 reads story bit 88 and the count byte of battle record 20.
+        if (!mainGameState.getBit(88) && battleResults[2*20]==0)
+            mode=5;
+        PDS_Log("[GarilMulti] argument=%d members=%u palette=%u entryMode=%u\n",
+            int(argument),unsigned(members.size()),unsigned(paletteFade!=nullptr),unsigned(mode));
         return true;
     }
 
@@ -334,7 +340,7 @@ struct LagiGarilMultiFormation : s_workAreaTemplateWithCopy<LagiGarilMultiFormat
 };
 }
 
-// The BTL_A5 dispatcher is connected after all six controller modes are wired.
+// Native BTL_A5 dispatch at 060585E8.
 s_workAreaCopy* lagiCreateGarilMultiFormation(s_workAreaCopy* owner,s32 argument) {
     if (!owner || !g_BTL_A5)
         return nullptr;
