@@ -10,6 +10,7 @@
 #include "battle/battleEngine.h"
 #include "battle/battleEngineSub0.h"
 #include "battle/battleTextDisplay.h"
+#include "battle/battleDamageDisplay.h"
 #include "kernel/graphicalObject.h"
 #include "kernel/animation.h"
 #include "kernel/fileBundle.h"
@@ -33,3 +34,4 @@ void createExplosionAtPosition(sVec3_FP*,sVec3_FP*,int,u8);
 #include "battle/particleEffect.h"
 #include "lagi/native_battle_projectiles.h"
 #include "lagi_garil_multi_native_models.inc"
+#include "lagi_garil_multi_member_task.inc"

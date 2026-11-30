@@ -1,0 +1,9 @@
+# Pludger subordinate task integration
+
+The runtime member factory for 0605D37C normal path now exists, using actual Azel task, model, life meter, animation, particle, camera, and dragon-contact APIs. The formation must allocate NPC slot 2 and own the mailbox and shared flag word for all children. The mailbox exposes flags/state without retaining a raw pointer to an actor that may be deleted. Failure is distinct from death completion.
+
+Important correction: 1ST_READ.PRG 0602FC06..0602FC70, resident task allocator, calls the descriptor Init function synchronously at 0602FC62 with the index argument. Thus initialization (including the additional animation RNG word and modulo animation advances at 0605D5E6..0605D662) occurs BEFORE the four positioning RNG draws at 0605D3AA..0605D450, for each member. Factory must not seed all ten before initializing the models.
+
+The adapter registers one model using disc descriptor 060AD0E0, name id F, original model/animation table, initial target group id zero and cleared pending-hit bit. It executes the translated idle, rush, death states with original sound and contact APIs. Defeat detaches dragon-owned life meter storage with a task-owned copy of actual final HP and world position. Completion flag 40 is preserved until controller teardown. Nondefeat cleanup retires the meter without awarding XP. Native positional hit-light rendering at 0608330C/0608338C remains unbound; no substitute tint added.
+
+Validation: the exact new member source and mailbox header were host syntax-checked with g++ C++20 against real Azel type declarations from the user-supplied archive, using a temporary desktop-dependency-stripped prelude and signature-only stand-ins for the already committed Lagi helper headers. This checks Azel API compatibility, not linkage or behavior of the complete generated Vita runtime. The formation dispatch still does not invoke the member factory. No Vita build or hardware validation claimed.
