@@ -4795,6 +4795,17 @@ ${source_text}")
   string(REPLACE "    switch (pThis->m28_state)" "    lagiUpdateGarilDualSpacing(pThis);\n    formationUpdatePosition(&pThis->m2C_posBlock,&pEngine->mC_battleCenter);\n    formationUpdatePosition(&pThis->m_lagiSecondaryBlock,&pEngine->mC_battleCenter);\n    lagiUpdateGarilDualTrail(pThis);\n    lagiUpdateGarilDualCamera(pThis,pEngine);\n    switch (pThis->m28_state)" source_text "${source_text}")
   set(source_text "#include \"lagi/lagi_azel_upstream_prelude.h\"\n#include \"lagi_formation_actor_signal.h\"\n#include \"lagi/garil_actor_group.h\"\n#include \"battle/battleDragon.h\"\n#include \"battle/battleIntro.h\"\n#include \"lagi/native_formation_motion.h\"\n${source_text}")
  elseif(relative_path STREQUAL "battle/BTL_A5/BTL_A5_variant.cpp" AND LAGI_BATTLE_NATIVE_BUILD)
+  # Hopper death 060553B8..060553F2 calls 06062F14 with NPC slot E
+  # in R5. The debris factory passes that resource owner to its task
+  # allocator (06062F30), not the actor in R4, which finishes at 06055434.
+  # Keep the debris alive under the authored owner after the actor retires.
+  set(hopper_death_owner_old [=[        createBoneDebrisExplosion(pThis, &pThis->m2C_models[0],]=])
+  set(hopper_death_owner_new [=[        createBoneDebrisExplosion(dramAllocatorEnd[0xE].mC_fileBundle, &pThis->m2C_models[0],]=])
+  string(FIND "${source_text}" "${hopper_death_owner_old}" hopper_death_owner_found)
+  if(hopper_death_owner_found LESS 0)
+   message(FATAL_ERROR "Garil Hopper death resource owner boundary changed")
+  endif()
+  string(REPLACE "${hopper_death_owner_old}" "${hopper_death_owner_new}" source_text "${source_text}")
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
    "${CMAKE_CURRENT_SOURCE_DIR}/src/integration/lagi_garil_variant_init.inc")
   file(READ "${CMAKE_CURRENT_SOURCE_DIR}/src/integration/lagi_garil_variant_init.inc" variant_init)
