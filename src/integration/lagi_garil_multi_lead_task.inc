@@ -39,6 +39,55 @@ struct LagiGarilMultiLeadAmbient : s_workAreaTemplate<LagiGarilMultiLeadAmbient>
         return &definition;
     }
 };
+// 060570BA, 060571E4 and 06057338. The 256 independent cursors
+// consume the native RNG stream in particle, then axis, order.
+struct LagiGarilMultiLeadDeathCloud : s_workAreaTemplate<LagiGarilMultiLeadDeathCloud> {
+    struct Particle {
+        sVec3_FP position{},velocity{};
+        sAnimatedQuad quad{};
+        unsigned life{};
+    };
+    std::array<Particle,256> particles{};
+
+    void seed(const sVec3_FP& origin,u16 vdp1,const std::vector<sVdp1Quad>* descriptor) {
+        for (auto& particle:particles) {
+            particleInitSub(&particle.quad,vdp1,descriptor);
+            for (auto count=randomNumber()&0xFu;count;--count)
+                sGunShotTask_UpdateSub4(&particle.quad);
+            for (unsigned axis=0;axis<3;++axis)
+                particle.position[axis]=lagi::formationAdd(origin[axis].asS32(),
+                    static_cast<s32>(randomNumber()&0xFFFFu)-0x7FFF);
+            for (unsigned axis=0;axis<3;++axis)
+                particle.velocity[axis]=static_cast<s32>(randomNumber()&0x17FFu)-0xBFF;
+            particle.life=randomNumber()&0x3Fu;
+        }
+    }
+    static void update(LagiGarilMultiLeadDeathCloud* self) {
+        bool anyLive=false;
+        for (auto& particle:self->particles) {
+            if (!particle.life)
+                continue;
+            anyLive=true;
+            sGunShotTask_UpdateSub4(&particle.quad);
+            particle.velocity[1]=lagi::formationAdd(particle.velocity[1].asS32(),-0x2C);
+            for (unsigned axis=0;axis<3;++axis)
+                particle.position[axis]=lagi::formationAdd(
+                    particle.position[axis].asS32(),particle.velocity[axis].asS32());
+            --particle.life;
+        }
+        if (!anyLive)
+            self->getTask()->markFinished();
+    }
+    static void draw(LagiGarilMultiLeadDeathCloud* self) {
+        for (auto& particle:self->particles)
+            if (particle.life)
+                drawProjectedParticle(&particle.quad,&particle.position);
+    }
+    static TypedTaskDefinition* getTypedTaskDefinition() {
+        static TypedTaskDefinition definition{nullptr,&update,&draw,nullptr};
+        return &definition;
+    }
+};
 struct LagiGarilMultiLeadTask : s_workAreaTemplateWithCopy<LagiGarilMultiLeadTask> {
     LagiGarilMultiMemberLink* link{};
     lagi::GarilMultiLead motion{};
@@ -171,6 +220,14 @@ struct LagiGarilMultiLeadTask : s_workAreaTemplateWithCopy<LagiGarilMultiLeadTas
     void updateCamera() { battleEngine_resetCameraInterpolation(); }
     // 06056B7A through 06056BAC: the original interpolates from the
     // current grid color to RGB(0,31,31) over thirty updates.
+    void spawnDeathCloud() {
+        const auto lead=g_BTL_A5->getSaturnPtr(0x060AD058);
+        const auto descriptor=readSaturnEA(readSaturnEA(lead+16)+4);
+        auto* cloud=createSubTask<LagiGarilMultiLeadDeathCloud>(this);
+        if (cloud)
+            cloud->seed(effectAnchor,m4_vd1Allocation->m4_vdp1Memory,
+                lagiNativeBattleParticleQuad(descriptor));
+    }
     void beginSpecialEffect() {
         syncM68KSoundCPU();
         auto* grid=gBattleManager->m10_battleOverlay->m8_gridTask;
