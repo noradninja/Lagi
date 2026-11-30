@@ -1,6 +1,7 @@
 #include "lagi/garil_multi_controller.h"
 #include "lagi/lagi_point_light.h"
 #include "battle/battleIntro.h"
+#include "battle/battleFormationIntroEffect.h"
 
 void battleEngine_displayAttackName(int textIndex,int duration,int param3);
 
@@ -13,6 +14,7 @@ struct LagiGarilMultiFormation : s_workAreaTemplateWithCopy<LagiGarilMultiFormat
     u8* paletteFade{};
     bool variant{};
     u8 mode{},phase{};
+    sFormationIntroEffectTask* entryDialogue{};
     u8 attackCount{},turnShots{};
     bool replacementNegativeZ{};
     LagiGarilMultiMemberLink* lastReplacement{};
@@ -272,6 +274,44 @@ struct LagiGarilMultiFormation : s_workAreaTemplateWithCopy<LagiGarilMultiFormat
         if (selectReinforcements() || selectMemberAttack(engine))
             ++attackCount;
     }
+    // 060582D0 replaces the engine's entry task with the two authored
+    // battle speech rows. Azel owns subtitle, PCM, and skip handling.
+    void stepScriptedEntry(s_battleEngine& engine) {
+        switch (phase) {
+        case 0:
+            if (!engine.m3D0)
+                return;
+            engine.m3D0->getTask()->markFinished();
+            battleEngine_restoreCameraAfterEnemyAttack();
+            engine.m3D0=nullptr;
+            battleEngine_SetBattleMode(eBattleModes::m7);
+            engine.m188_flags.m100000=1;
+            phase=1;
+            break;
+        case 1:
+            if (engine.m188_flags.m2000)
+                phase=2;
+            break;
+        case 2:
+            entryDialogue=createSubTaskWithArg<sFormationIntroEffectTask>(
+                this,g_BTL_A5->getSaturnPtr(0x060AD71C));
+            phase=3;
+            break;
+        case 3:
+            // Match against live scheduler nodes. A task can already have
+            // been removed by the time the formation next updates.
+            for (auto* child=getTask()->m4_pSubTask;child;child=child->m0_pNextTask)
+                if (child->getWorkArea()==entryDialogue && !child->isFinished())
+                    return;
+            entryDialogue=nullptr;
+            phase=4;
+            break;
+        case 4:
+            engine.m188_flags.m100_attackAnimationFinished=1;
+            mode=phase=0;
+            break;
+        }
+    }
     static void update(LagiGarilMultiFormation* self) {
         auto* engine=gBattleManager->m10_battleOverlay->m4_battleEngine;
         ++engine->m3B2_numBattleFormationRunning;
@@ -282,6 +322,7 @@ struct LagiGarilMultiFormation : s_workAreaTemplateWithCopy<LagiGarilMultiFormat
         case 2: self->stepLeadAttack(*engine,8u,0x13,false); break;
         case 3: self->stepLeadAttack(*engine,4u,0x12,true); break;
         case 4: self->stepMemberAttack(*engine); break;
+        case 5: self->stepScriptedEntry(*engine); break;
         }
     }
     static void retire(LagiGarilMultiFormation* self) { self->fadePalette(); }
