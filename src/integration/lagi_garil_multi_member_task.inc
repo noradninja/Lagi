@@ -158,11 +158,13 @@ static bool createMultiMember(s_workAreaCopy* formation,LagiGarilMultiMemberLink
     auto* resource=dramAllocatorEnd[2].mC_fileBundle;
     self->m0_fileBundle=resource->m0_fileBundle;self->m4_vd1Allocation=resource->m4_vd1Allocation;
     self->link=&link;self->sharedFlags=&sharedFlags;self->variant=variant;
-    if(respawn)link.task->getTask()->markFinished();
-    link.task=self;link.flags=0;link.state=MemberState::Pending;link.world={};
     // Resident 0602FC06 calls descriptor Init synchronously at 0602FC62,
     // before 0605D37C consumes the four factory positioning RNG words.
-    if(!LagiGarilMultiMember::Init(self)){LagiGarilMultiMember::Fail(self);return false;}
+    if(!LagiGarilMultiMember::Init(self)){
+        if(!respawn)link.state=MemberState::Failed;
+        self->getTask()->markFinished();
+        return false;
+    }
     const auto height=readSaturnU8(g_BTL_A5->getSaturnPtr(0x060B1080+index));
     self->radius=readSaturnU8(g_BTL_A5->getSaturnPtr(0x060B108A+index));
     const auto seed=lagi::garilMultiSeedMember(height,self->radius,multiRandom,multiCos,multiSin);
@@ -183,7 +185,8 @@ static bool createMultiMember(s_workAreaCopy* formation,LagiGarilMultiMemberLink
         if(negativeZ)m.flags|=0x4000u;
     }
     m.desired[1]=lagi::formationSignedBits(0x04000000u-m.orbit);
-    link.flags=m.flags;link.state=MemberState::Ready;
+    if(respawn)link.task->getTask()->markFinished();
+    link.task=self;link.flags=m.flags;link.state=MemberState::Ready;link.world={};
     return true;
 }
 

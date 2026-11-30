@@ -1,4 +1,5 @@
 #include "lagi/garil_multi_controller.h"
+#include "battle/battleIntro.h"
 
 void battleEngine_displayAttackName(int textIndex,int duration,int param3);
 
@@ -11,6 +12,8 @@ struct LagiGarilMultiFormation : s_workAreaTemplateWithCopy<LagiGarilMultiFormat
     u8* paletteFade{};
     bool variant{};
     u8 mode{},phase{};
+    bool replacementNegativeZ{};
+    LagiGarilMultiMemberLink* lastReplacement{};
 
     bool initialize(s32 argument) {
         if (!allocateNPC(this,0xA) || !allocateNPC(this,2))
@@ -80,6 +83,52 @@ struct LagiGarilMultiFormation : s_workAreaTemplateWithCopy<LagiGarilMultiFormat
         }
     }
 
+    void stepReplacement(s_battleEngine& engine) {
+        switch (phase) {
+        case 0:
+            lead.flags|=0x10u;
+            battleEngine_displayAttackName(0x14,30,0);
+            engine.m3E8=gBattleManager->m10_battleOverlay->m18_dragon->m8_position;
+            engine.m3F4_cameraPositionWhileShooting=multiWriteVec(lead.world);
+            battleEngine_setDesiredCameraPositionPointer(&engine.m3F4_cameraPositionWhileShooting);
+            battleEngine_setCurrentCameraPositionPointer(&engine.m3E8);
+            battleEngine_enableAttackCamera();
+            ++phase;
+            break;
+        case 1:
+            if (lead.flags&0x800u) {
+                lead.flags&=~0x800u;
+                ++phase;
+            }
+            break;
+        case 2: {
+            lastReplacement=nullptr;
+            unsigned replaced=0;
+            for (unsigned index=0;index<members.size() && replaced<3;++index) {
+                auto& member=members[index];
+                if ((member.flags&0x40u) && lagiRespawnGarilMultiMember(
+                        this,member,sharedFlags,index,variant,replacementNegativeZ)) {
+                    lastReplacement=&member;
+                    ++replaced;
+                }
+            }
+            ++phase;
+            break;
+        }
+        case 3:
+            if (lastReplacement)
+                engine.m3F4_cameraPositionWhileShooting=multiWriteVec(lastReplacement->world);
+            if (!(lead.flags&0x10u)) {
+                engine.m188_flags.m100_attackAnimationFinished=1;
+                battleEngine_restoreCameraAfterEnemyAttack();
+                ++phase;
+            }
+            break;
+        case 4:
+            mode=phase=0;
+            break;
+        }
+    }
     void stepIdleDefeatAndReaction(s_battleEngine& engine) {
         // 06057D22: the lead's destruction signal commands every member
         // to enter its authored defeat sequence.
@@ -103,6 +152,7 @@ struct LagiGarilMultiFormation : s_workAreaTemplateWithCopy<LagiGarilMultiFormat
         ++engine->m3B2_numBattleFormationRunning;
         switch (self->mode) {
         case 0: self->stepIdleDefeatAndReaction(*engine); break;
+        case 1: self->stepReplacement(*engine); break;
         case 2: self->stepLeadAttack(*engine,8u,0x13,false); break;
         case 3: self->stepLeadAttack(*engine,4u,0x12,true); break;
         }
