@@ -1,4 +1,5 @@
 #include "lagi/garil_multi_lead_attack_two.h"
+#include "lagi/garil_multi_lead_attack_three.h"
 #include "battle/battleDragon.h"
 #include "mainMenuDebugTasks.h"
 #include "3dEngine.h"
@@ -144,6 +145,24 @@ struct LagiGarilMultiLeadTask : s_workAreaTemplateWithCopy<LagiGarilMultiLeadTas
         auto impactPosition=multiWriteVec(position);
         applyDamageToDragon(dragon->m8C,damageAmount,impactPosition,type,multiWriteVec(delta),tail);
     }
+    void stepOrbitCamera(const lagi::GarilMultiLead& lead,u32 angle,s32 rise) {
+        auto& reference=gBattleManager->m10_battleOverlay->m4_battleEngine->m3E8;
+        const auto height=lagi::formationAdd(reference[1].asS32(),rise);
+        reference=multiWriteVec(lagi::garilMultiLeadOrbitReference(
+            lead,angle,height,multiSin,multiCos));
+    }
+    void beginOrbitCamera(const lagi::GarilMultiLead& lead,u32 angle) {
+        auto* engine=gBattleManager->m10_battleOverlay->m4_battleEngine;
+        engine->m3E8=multiWriteVec(lagi::garilMultiLeadOrbitReference(
+            lead,angle,lead.world[1],multiSin,multiCos));
+        auto focusPosition=lead.world;
+        focusPosition[1]=lagi::formationAdd(focusPosition[1],0xA000);
+        focus(focusPosition);
+        battleEngine_setDesiredCameraPositionPointer(&engine->m3F4_cameraPositionWhileShooting);
+        battleEngine_setCurrentCameraPositionPointer(&engine->m3E8);
+        battleEngine_enableAttackCamera();
+    }
+    void updateCamera() { battleEngine_resetCameraInterpolation(); }
     void updateAttachment(bool engineFrozen) {
         const auto event=lagi::garilMultiLeadStepScale(motion,damage.health,engineFrozen);
         auto& attachment=models[1];
