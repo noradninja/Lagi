@@ -12,6 +12,7 @@ struct LagiGarilMultiFormation : s_workAreaTemplateWithCopy<LagiGarilMultiFormat
     u8* paletteFade{};
     bool variant{};
     u8 mode{},phase{};
+    u8 attackCount{},turnShots{};
     bool replacementNegativeZ{};
     LagiGarilMultiMemberLink* lastReplacement{};
 
@@ -156,6 +157,44 @@ struct LagiGarilMultiFormation : s_workAreaTemplateWithCopy<LagiGarilMultiFormat
             break;
         }
     }
+    void requestAttack(u8 nextMode) {
+        battleEngine_SetBattleMode(eBattleModes::m9);
+        mode=nextMode;
+        phase=0;
+    }
+
+    // 06057748 takes priority over the reinforcement check at 06057C48.
+    bool selectTurnShot(s_battleEngine& engine) {
+        if ((lead.flags&2u) || attackCount<5)
+            return false;
+        engine.m3CC->m2=60;
+        const unsigned relative=(engine.m22C_dragonCurrentQuadrant+4u-
+            ((lead.flags>>16)&3u))&3u;
+        switch (relative) {
+        case 1: lead.flags|=0x2000u; break;
+        case 2: lead.flags|=(randomNumber()&1)?0x2000u:0x4000u; break;
+        case 3: lead.flags|=0x4000u; break;
+        }
+        requestAttack(3);
+        if (++turnShots>=4) {
+            engine.m3CC->m2=120;
+            attackCount=turnShots=0;
+        }
+        return true;
+    }
+
+    bool selectReinforcements() {
+        if (lead.flags&2u)
+            return false;
+        unsigned defeated=0;
+        for (const auto& member:members)
+            if (member.flags&0x40u)
+                ++defeated;
+        if (defeated!=members.size() && (attackCount!=2 || !defeated))
+            return false;
+        requestAttack(1);
+        return true;
+    }
     void stepIdleDefeatAndReaction(s_battleEngine& engine) {
         // 06057D22: the lead's destruction signal commands every member
         // to enter its authored defeat sequence.
@@ -168,12 +207,18 @@ struct LagiGarilMultiFormation : s_workAreaTemplateWithCopy<LagiGarilMultiFormat
         const auto reaction=lagi::garilMultiReaction(lead.flags,engine.m22C_dragonCurrentQuadrant);
         lead.flags=reaction.leadFlags;
         if (reaction.nextMode) {
-            battleEngine_SetBattleMode(eBattleModes::m9);
-            mode=reaction.nextMode;
-            phase=0;
+            requestAttack(reaction.nextMode);
+            return;
         }
+        if (engine.m188_flags.m80 || !engine.m3CC->m8)
+            return;
+        engine.m3CC->m8=0;
+        engine.m3CC->m0=0;
+        if (selectTurnShot(engine))
+            return;
+        if (selectReinforcements())
+            ++attackCount;
     }
-
     static void update(LagiGarilMultiFormation* self) {
         auto* engine=gBattleManager->m10_battleOverlay->m4_battleEngine;
         ++engine->m3B2_numBattleFormationRunning;
