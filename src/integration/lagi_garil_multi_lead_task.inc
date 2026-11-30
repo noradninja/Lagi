@@ -1,0 +1,157 @@
+#include "lagi/garil_multi_lead.h"
+#include "mainMenuDebugTasks.h"
+
+namespace {
+struct LagiGarilMultiLeadTask : s_workAreaTemplateWithCopy<LagiGarilMultiLeadTask> {
+    LagiGarilMultiMemberLink* link{};
+    lagi::GarilMultiLead motion{};
+    lagi::GarilMultiDamageState damage{};
+    LagiBattleModelTargetState targets{};
+    std::array<LagiGarilMultiModelImpact,3> impacts{};
+    std::vector<s_3dModel> models;
+    sEnemyLifeMeterTask* meter{};
+    sVec3_FP world{};
+    std::uint8_t modelCount{};
+    bool targetsRegistered{}, retired{};
+
+    void playAnimation(std::uint16_t key) {
+        initAnimation(&models[0],m0_fileBundle->getAnimation(key));
+    }
+
+    void updateAttachment(bool engineFrozen) {
+        const auto event=lagi::garilMultiLeadStepScale(motion,damage.health,engineFrozen);
+        auto& attachment=models[1];
+        if (event.attachmentAnimationKey) {
+            // 060219C2 binds a bundle color stream, not a skeletal animation.
+            auto* stream=m0_fileBundle->getRawFileAtOffset(event.attachmentAnimationKey);
+            const bool resetDraw=!attachment.m38_pColorAnim || !stream;
+            attachment.m38_pColorAnim=stream;
+            if (resetDraw)
+                initModelDrawFunction(&attachment);
+            attachment.m14=0;
+        }
+        if (event.advanceAttachment && attachment.m38_pColorAnim) {
+            // 0602199E advances the signed color-frame field at +14.
+            auto frame=lagi::garilMultiDamageWord(static_cast<unsigned>(attachment.m14)+1u);
+            const auto count=READ_BE_U16(attachment.m38_pColorAnim);
+            attachment.m14=frame>=static_cast<int>(count)?0:frame;
+        }
+    }
+
+    bool initialize(bool variant) {
+        const auto descriptor=g_BTL_A5->getSaturnPtr(0x060AD058);
+        if (readSaturnU8(descriptor+2)!=3 ||
+            !lagiCreateBattleEnemyModels(this,m0_fileBundle,modelCount,models,
+                readSaturnEA(descriptor+8),3))
+            return false;
+        if (!lagiInitBattleEnemyModelTargets(this,0,models,targets,{}))
+            return false;
+        targetsRegistered=true;
+        meter=createEnemyLifeMeterTask(&world,0,&damage.health,readSaturnU8(descriptor+1));
+        if (!meter)
+            return false;
+        playAnimation(readSaturnU16(readSaturnEA(descriptor+12)));
+
+        // The allocator runs 06055754 before the factory writes the resting
+        // coordinates. The original variant test selects row 1 for zero.
+        const auto resting=g_BTL_A5->getSaturnPtr(0x060AD674+(variant?0:12));
+        for (unsigned axis=0;axis<3;++axis)
+            motion.target[axis]=motion.local[axis]=readSaturnS32(resting+4*axis);
+        return true;
+    }
+
+    static void fail(LagiGarilMultiLeadTask* self) {
+        self->link->state=MemberState::Failed;
+        self->getTask()->markFinished();
+    }
+
+    static void update(LagiGarilMultiLeadTask* self) {
+        if (self->link->task!=self || self->link->state!=MemberState::Ready)
+            return;
+        auto* engine=gBattleManager->m10_battleOverlay->m4_battleEngine;
+        auto& motion=self->motion;
+        motion.flags=self->link->flags;
+        if (!lagiGarilMultiRefreshTargets(self->models)) {
+            fail(self);
+            return;
+        }
+        lagi::garilMultiLeadCommonMotion(motion,multiReadVec(engine->mC_battleCenter));
+        self->world=multiWriteVec(motion.world);
+        // 060558BA writes wrapper +6C+24. Native model wrappers are 6C bytes
+        // and contain their model at +18, so this is model 1's hierarchy key.
+        self->models[1].mC_modelIndexOffset=readSaturnU16(
+            g_BTL_A5->getSaturnPtr(0x060AD630+2*motion.modelFrame));
+        lagiGarilMultiSetDamageWeight(self->models,2,lagi::garilMultiLeadDamageWeight(
+            engine->m22C_dragonCurrentQuadrant,motion.orientation));
+
+        auto& body=self->models[0];
+        if (lagiGarilMultiApplyDamage(self,self->models,self->damage,motion.flags,
+                *self->meter,self->world,self->impacts)) {
+            motion.flags|=1u;
+            self->playAnimation(0x214);
+            playSystemSoundEffect(0x65);
+        } else if (motion.flags&1u) {
+            const int frames=body.m30_pCurrentAnimation?body.m30_pCurrentAnimation->m4_numFrames:0;
+            if (body.m16_previousAnimationFrame>=frames-1) {
+                motion.flags=(motion.flags&~1u)|0x1000u;
+                self->playAnimation(0x210);
+            }
+        }
+        // The damage routine's exit branches into 060573CE before mode dispatch.
+        self->updateAttachment(engine->m188_flags.m80);
+        // Formation dispatch is still closed. Attack, death, attachment
+        // drawing and effect services are connected before opening it.
+        if (motion.mode!=0) {
+            fail(self);
+            return;
+        }
+        stepAnimation(&body);
+        lagi::garilMultiLeadSelectIdleMode(motion);
+        self->link->flags=motion.flags;
+        self->link->world=motion.world;
+    }
+
+    static void retire(LagiGarilMultiLeadTask* self) {
+        if (self->targetsRegistered)
+            lagiGarilMultiRetireTargets(self->models,self->retired);
+        lagiRetireBattleEnemyMeter(self->meter);
+        if (self->link->task==self) {
+            self->link->task=nullptr;
+            if (self->link->state!=MemberState::Failed)
+                self->link->state=MemberState::Retired;
+        }
+    }
+
+    static TypedTaskDefinition* getTypedTaskDefinition() {
+        static TypedTaskDefinition definition{nullptr,&update,nullptr,&retire};
+        return &definition;
+    }
+};
+}
+
+bool lagiCreateGarilMultiLead(s_workAreaCopy* formation,
+    LagiGarilMultiMemberLink& link,bool variant)
+{
+    if (!formation || !g_BTL_A5 || link.state!=MemberState::Empty ||
+        link.task || dramAllocatorEnd.size()<=0xAu)
+        return false;
+    auto* resource=dramAllocatorEnd[0xA].mC_fileBundle;
+    if (!resource || !resource->m0_fileBundle)
+        return false;
+    auto* lead=createSubTaskWithCopy<LagiGarilMultiLeadTask>(formation);
+    if (!lead)
+        return false;
+    lagi::tasks::register_work_area_disposer(lead,
+        [](void* p){delete static_cast<LagiGarilMultiLeadTask*>(p);});
+    lead->m0_fileBundle=resource->m0_fileBundle;
+    lead->m4_vd1Allocation=resource->m4_vd1Allocation;
+    lead->link=&link;
+    link.task=lead;
+    link.state=MemberState::Pending;
+    if (!lead->initialize(variant)) {
+        LagiGarilMultiLeadTask::fail(lead);
+        return false;
+    }
+    link.state=MemberState::Ready;
+    return true;
+}

@@ -22,6 +22,10 @@ bool lagiRespawnGarilMultiMember(s_workAreaCopy* formation,
     LagiGarilMultiMemberLink& link,const std::uint16_t& sharedFlags,
     unsigned index,bool variant,bool negativeZ);
 
+// 0605565C. Slot A and the mailbox are owned by the formation.
+bool lagiCreateGarilMultiLead(s_workAreaCopy* formation,
+    LagiGarilMultiMemberLink& link,bool variant);
+
 struct sVec3_FP;
 // 06056144. The owner retains a liveness flag until projectile retirement.
 bool lagiCreateGarilMultiProjectile(s_workAreaCopy* owner,const sVec3_FP& source,
