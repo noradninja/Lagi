@@ -83,16 +83,43 @@ struct LagiGarilMultiFormation : s_workAreaTemplateWithCopy<LagiGarilMultiFormat
         }
     }
 
+    void beginFormationCamera(s_battleEngine& engine,const sVec3_FP& focus) {
+        engine.m3E8=gBattleManager->m10_battleOverlay->m18_dragon->m8_position;
+        engine.m3F4_cameraPositionWhileShooting=focus;
+        battleEngine_setDesiredCameraPositionPointer(&engine.m3F4_cameraPositionWhileShooting);
+        battleEngine_setCurrentCameraPositionPointer(&engine.m3E8);
+        battleEngine_enableAttackCamera();
+    }
+
+    // 06058156 waits on command bit 4 only for members whose defeat bit is clear.
+    void stepMemberAttack(s_battleEngine& engine) {
+        switch (phase) {
+        case 0:
+            battleEngine_displayAttackName(0x15,30,0);
+            beginFormationCamera(engine,engine.mC_battleCenter);
+            engine.m1E0_quadrantBitStatus|=
+                static_cast<u16>(0x100u<<(engine.m22C_dragonCurrentQuadrant&3));
+            ++phase;
+            break;
+        case 1:
+            for (const auto& member:members)
+                if ((member.flags&6u)==4u)
+                    return;
+            engine.m188_flags.m100_attackAnimationFinished=1;
+            battleEngine_restoreCameraAfterEnemyAttack();
+            ++phase;
+            break;
+        case 2:
+            mode=phase=0;
+            break;
+        }
+    }
     void stepReplacement(s_battleEngine& engine) {
         switch (phase) {
         case 0:
             lead.flags|=0x10u;
             battleEngine_displayAttackName(0x14,30,0);
-            engine.m3E8=gBattleManager->m10_battleOverlay->m18_dragon->m8_position;
-            engine.m3F4_cameraPositionWhileShooting=multiWriteVec(lead.world);
-            battleEngine_setDesiredCameraPositionPointer(&engine.m3F4_cameraPositionWhileShooting);
-            battleEngine_setCurrentCameraPositionPointer(&engine.m3E8);
-            battleEngine_enableAttackCamera();
+            beginFormationCamera(engine,multiWriteVec(lead.world));
             ++phase;
             break;
         case 1:
@@ -155,6 +182,7 @@ struct LagiGarilMultiFormation : s_workAreaTemplateWithCopy<LagiGarilMultiFormat
         case 1: self->stepReplacement(*engine); break;
         case 2: self->stepLeadAttack(*engine,8u,0x13,false); break;
         case 3: self->stepLeadAttack(*engine,4u,0x12,true); break;
+        case 4: self->stepMemberAttack(*engine); break;
         }
     }
     static void retire(LagiGarilMultiFormation* self) { self->fadePalette(); }
