@@ -20,7 +20,7 @@ int main(){
   result=lagi::garilMultiReaction(q<<16,d);
   assert(result.leadFlags==(q<<16)&&result.nextMode==0);
  }
- for(unsigned mask=0;mask<1024;++mask)for(unsigned lead=0;lead<2;++lead){
+ for(std::uint16_t mask=0;mask<1024;++mask)for(unsigned lead=0;lead<2;++lead){
   auto r=lagi::garilMultiCompletionStep(90,lead,mask,true);
   bool ready=lead&&mask==1023;
   assert(r.remaining==(ready?89:90)&&r.signalPalette==ready&&!r.finished);

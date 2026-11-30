@@ -23,7 +23,7 @@ int main(){
     const GarilLeadVector dragon{100,200,300},center{10,20,30};
     const GarilLeadVector expected[]={{110,200,380},{160,200,330},{110,200,280},{60,200,330}};
     for(unsigned q=0;q<4;++q) assert(garilMultiLeadShotTarget(q,dragon,center,50)==expected[q]);
-    for(unsigned q=0;q<4;++q)for(unsigned bits=0;bits<4;++bits){
+    for(std::uint8_t q=0;q<4;++q)for(unsigned bits=0;bits<4;++bits){
         GarilMultiLead l{};l.orientation=q;l.flags=0x10000|(bits&1?0x2000:0)|(bits&2?0x4000:0);
         garilMultiLeadConsumeTurn(l);assert(l.flags==0x10000&&l.orientation==((q+4+(bits&1?1:0)-(bits&2?1:0))&3));
     }

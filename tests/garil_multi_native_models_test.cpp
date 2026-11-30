@@ -17,14 +17,14 @@ struct Overlay{Engine* m4_battleEngine=&engine;}overlay;
 struct Manager{int m2_currentBattleOverlayId{};Overlay* m10_battleOverlay=&overlay;}manager;
 auto* gBattleManager=&manager;
 struct File{unsigned getSaturnPtr(unsigned p){return p;}}file;auto* g_BTL_A5=&file;
-struct Resource{}resource;struct Entry{Resource* mC_fileBundle=&resource;};std::array<Entry,1> dramAllocatorEnd;
-unsigned ea{},hit{},effect{},retire{},display{};int hitKind{},number{};sVec3_FP* effectPosition{};
+struct Resource{}testResource;struct Entry{Resource* mC_fileBundle=&testResource;};std::array<Entry,1> dramAllocatorEnd;
+unsigned ea{},hitCount{},effect{},retire{},displayCount{};int hitKind{},number{};sVec3_FP* effectPosition{};
 unsigned readSaturnEA(unsigned p){ea=p;return p+1;}
 const unsigned* lagiNativeBattleParticleQuad(unsigned p){static unsigned quad;quad=p;return &quad;}
-void createParticleEffect(Resource* r,const unsigned* q,const sVec3_FP* p,void* v,void* a,int scale,void* c,int life){assert(r==&resource&&*q==ea+1&&p==effectPosition&&!v&&!a&&scale==0x30000&&!c&&!life);++effect;}
+void createParticleEffect(Resource* r,const unsigned* q,const sVec3_FP* p,void* v,void* a,int scale,void* c,int life){assert(r==&testResource&&*q==ea+1&&p==effectPosition&&!v&&!a&&scale==0x30000&&!c&&!life);++effect;}
 sVec3_FP* getBattleTargetablePosition(sBattleTargetable& t){return &t.m10_position;}
-void createHitSparkEffect(s_workAreaCopy*,sBattleTargetable& t,int mode){assert(mode==0);hitKind=t.m5E_impactForce;++hit;}
-void createDamageDisplayTask(s_workAreaCopy*,std::int16_t n,sVec3_FP*,int mode){assert(mode==1);number=n;++display;}
+void createHitSparkEffect(s_workAreaCopy*,sBattleTargetable& t,int mode){assert(mode==0);hitKind=t.m5E_impactForce;++hitCount;}
+void createDamageDisplayTask(s_workAreaCopy*,std::int16_t n,sVec3_FP*,int mode){assert(mode==1);number=n;++displayCount;}
 void deleteTargetable(sBattleTargetable*){++retire;}
 #include "../src/integration/lagi_garil_multi_native_models.inc"
 int main(){
@@ -40,10 +40,10 @@ int main(){
     std::array<LagiGarilMultiModelImpact,3> impacts{};
     targets[0].m50_flags=0x80000;targets[0].m58=15;targets[0].m5E_impactForce=3;effectPosition=&targets[0].m10_position;
     assert(lagiGarilMultiApplyDamage(&owner,models,damage,flags,meter,world,impacts));
-    assert(damage.health==85&&hit==1&&effect==1&&hitKind==2&&targets[0].m5E_impactForce==3&&ea==0x060B40FC&&impacts[0].marker==0);
+    assert(damage.health==85&&hitCount==1&&effect==1&&hitKind==2&&targets[0].m5E_impactForce==3&&ea==0x060B40FC&&impacts[0].marker==0);
     manager.m2_currentBattleOverlayId=1;targets[1].m50_flags=0x80000;targets[1].m58=20;targets[1].m5E_impactForce=1;effectPosition=&targets[1].m10_position;
     engine.m188_flags.m1000=true;assert(lagiGarilMultiApplyDamage(&owner,models,damage,flags,meter,world,impacts));
-    assert(damage.health==65&&display==1&&number==35&&ea==0x060B4100&&impacts[0].marker==10);
+    assert(damage.health==65&&displayCount==1&&number==35&&ea==0x060B4100&&impacts[0].marker==10);
     assert((impacts[0].position==std::array<std::int32_t,3>{4,5,6}));
     bool retired=false;lagiGarilMultiRetireTargets(models,retired);lagiGarilMultiRetireTargets(models,retired);assert(retired&&retire==2&&flags==0&&m.m52_targetableCount==2);
 }
