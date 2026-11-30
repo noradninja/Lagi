@@ -33,3 +33,6 @@ bool lagiCreateGarilMultiProjectile(s_workAreaCopy* owner,const sVec3_FP& source
 
 // 06058724. The formation sets the returned fade byte once.
 std::uint8_t* lagiCreateGarilMultiPalette();
+
+// 060585E8. Called by native overlay dispatch after the controller is wired.
+s_workAreaCopy* lagiCreateGarilMultiFormation(s_workAreaCopy* owner,std::int32_t argument);
