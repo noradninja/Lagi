@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <array>
 struct s_workAreaCopy;
 
 // Formation-owned mailbox, not a borrowed pointer into a disposable actor.
@@ -8,9 +9,15 @@ struct LagiGarilMultiMemberLink {
     enum class State : std::uint8_t { Empty, Pending, Ready, Failed, Retired };
     std::uint32_t flags{};
     State state=State::Empty;
+    s_workAreaCopy* task{}; // current generation, cleared by its Delete callback
+    std::array<std::int32_t,3> world{};
 };
 // Native 0605D37C normal path (R6/R7 == 0). Both link and sharedFlags must
 // outlive the scheduled child task. The caller owns the slot-2 allocation.
 bool lagiCreateGarilMultiMember(s_workAreaCopy* formation,
     LagiGarilMultiMemberLink& link,const std::uint16_t& sharedFlags,
     unsigned index,bool variant);
+// 06057EAA phase 2: replace a defeated member using R6=1, R7=side.
+bool lagiRespawnGarilMultiMember(s_workAreaCopy* formation,
+    LagiGarilMultiMemberLink& link,const std::uint16_t& sharedFlags,
+    unsigned index,bool variant,bool negativeZ);

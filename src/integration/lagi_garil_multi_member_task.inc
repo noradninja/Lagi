@@ -60,7 +60,7 @@ struct LagiGarilMultiMember : s_workAreaTemplateWithCopy<LagiGarilMultiMember> {
         self->getTask()->markFinished();
     }
     static void Update(LagiGarilMultiMember* self) {
-        if(self->link->state!=MemberState::Ready)return;
+        if(self->link->task!=self||self->link->state!=MemberState::Ready)return;
         auto* overlay=gBattleManager->m10_battleOverlay;
         auto* engine=overlay->m4_battleEngine;
         auto* dragon=overlay->m18_dragon;
@@ -121,9 +121,10 @@ struct LagiGarilMultiMember : s_workAreaTemplateWithCopy<LagiGarilMultiMember> {
         default:Fail(self);return;
         }
         self->link->flags=m.flags;
+        self->link->world=multiReadVec(self->world);
     }
     static void Draw(LagiGarilMultiMember* self) {
-        if(self->link->state!=MemberState::Ready||self->hidden)return;
+        if(self->link->task!=self||self->link->state!=MemberState::Ready||self->hidden)return;
         // 0605E14C: one native model callback inside the world transform.
         pushCurrentMatrix();translateCurrentMatrix(self->world);
         rotateCurrentMatrixYXZ(multiWriteVec(self->motion.rotation));
@@ -134,7 +135,10 @@ struct LagiGarilMultiMember : s_workAreaTemplateWithCopy<LagiGarilMultiMember> {
     }
     static void Delete(LagiGarilMultiMember* self) {
         RetireTargets(self);lagiRetireBattleEnemyMeter(self->meter);
-        if(self->link->state!=MemberState::Failed)self->link->state=MemberState::Retired;
+        if(self->link->task==self){
+            self->link->task=nullptr;
+            if(self->link->state!=MemberState::Failed)self->link->state=MemberState::Retired;
+        }
     }
     static TypedTaskDefinition* getTypedTaskDefinition(){
         static TypedTaskDefinition definition={nullptr,&Update,&Draw,&Delete};return &definition;
@@ -142,17 +146,20 @@ struct LagiGarilMultiMember : s_workAreaTemplateWithCopy<LagiGarilMultiMember> {
 };
 }
 
-bool lagiCreateGarilMultiMember(s_workAreaCopy* formation,LagiGarilMultiMemberLink& link,
-    const u16& sharedFlags,unsigned index,bool variant) {
-    if(!formation||link.state!=MemberState::Empty||index>=10||!g_BTL_A5||dramAllocatorEnd.size()<=6||
+static bool createMultiMember(s_workAreaCopy* formation,LagiGarilMultiMemberLink& link,
+    const u16& sharedFlags,unsigned index,bool variant,bool respawn,bool negativeZ) {
+    if(!formation||index>=10||!g_BTL_A5||dramAllocatorEnd.size()<=6||
         !dramAllocatorEnd[2].mC_fileBundle||!dramAllocatorEnd[2].mC_fileBundle->m0_fileBundle)return false;
+    if(respawn ? (link.state!=MemberState::Ready||!link.task||!(link.flags&0x40u)) :
+        (link.state!=MemberState::Empty||link.task))return false;
     auto* self=createSubTaskWithCopy<LagiGarilMultiMember>(formation);
     if(!self)return false;
     lagi::tasks::register_work_area_disposer(self,[](void* p){delete static_cast<LagiGarilMultiMember*>(p);});
     auto* resource=dramAllocatorEnd[2].mC_fileBundle;
     self->m0_fileBundle=resource->m0_fileBundle;self->m4_vd1Allocation=resource->m4_vd1Allocation;
     self->link=&link;self->sharedFlags=&sharedFlags;self->variant=variant;
-    link.flags=0;link.state=MemberState::Pending;
+    if(respawn)link.task->getTask()->markFinished();
+    link.task=self;link.flags=0;link.state=MemberState::Pending;link.world={};
     // Resident 0602FC06 calls descriptor Init synchronously at 0602FC62,
     // before 0605D37C consumes the four factory positioning RNG words.
     if(!LagiGarilMultiMember::Init(self)){LagiGarilMultiMember::Fail(self);return false;}
@@ -160,7 +167,31 @@ bool lagiCreateGarilMultiMember(s_workAreaCopy* formation,LagiGarilMultiMemberLi
     self->radius=readSaturnU8(g_BTL_A5->getSaturnPtr(0x060B108A+index));
     const auto seed=lagi::garilMultiSeedMember(height,self->radius,multiRandom,multiCos,multiSin);
     auto& m=self->motion;m.local=m.target={seed.x,seed.y,seed.z};m.orbit=seed.orbitAngle;
-    m.desired[1]=lagi::formationSignedBits(seed.yaw);m.driftTimer=seed.driftTimer;m.bobStep=seed.bobAngle;
-    link.state=MemberState::Ready;
+    m.driftTimer=seed.driftTimer;m.bobStep=seed.bobAngle;
+    if(respawn){
+        // 0605D474..0605D572: R6=1 enters from a distant Z coordinate.
+        // R7 selects the side and the extra signed random orbit offset.
+        m.local[2]=negativeZ?-0x12C000:0x12C000;
+        const bool sign=(multiRandom()&0x08000000u)!=0;
+        const u32 word=multiRandom();
+        const s32 signedWord=lagi::formationSignedBits(sign?word|0xF0000000u:word&0x0FFFFFFFu);
+        m.orbit=u32(MTH_Mul(signedWord,0x2000).asS32())+(negativeZ?0x04000000u:0xFC000000u);
+        const unsigned angle=(m.orbit>>16)&0xFFFu;
+        const s32 r=s32(self->radius)<<12;
+        m.target[0]=MTH_Mul(multiCos(angle),r).asS32();
+        m.target[2]=MTH_Mul(multiSin(angle),r).asS32();
+        if(negativeZ)m.flags|=0x4000u;
+    }
+    m.desired[1]=lagi::formationSignedBits(0x04000000u-m.orbit);
+    link.flags=m.flags;link.state=MemberState::Ready;
     return true;
+}
+
+bool lagiCreateGarilMultiMember(s_workAreaCopy* formation,LagiGarilMultiMemberLink& link,
+    const u16& sharedFlags,unsigned index,bool variant) {
+    return createMultiMember(formation,link,sharedFlags,index,variant,false,false);
+}
+bool lagiRespawnGarilMultiMember(s_workAreaCopy* formation,LagiGarilMultiMemberLink& link,
+    const u16& sharedFlags,unsigned index,bool variant,bool negativeZ) {
+    return createMultiMember(formation,link,sharedFlags,index,variant,true,negativeZ);
 }
