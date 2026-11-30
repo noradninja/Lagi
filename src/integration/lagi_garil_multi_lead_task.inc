@@ -1,6 +1,7 @@
 #include "lagi/garil_multi_lead.h"
 #include "mainMenuDebugTasks.h"
 #include "3dEngine.h"
+#include "battle/battleIntro.h"
 #include "kernel/vdp1Allocator.h"
 
 namespace {
@@ -62,6 +63,22 @@ struct LagiGarilMultiLeadTask : s_workAreaTemplateWithCopy<LagiGarilMultiLeadTas
             effect->jitter[axis]=static_cast<s32>(randomNumber()&0xFFF)-0x800;
         particleInitSub(&effect->quad,m4_vd1Allocation->m4_vdp1Memory,
             lagiNativeBattleParticleQuad(descriptor));
+    }
+    // 06055BEC: use engine-owned camera vectors because the grid retains
+    // the reference pointer. 060718E6 marks the absolute attack quadrant.
+    void beginCamera(unsigned orientation) {
+        auto* engine=gBattleManager->m10_battleOverlay->m4_battleEngine;
+        auto& reference=engine->m3E8;
+        auto& focus=engine->m3F4_cameraPositionWhileShooting;
+        reference=focus=effectAnchor;
+        const auto angle=(orientation&3u)<<10;
+        reference[0]=lagi::formationAdd(reference[0].asS32(),MTH_Mul(0xF000,getSin(angle)).asS32());
+        reference[2]=lagi::formationAdd(reference[2].asS32(),MTH_Mul(0xF000,getCos(angle)).asS32());
+        battleEngine_setDesiredCameraPositionPointer(&focus);
+        battleEngine_setCurrentCameraPositionPointer(&reference);
+        battleEngine_enableAttackCamera();
+        engine->m1E0_quadrantBitStatus|=static_cast<u16>(0x100u<<(orientation&3u));
+        battleEngine_resetCameraInterpolation();
     }
     void playAnimation(std::uint16_t key) {
         initAnimation(&models[0],m0_fileBundle->getAnimation(key));
