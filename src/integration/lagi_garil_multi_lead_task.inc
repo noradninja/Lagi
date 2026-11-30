@@ -105,6 +105,7 @@ struct LagiGarilMultiLeadTask : s_workAreaTemplateWithCopy<LagiGarilMultiLeadTas
     bool projectileActive{};
     bool formationVariant{};
     bool thirdModelHidden{};
+    bool modelsHidden{};
 
     // 06055FAA selects a descriptor before 0605602E consumes the XYZ jitter.
     // The child follows the live effect anchor for its entire animation.
@@ -315,13 +316,39 @@ struct LagiGarilMultiLeadTask : s_workAreaTemplateWithCopy<LagiGarilMultiLeadTas
         self->getTask()->markFinished();
     }
 
+    bool stepDeath() {
+        const auto events=lagi::garilMultiLeadStepDeath(motion);
+        if (events.meterDefeated && meter) {
+            auto* hp=static_cast<s16*>(allocateHeapForTask(meter,sizeof(s16)));
+            if (!hp)
+                return false;
+            *hp=damage.health;
+            meter->m24=hp;
+            meter->m10=world;
+            meter->m0=nullptr;
+            lagiBattleEnemyDefeated(meter);
+            meter=nullptr;
+        }
+        if (events.retireTargets)
+            lagiGarilMultiRetireTargets(models,retired);
+        if (events.debris) {
+            spawnDeathCloud();
+            playSystemSoundEffect(0x6C);
+            sVec3_FP rotation{0,motion.yaw,0};
+            createBoneDebrisExplosion(this,&models[0],&world,&rotation,nullptr,nullptr,
+                -44,dramAllocatorEnd[6].mC_fileBundle,0x060B056C,0x1FFFFF,0,0x10000,0);
+        }
+        if (events.hideModels)
+            modelsHidden=true;
+        return true;
+    }
     static void update(LagiGarilMultiLeadTask* self) {
         if (self->link->task!=self || self->link->state!=MemberState::Ready)
             return;
         auto* engine=gBattleManager->m10_battleOverlay->m4_battleEngine;
         auto& motion=self->motion;
         motion.flags=self->link->flags;
-        if (!lagiGarilMultiRefreshTargets(self->models)) {
+        if (!self->retired && !lagiGarilMultiRefreshTargets(self->models)) {
             fail(self);
             return;
         }
@@ -339,7 +366,7 @@ struct LagiGarilMultiLeadTask : s_workAreaTemplateWithCopy<LagiGarilMultiLeadTas
             engine->m22C_dragonCurrentQuadrant,motion.orientation));
 
         auto& body=self->models[0];
-        if (lagiGarilMultiApplyDamage(self,self->models,self->damage,motion.flags,
+        if (self->meter && lagiGarilMultiApplyDamage(self,self->models,self->damage,motion.flags,
                 *self->meter,self->world,self->impacts)) {
             motion.flags|=1u;
             self->playAnimation(0x214);
@@ -367,6 +394,12 @@ struct LagiGarilMultiLeadTask : s_workAreaTemplateWithCopy<LagiGarilMultiLeadTas
         case 3:
             lagi::garilMultiLeadAttackThree(motion,self->specialAttack,*self);
             break;
+        case 11:
+            if (!self->stepDeath()) {
+                fail(self);
+                return;
+            }
+            break;
         default:
             fail(self);
             return;
@@ -379,7 +412,7 @@ struct LagiGarilMultiLeadTask : s_workAreaTemplateWithCopy<LagiGarilMultiLeadTas
 
     // 06055988 draws the body, the bone-attached model, then the hotpoint model.
     static void draw(LagiGarilMultiLeadTask* self) {
-        if (self->link->task!=self || self->link->state!=MemberState::Ready)
+        if (self->link->task!=self || self->link->state!=MemberState::Ready || self->modelsHidden)
             return;
         auto& body=self->models[0];
         auto& attachment=self->models[1];
