@@ -1,4 +1,5 @@
 #include "lagi/garil_multi_controller.h"
+#include "lagi/lagi_point_light.h"
 #include "battle/battleIntro.h"
 
 void battleEngine_displayAttackName(int textIndex,int duration,int param3);
@@ -195,6 +196,58 @@ struct LagiGarilMultiFormation : s_workAreaTemplateWithCopy<LagiGarilMultiFormat
         requestAttack(1);
         return true;
     }
+    bool selectMemberAttack(s_battleEngine& engine) {
+        const unsigned quadrant=engine.m22C_dragonCurrentQuadrant;
+        if ((replacementNegativeZ && quadrant==2u) ||
+            (!replacementNegativeZ && quadrant==0u)) {
+            replacementNegativeZ=quadrant==0u;
+            bool anyLiving=false;
+            for (auto& member:members) {
+                if (member.flags&2u)
+                    continue;
+                anyLiving=true;
+                if (replacementNegativeZ)
+                    member.flags|=0x4000u;
+                else
+                    member.flags&=~0x4000u;
+            }
+            return anyLiving;
+        }
+
+        // 06057BAC rejects all distances greater than or equal to the current
+        // first choice. The other two slots retain earlier record minima.
+        const auto dragon=multiReadVec(gBattleManager->m10_battleOverlay->m18_dragon->m8_position);
+        std::array<LagiGarilMultiMemberLink*,3> selected{};
+        u32 nearest=0;
+        for (auto& member:members) {
+            if (member.flags&2u)
+                continue;
+            sVec3_FP delta;
+            for (unsigned axis=0;axis<3;++axis)
+                delta[axis]=lagi::formationSubtract(dragon[axis],member.world[axis]);
+            const auto distance=lagi::native_point_integer_sqrt(
+                static_cast<u32>(MTH_Product3d_FP(delta,delta).asS32()));
+            if (!distance || (selected[0] && distance>=nearest))
+                continue;
+            nearest=distance;
+            selected={&member,selected[0],selected[1]};
+        }
+        if (!selected[0])
+            return false;
+        for (auto* member:selected)
+            if (member)
+                member->flags|=4u;
+        requestAttack(4);
+        return true;
+    }
+
+    void publishQuadrants(s_battleEngine& engine) const {
+        bool memberLacksDefeatFlag=false;
+        for (const auto& member:members)
+            memberLacksDefeatFlag|=(member.flags&2u)==0;
+        engine.m1E0_quadrantBitStatus=lagi::garilMultiQuadrantStatus(
+            engine.m1E0_quadrantBitStatus,lead.flags,memberLacksDefeatFlag,replacementNegativeZ);
+    }
     void stepIdleDefeatAndReaction(s_battleEngine& engine) {
         // 06057D22: the lead's destruction signal commands every member
         // to enter its authored defeat sequence.
@@ -216,12 +269,13 @@ struct LagiGarilMultiFormation : s_workAreaTemplateWithCopy<LagiGarilMultiFormat
         engine.m3CC->m0=0;
         if (selectTurnShot(engine))
             return;
-        if (selectReinforcements())
+        if (selectReinforcements() || selectMemberAttack(engine))
             ++attackCount;
     }
     static void update(LagiGarilMultiFormation* self) {
         auto* engine=gBattleManager->m10_battleOverlay->m4_battleEngine;
         ++engine->m3B2_numBattleFormationRunning;
+        self->publishQuadrants(*engine);
         switch (self->mode) {
         case 0: self->stepIdleDefeatAndReaction(*engine); break;
         case 1: self->stepReplacement(*engine); break;
