@@ -1,5 +1,6 @@
 #include "lagi/garil_multi_lead.h"
 #include "mainMenuDebugTasks.h"
+#include "3dEngine.h"
 #include "kernel/vdp1Allocator.h"
 
 namespace {
@@ -41,12 +42,13 @@ struct LagiGarilMultiLeadTask : s_workAreaTemplateWithCopy<LagiGarilMultiLeadTas
     std::vector<s_3dModel> models;
     sEnemyLifeMeterTask* meter{};
     sVec3_FP world{};
+    sVec3_FP effectAnchor{};
     std::uint8_t modelCount{};
     bool targetsRegistered{}, retired{};
 
     // 06055FAA selects a descriptor before 0605602E consumes the XYZ jitter.
     // The child follows the live effect anchor for its entire animation.
-    void spawnAmbientEffect(const sVec3_FP& anchor) {
+    void spawnAmbientEffect() {
         if (!(randomNumber()&1))
             return;
         const bool useSecond=(randomNumber()&1)!=0;
@@ -55,7 +57,7 @@ struct LagiGarilMultiLeadTask : s_workAreaTemplateWithCopy<LagiGarilMultiLeadTas
         auto* effect=createSubTask<LagiGarilMultiLeadAmbient>(this);
         if (!effect)
             return;
-        effect->anchor=&anchor;
+        effect->anchor=&effectAnchor;
         for (unsigned axis=0;axis<3;++axis)
             effect->jitter[axis]=static_cast<s32>(randomNumber()&0xFFF)-0x800;
         particleInitSub(&effect->quad,m4_vd1Allocation->m4_vdp1Memory,
@@ -91,6 +93,10 @@ struct LagiGarilMultiLeadTask : s_workAreaTemplateWithCopy<LagiGarilMultiLeadTas
             !lagiCreateBattleEnemyModels(this,m0_fileBundle,modelCount,models,
                 readSaturnEA(descriptor+8),3))
             return false;
+        // 06055868 reads the second hotpoint of model 1's first bone.
+        const auto& attachmentHotpoints=models[1].m44_hotpointData;
+        if (attachmentHotpoints.empty() || attachmentHotpoints[0].size()<2)
+            return false;
         if (!lagiInitBattleEnemyModelTargets(this,0,models,targets,{}))
             return false;
         targetsRegistered=true;
@@ -124,6 +130,10 @@ struct LagiGarilMultiLeadTask : s_workAreaTemplateWithCopy<LagiGarilMultiLeadTas
         }
         lagi::garilMultiLeadCommonMotion(motion,multiReadVec(engine->mC_battleCenter));
         self->world=multiWriteVec(motion.world);
+        // Hotpoints were produced by the preceding Draw. 06055856 passes
+        // cameraProperties2 + 0x58, the inverse view from that frame.
+        transformAndAddVec(self->models[1].m44_hotpointData[0][1],
+            self->effectAnchor,cameraProperties2.m28[1]);
         // 060558BA writes wrapper +6C+24. Native model wrappers are 6C bytes
         // and contain their model at +18, so this is model 1's hierarchy key.
         self->models[1].mC_modelIndexOffset=readSaturnU16(
