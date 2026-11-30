@@ -1,0 +1,7 @@
+# Pludger native model adapter
+
+060714B0 refreshes existing targetable position storage from model hotpoints before the lead/member update. 06057510 applies the directional weight to the first two lead models; 0605E19E sets the sole member model to 10. 060717E8 retires targets without changing actor flags or releasing the underlying arrays.
+
+The adapter binds the batch routine to the shared native hit-number, particle, life meter and damage-display services. Original A5 06078934 selects table 060B40EC entries 4/5 for impact type 1 (descriptor EAs 060B6B70/060B6E10), slot zero, scale 30000. It uses targetable position returned by 06063B3E. The type-3 critical hit display behavior (06062934) is handled with a synchronous display-only copy, preserving actual actor/target state. Per-model impact marker 10 and position are recorded separately in typed storage. No modifications to existing Nanyd/Hopper model/damage routines.
+
+Host fixture compiles the production adapter include and checks native-service arguments, source-table selection, malformed hotpoint rejection, stable position copies, critical-hit display isolation, pending damage, and idempotent retirement. Standalone CMake sanitizer suite 11/11 passed. The adapter is included by the native battle model translation unit but has not been invoked by a Pludger task yet. Full Vita compilation and rendering validation remain outstanding.

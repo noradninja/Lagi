@@ -27,3 +27,9 @@ void battleEngine_UpdateSub1Sub0(s32);
 #include "lagi_tutorial_laser_formation.inc"
 void createExplosionAtPosition(sVec3_FP*,sVec3_FP*,int,u8);
 #include "lagi_tutorial_model_hit.inc"
+
+// A5 Pludger-specific model and damage services; other actors remain unchanged.
+#include "battle/BTL_A5/BTL_A5_data.h"
+#include "battle/particleEffect.h"
+#include "lagi/native_battle_projectiles.h"
+#include "lagi_garil_multi_native_models.inc"

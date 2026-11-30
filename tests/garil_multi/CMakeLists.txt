@@ -14,7 +14,7 @@ if(LAGI_GARIL_HOST_SANITIZERS AND (MSVC OR NOT CMAKE_CXX_COMPILER_ID MATCHES "GN
     message(FATAL_ERROR "Combined address/undefined-behavior sanitizers require GNU or Clang")
 endif()
 
-foreach(component IN ITEMS controller actor_seed member_motion member_death member_attack lead lead_attack_one lead_attack_two lead_attack_three damage)
+foreach(component IN ITEMS controller actor_seed member_motion member_death member_attack lead lead_attack_one lead_attack_two lead_attack_three damage native_models)
     set(target garil_multi_${component}_test)
     add_executable(${target} "../${target}.cpp")
     target_include_directories(${target} PRIVATE "../../include")
