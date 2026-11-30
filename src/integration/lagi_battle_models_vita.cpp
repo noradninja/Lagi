@@ -35,3 +35,4 @@ void createExplosionAtPosition(sVec3_FP*,sVec3_FP*,int,u8);
 #include "lagi/native_battle_projectiles.h"
 #include "lagi_garil_multi_native_models.inc"
 #include "lagi_garil_multi_member_task.inc"
+#include "lagi_garil_multi_projectile.inc"

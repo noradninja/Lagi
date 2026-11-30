@@ -21,3 +21,8 @@ bool lagiCreateGarilMultiMember(s_workAreaCopy* formation,
 bool lagiRespawnGarilMultiMember(s_workAreaCopy* formation,
     LagiGarilMultiMemberLink& link,const std::uint16_t& sharedFlags,
     unsigned index,bool variant,bool negativeZ);
+
+struct sVec3_FP;
+// 06056144. The owner retains a liveness flag until projectile retirement.
+bool lagiCreateGarilMultiProjectile(s_workAreaCopy* owner,const sVec3_FP& source,
+    const sVec3_FP& target,bool& active);
