@@ -53,6 +53,7 @@ struct LagiGarilMultiLeadTask : s_workAreaTemplateWithCopy<LagiGarilMultiLeadTas
     bool targetsRegistered{}, retired{};
     bool projectileActive{};
     bool formationVariant{};
+    bool thirdModelHidden{};
 
     // 06055FAA selects a descriptor before 0605602E consumes the XYZ jitter.
     // The child follows the live effect anchor for its entire animation.
@@ -214,7 +215,8 @@ struct LagiGarilMultiLeadTask : s_workAreaTemplateWithCopy<LagiGarilMultiLeadTas
             return false;
         // 06055868 reads the second hotpoint of model 1's first bone.
         const auto& attachmentHotpoints=models[1].m44_hotpointData;
-        if (attachmentHotpoints.empty() || attachmentHotpoints[0].size()<2)
+        if (models[0].m2C_poseData.size()<=6 || attachmentHotpoints.empty() ||
+            attachmentHotpoints[0].size()<2)
             return false;
         if (!lagiInitBattleEnemyModelTargets(this,0,models,targets,{}))
             return false;
@@ -299,6 +301,46 @@ struct LagiGarilMultiLeadTask : s_workAreaTemplateWithCopy<LagiGarilMultiLeadTas
         self->link->world=motion.world;
     }
 
+    void hideAttachment(bool hidden) { thirdModelHidden=hidden; }
+
+    // 06055988 draws the body, the bone-attached model, then the hotpoint model.
+    static void draw(LagiGarilMultiLeadTask* self) {
+        if (self->link->task!=self || self->link->state!=MemberState::Ready)
+            return;
+        auto& body=self->models[0];
+        auto& attachment=self->models[1];
+        auto& tip=self->models[2];
+        const sVec3_FP rotation{0,self->motion.yaw,0};
+
+        pushCurrentMatrix();
+        translateCurrentMatrix(self->world);
+        rotateCurrentMatrixYXZ(rotation);
+        body.m18_drawFunction(&body);
+
+        const auto& root=body.m2C_poseData[0];
+        const auto& joint=body.m2C_poseData[6]; // Native byte offset 438, stride B4.
+        pushCurrentMatrix();
+        translateCurrentMatrix(root.m0_translation);
+        rotateCurrentMatrixYXZ(root.mC_rotation);
+        translateCurrentMatrix(joint.m0_translation);
+        rotateCurrentMatrixYXZ(joint.mC_rotation);
+        scaleCurrentMatrixRow0(self->motion.scale);
+        scaleCurrentMatrixRow2(self->motion.scale);
+        attachment.m18_drawFunction(&attachment);
+        popMatrix();
+        popMatrix();
+
+        if (!self->thirdModelHidden) {
+            sVec3_FP position;
+            transformAndAddVec(attachment.m44_hotpointData[0][0],
+                position,cameraProperties2.m28[0]);
+            pushCurrentMatrix();
+            translateCurrentMatrix(position);
+            rotateCurrentMatrixYXZ(rotation);
+            tip.m18_drawFunction(&tip);
+            popMatrix();
+        }
+    }
     static void retire(LagiGarilMultiLeadTask* self) {
         if (self->targetsRegistered)
             lagiGarilMultiRetireTargets(self->models,self->retired);
@@ -311,7 +353,7 @@ struct LagiGarilMultiLeadTask : s_workAreaTemplateWithCopy<LagiGarilMultiLeadTas
     }
 
     static TypedTaskDefinition* getTypedTaskDefinition() {
-        static TypedTaskDefinition definition{nullptr,&update,nullptr,&retire};
+        static TypedTaskDefinition definition{nullptr,&update,&draw,&retire};
         return &definition;
     }
 };
