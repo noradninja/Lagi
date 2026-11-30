@@ -1,4 +1,5 @@
-#include "lagi/garil_multi_lead.h"
+#include "lagi/garil_multi_lead_attack_one.h"
+#include "battle/battleDragon.h"
 #include "mainMenuDebugTasks.h"
 #include "3dEngine.h"
 #include "battle/battleIntro.h"
@@ -46,6 +47,7 @@ struct LagiGarilMultiLeadTask : s_workAreaTemplateWithCopy<LagiGarilMultiLeadTas
     sVec3_FP effectAnchor{};
     std::uint8_t modelCount{};
     bool targetsRegistered{}, retired{};
+    bool projectileActive{};
 
     // 06055FAA selects a descriptor before 0605602E consumes the XYZ jitter.
     // The child follows the live effect anchor for its entire animation.
@@ -84,6 +86,29 @@ struct LagiGarilMultiLeadTask : s_workAreaTemplateWithCopy<LagiGarilMultiLeadTas
         initAnimation(&models[0],m0_fileBundle->getAnimation(key));
     }
 
+    void advanceAnimation() { stepAnimation(&models[0]); }
+    void ambientEffect() { spawnAmbientEffect(); }
+    bool engineReady() const {
+        return gBattleManager->m10_battleOverlay->m4_battleEngine->m188_flags.m2000;
+    }
+    void setAnimation(u16 key) { playAnimation(key); }
+    int animationFrame() const { return models[0].m16_previousAnimationFrame; }
+    bool animationFinished() const {
+        const auto* animation=models[0].m30_pCurrentAnimation;
+        return !animation || animationFrame()>=animation->m4_numFrames-1;
+    }
+    void clearShot() { assert(!projectileActive); }
+    bool shotActive() const { return projectileActive; }
+    void launchShot(unsigned orientation) {
+        auto* overlay=gBattleManager->m10_battleOverlay;
+        auto* engine=overlay->m4_battleEngine;
+        const auto target=lagi::garilMultiLeadShotTarget(orientation,
+            multiReadVec(overlay->m18_dragon->m8_position),multiReadVec(engine->m164),
+            engine->m45C_perQuadrantDragonSpeed[orientation&3u].asS32());
+        lagiCreateGarilMultiProjectile(this,effectAnchor,multiWriteVec(target),projectileActive);
+    }
+    void playSound(int sound) { playSystemSoundEffect(sound); }
+    void releaseCamera() { battleEngine_restoreCameraAfterEnemyAttack(); }
     void updateAttachment(bool engineFrozen) {
         const auto event=lagi::garilMultiLeadStepScale(motion,damage.health,engineFrozen);
         auto& attachment=models[1];
@@ -173,14 +198,18 @@ struct LagiGarilMultiLeadTask : s_workAreaTemplateWithCopy<LagiGarilMultiLeadTas
         }
         // The damage routine's exit branches into 060573CE before mode dispatch.
         self->updateAttachment(engine->m188_flags.m80);
-        // Formation dispatch is still closed. Attack, death, attachment
-        // drawing and effect services are connected before opening it.
-        if (motion.mode!=0) {
+        switch (motion.mode) {
+        case 0:
+            stepAnimation(&body);
+            lagi::garilMultiLeadSelectIdleMode(motion);
+            break;
+        case 1:
+            lagi::garilMultiLeadAttackOne(motion,*self);
+            break;
+        default:
             fail(self);
             return;
         }
-        stepAnimation(&body);
-        lagi::garilMultiLeadSelectIdleMode(motion);
         self->link->flags=motion.flags;
         self->link->world=motion.world;
     }
