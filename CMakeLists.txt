@@ -4794,7 +4794,44 @@ ${source_text}")
   string(REPLACE "    BTL_A5_dualFormation_Init(pTask);" "    BTL_A5_dualFormation_Init(pTask);\n    lagiFinishGarilDualMotion(pTask);" source_text "${source_text}")
   string(REPLACE "    switch (pThis->m28_state)" "    lagiUpdateGarilDualSpacing(pThis);\n    formationUpdatePosition(&pThis->m2C_posBlock,&pEngine->mC_battleCenter);\n    formationUpdatePosition(&pThis->m_lagiSecondaryBlock,&pEngine->mC_battleCenter);\n    lagiUpdateGarilDualTrail(pThis);\n    lagiUpdateGarilDualCamera(pThis,pEngine);\n    switch (pThis->m28_state)" source_text "${source_text}")
   set(source_text "#include \"lagi/lagi_azel_upstream_prelude.h\"\n#include \"lagi_formation_actor_signal.h\"\n#include \"lagi/garil_actor_group.h\"\n#include \"battle/battleDragon.h\"\n#include \"battle/battleIntro.h\"\n#include \"lagi/native_formation_motion.h\"\n${source_text}")
+ elseif(relative_path STREQUAL "battle/battleDebris.cpp" AND LAGI_BATTLE_NATIVE_BUILD)
+  # Original A5 06062F14 stores the impact descriptor; 060632CE..060632E8
+  # spawns its animation through the particle resource owner on contact.
+  # Resolve the authored descriptor while the active overlay is available.
+  # The content-keyed cache keeps quads alive after the enemy/debris retires.
+  set(debris_quad_field_old "    sSaturnPtr m30_particleSpriteData;")
+  set(debris_quad_field_new [=[    sSaturnPtr m30_particleSpriteData;
+    const std::vector<sVdp1Quad>* m_lagiImpactQuad = nullptr;]=])
+  set(debris_quad_init_old [=[    pThis->m30_particleSpriteData.m_offset = particleData;
+    pThis->m30_particleSpriteData.m_file = nullptr;]=])
+  set(debris_quad_init_new [=[    pThis->m30_particleSpriteData = sSaturnPtr();
+    if (particleData && gCurrentBattleOverlay)
+        pThis->m_lagiImpactQuad = lagiNativeBattleParticleQuad(gCurrentBattleOverlay->getSaturnPtr(particleData));]=])
+  set(debris_quad_update_old [=[            if (pThis->m30_particleSpriteData.m_offset != 0)
+            {
+                createParticleEffect(pThis->m2C_fileBundle, nullptr, &bone->m4_position, nullptr, nullptr, 0x10000, nullptr, 0);
+            }]=])
+  set(debris_quad_update_new [=[            if (pThis->m_lagiImpactQuad && pThis->m2C_fileBundle)
+            {
+                createParticleEffect(pThis->m2C_fileBundle, pThis->m_lagiImpactQuad, &bone->m4_position, nullptr, nullptr, 0x10000, nullptr, 0);
+            }]=])
+  foreach(debris_quad_boundary IN ITEMS field init update)
+   string(FIND "${source_text}" "${debris_quad_${debris_quad_boundary}_old}" debris_quad_found)
+   if(debris_quad_found LESS 0)
+    message(FATAL_ERROR "Death impact quad ${debris_quad_boundary} boundary changed")
+   endif()
+   string(REPLACE "${debris_quad_${debris_quad_boundary}_old}" "${debris_quad_${debris_quad_boundary}_new}" source_text "${source_text}")
+  endforeach()
+  set(source_text "#include \"lagi/native_battle_projectiles.h\"\n${source_text}")
  elseif(relative_path STREQUAL "battle/BTL_A5/BTL_A5_variant.cpp" AND LAGI_BATTLE_NATIVE_BUILD)
+  # Native 060553C2: 16-frame impact descriptor, particle NPC slot 6.
+  set(hopper_quad_old "-44, dramAllocatorEnd[6].mC_fileBundle, 0, 0x1FFFFF, 0, 0x10000, 0);")
+  set(hopper_quad_new "-44, dramAllocatorEnd[6].mC_fileBundle, 0x060B056C, 0x1FFFFF, 0, 0x10000, 0);")
+  string(FIND "${source_text}" "${hopper_quad_old}" hopper_quad_found)
+  if(hopper_quad_found LESS 0)
+   message(FATAL_ERROR "Garil Hopper death impact descriptor boundary changed")
+  endif()
+  string(REPLACE "${hopper_quad_old}" "${hopper_quad_new}" source_text "${source_text}")
   # Hopper death 060553B8..060553F2 calls 06062F14 with NPC slot E
   # in R5. The debris factory passes that resource owner to its task
   # allocator (06062F30), not the actor in R4, which finishes at 06055434.
