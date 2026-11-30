@@ -1,7 +1,37 @@
 #include "lagi/garil_multi_lead.h"
 #include "mainMenuDebugTasks.h"
+#include "kernel/vdp1Allocator.h"
 
 namespace {
+struct LagiGarilMultiLeadAmbient : s_workAreaTemplate<LagiGarilMultiLeadAmbient> {
+    sAnimatedQuad quad{};
+    const sVec3_FP* anchor{};
+    sVec3_FP jitter{};
+    unsigned phase{};
+
+    static void update(LagiGarilMultiLeadAmbient* self) {
+        switch (self->phase) {
+        case 0: ++self->phase; break;
+        case 1:
+            if (sGunShotTask_UpdateSub4(&self->quad)&2)
+                ++self->phase;
+            break;
+        case 2: self->getTask()->markFinished(); break;
+        }
+    }
+
+    static void draw(LagiGarilMultiLeadAmbient* self) {
+        auto position=*self->anchor;
+        for (unsigned axis=0;axis<3;++axis)
+            position[axis]=lagi::formationAdd(position[axis].asS32(),self->jitter[axis].asS32());
+        drawProjectedParticle(&self->quad,&position);
+    }
+
+    static TypedTaskDefinition* getTypedTaskDefinition() {
+        static TypedTaskDefinition definition{nullptr,&update,&draw,nullptr};
+        return &definition;
+    }
+};
 struct LagiGarilMultiLeadTask : s_workAreaTemplateWithCopy<LagiGarilMultiLeadTask> {
     LagiGarilMultiMemberLink* link{};
     lagi::GarilMultiLead motion{};
@@ -14,6 +44,23 @@ struct LagiGarilMultiLeadTask : s_workAreaTemplateWithCopy<LagiGarilMultiLeadTas
     std::uint8_t modelCount{};
     bool targetsRegistered{}, retired{};
 
+    // 06055FAA selects a descriptor before 0605602E consumes the XYZ jitter.
+    // The child follows the live effect anchor for its entire animation.
+    void spawnAmbientEffect(const sVec3_FP& anchor) {
+        if (!(randomNumber()&1))
+            return;
+        const bool useSecond=(randomNumber()&1)!=0;
+        const auto lead=g_BTL_A5->getSaturnPtr(0x060AD058);
+        const auto descriptor=readSaturnEA(readSaturnEA(lead+16)+(useSecond?8:4));
+        auto* effect=createSubTask<LagiGarilMultiLeadAmbient>(this);
+        if (!effect)
+            return;
+        effect->anchor=&anchor;
+        for (unsigned axis=0;axis<3;++axis)
+            effect->jitter[axis]=static_cast<s32>(randomNumber()&0xFFF)-0x800;
+        particleInitSub(&effect->quad,m4_vd1Allocation->m4_vdp1Memory,
+            lagiNativeBattleParticleQuad(descriptor));
+    }
     void playAnimation(std::uint16_t key) {
         initAnimation(&models[0],m0_fileBundle->getAnimation(key));
     }
