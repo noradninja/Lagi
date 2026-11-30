@@ -48,6 +48,7 @@ struct LagiGarilMultiLeadTask : s_workAreaTemplateWithCopy<LagiGarilMultiLeadTas
     sEnemyLifeMeterTask* meter{};
     sVec3_FP world{};
     sVec3_FP effectAnchor{};
+    sAnimatedQuad specialQuad{};
     std::uint8_t modelCount{};
     bool targetsRegistered{}, retired{};
     bool projectileActive{};
@@ -172,6 +173,15 @@ struct LagiGarilMultiLeadTask : s_workAreaTemplateWithCopy<LagiGarilMultiLeadTas
         auto* grid=gBattleManager->m10_battleOverlay->m8_gridTask;
         battleGrid_setupLightInterpolation(30,grid->m1CC_lightColor,{0,0x1F0000,0x1F0000});
     }
+    // 06056C1C uses the first hotpoint, distinct from the second hotpoint
+    // at B8 used for the projectile and the ambient child.
+    void emitSpecialQuad() {
+        sVec3_FP position;
+        transformAndAddVec(models[1].m44_hotpointData[0][0],
+            position,cameraProperties2.m28[1]);
+        sGunShotTask_UpdateSub4(&specialQuad);
+        drawProjectedParticle(&specialQuad,&position);
+    }
     void restoreSpecialEffectLight() {
         auto* grid=gBattleManager->m10_battleOverlay->m8_gridTask;
         grid->m1CC_lightColor=grid->m1D8_newLightColor;
@@ -216,6 +226,12 @@ struct LagiGarilMultiLeadTask : s_workAreaTemplateWithCopy<LagiGarilMultiLeadTas
 
         // The allocator runs 06055754 before the factory writes the resting
         // coordinates. The original variant test selects row 1 for zero.
+        // 060557BC initializes the cursor from the first effect-list entry.
+        const auto quadDescriptor=readSaturnEA(readSaturnEA(descriptor+16));
+        if (!m4_vd1Allocation)
+            return false;
+        particleInitSub(&specialQuad,m4_vd1Allocation->m4_vdp1Memory,
+            lagiNativeBattleParticleQuad(quadDescriptor));
         formationVariant=variant;
         motion.target=motion.local=restTarget();
         return true;
