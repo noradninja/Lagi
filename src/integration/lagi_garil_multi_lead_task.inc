@@ -1,4 +1,4 @@
-#include "lagi/garil_multi_lead_attack_one.h"
+#include "lagi/garil_multi_lead_attack_two.h"
 #include "battle/battleDragon.h"
 #include "mainMenuDebugTasks.h"
 #include "3dEngine.h"
@@ -48,6 +48,7 @@ struct LagiGarilMultiLeadTask : s_workAreaTemplateWithCopy<LagiGarilMultiLeadTas
     std::uint8_t modelCount{};
     bool targetsRegistered{}, retired{};
     bool projectileActive{};
+    bool formationVariant{};
 
     // 06055FAA selects a descriptor before 0605602E consumes the XYZ jitter.
     // The child follows the live effect anchor for its entire animation.
@@ -109,6 +110,40 @@ struct LagiGarilMultiLeadTask : s_workAreaTemplateWithCopy<LagiGarilMultiLeadTas
     }
     void playSound(int sound) { playSystemSoundEffect(sound); }
     void releaseCamera() { battleEngine_restoreCameraAfterEnemyAttack(); }
+    void focus(const lagi::GarilLeadVector& position) {
+        gBattleManager->m10_battleOverlay->m4_battleEngine->m3F4_cameraPositionWhileShooting=
+            multiWriteVec(position);
+    }
+    void beginRamCamera(unsigned quadrant) {
+        auto* overlay=gBattleManager->m10_battleOverlay;
+        auto* engine=overlay->m4_battleEngine;
+        engine->m3E8=overlay->m18_dragon->m8_position;
+        battleEngine_setCurrentCameraPositionPointer(&engine->m3E8);
+        battleEngine_setDesiredCameraPositionPointer(&engine->m3F4_cameraPositionWhileShooting);
+        battleEngine_enableAttackCamera();
+        engine->m1E0_quadrantBitStatus|=static_cast<u16>(0x100u<<(quadrant&3u));
+    }
+    unsigned dragonQuadrant() const {
+        return gBattleManager->m10_battleOverlay->m4_battleEngine->m22C_dragonCurrentQuadrant;
+    }
+    lagi::GarilLeadVector dragonPosition() const {
+        return multiReadVec(gBattleManager->m10_battleOverlay->m18_dragon->m8_position);
+    }
+    lagi::GarilLeadVector battleCenter() const {
+        return multiReadVec(gBattleManager->m10_battleOverlay->m4_battleEngine->mC_battleCenter);
+    }
+    s32 ramHorizontal() const { return readSaturnS32(g_BTL_A5->getSaturnPtr(0x060AD6CC)); }
+    s32 ramVertical() const { return readSaturnS32(g_BTL_A5->getSaturnPtr(0x060AD6D0)); }
+    lagi::GarilLeadVector restTarget() const {
+        const auto row=g_BTL_A5->getSaturnPtr(0x060AD674+(formationVariant?0:12));
+        return {readSaturnS32(row),readSaturnS32(row+4),readSaturnS32(row+8)};
+    }
+    void ramDamage(const lagi::GarilLeadVector& position,const lagi::GarilLeadVector& delta,
+        int damageAmount,int type,int tail) {
+        auto* dragon=gBattleManager->m10_battleOverlay->m18_dragon;
+        auto impactPosition=multiWriteVec(position);
+        applyDamageToDragon(dragon->m8C,damageAmount,impactPosition,type,multiWriteVec(delta),tail);
+    }
     void updateAttachment(bool engineFrozen) {
         const auto event=lagi::garilMultiLeadStepScale(motion,damage.health,engineFrozen);
         auto& attachment=models[1];
@@ -149,9 +184,8 @@ struct LagiGarilMultiLeadTask : s_workAreaTemplateWithCopy<LagiGarilMultiLeadTas
 
         // The allocator runs 06055754 before the factory writes the resting
         // coordinates. The original variant test selects row 1 for zero.
-        const auto resting=g_BTL_A5->getSaturnPtr(0x060AD674+(variant?0:12));
-        for (unsigned axis=0;axis<3;++axis)
-            motion.target[axis]=motion.local[axis]=readSaturnS32(resting+4*axis);
+        formationVariant=variant;
+        motion.target=motion.local=restTarget();
         return true;
     }
 
@@ -205,6 +239,9 @@ struct LagiGarilMultiLeadTask : s_workAreaTemplateWithCopy<LagiGarilMultiLeadTas
             break;
         case 1:
             lagi::garilMultiLeadAttackOne(motion,*self);
+            break;
+        case 2:
+            lagi::garilMultiLeadAttackTwo(motion,*self);
             break;
         default:
             fail(self);
