@@ -4,6 +4,8 @@
 #include "mainMenuDebugTasks.h"
 #include "3dEngine.h"
 #include "battle/battleIntro.h"
+#include "battle/battleGrid.h"
+#include "battle/battleResultScreen.h"
 #include "kernel/vdp1Allocator.h"
 
 namespace {
@@ -163,6 +165,17 @@ struct LagiGarilMultiLeadTask : s_workAreaTemplateWithCopy<LagiGarilMultiLeadTas
         battleEngine_enableAttackCamera();
     }
     void updateCamera() { battleEngine_resetCameraInterpolation(); }
+    // 06056B7A through 06056BAC: the original interpolates from the
+    // current grid color to RGB(0,31,31) over thirty updates.
+    void beginSpecialEffect() {
+        syncM68KSoundCPU();
+        auto* grid=gBattleManager->m10_battleOverlay->m8_gridTask;
+        battleGrid_setupLightInterpolation(30,grid->m1CC_lightColor,{0,0x1F0000,0x1F0000});
+    }
+    void restoreSpecialEffectLight() {
+        auto* grid=gBattleManager->m10_battleOverlay->m8_gridTask;
+        grid->m1CC_lightColor=grid->m1D8_newLightColor;
+    }
     void updateAttachment(bool engineFrozen) {
         const auto event=lagi::garilMultiLeadStepScale(motion,damage.health,engineFrozen);
         auto& attachment=models[1];
