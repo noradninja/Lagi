@@ -1,5 +1,7 @@
 #include "lagi/garil_multi_controller.h"
 
+void battleEngine_displayAttackName(int textIndex,int duration,int param3);
+
 namespace {
 struct LagiGarilMultiFormation : s_workAreaTemplateWithCopy<LagiGarilMultiFormation> {
     LagiGarilMultiMemberLink lead{};
@@ -8,6 +10,7 @@ struct LagiGarilMultiFormation : s_workAreaTemplateWithCopy<LagiGarilMultiFormat
     s16 completionTimer=0x5A;
     u8* paletteFade{};
     bool variant{};
+    u8 mode{},phase{};
 
     bool initialize(s32 argument) {
         if (!allocateNPC(this,0xA) || !allocateNPC(this,2))
@@ -53,10 +56,61 @@ struct LagiGarilMultiFormation : s_workAreaTemplateWithCopy<LagiGarilMultiFormat
             getTask()->markFinished();
     }
 
+    // 06057E28 and 060580CA share camera release. The projectile
+    // has a separate final controller phase before returning to idle.
+    void stepLeadAttack(s_battleEngine& engine,u32 command,int name,bool extraPhase) {
+        if (phase==0) {
+            engine.m3CC->m8=0;
+            engine.m3CC->m0=0;
+            lead.flags|=command;
+            battleEngine_displayAttackName(name,30,0);
+            ++phase;
+        } else if (phase==1) {
+            if (lead.flags&command)
+                return;
+            engine.m188_flags.m100_attackAnimationFinished=1;
+            battleEngine_restoreCameraAfterEnemyAttack();
+            if (extraPhase) {
+                ++phase;
+                return;
+            }
+            mode=phase=0;
+        } else if (phase==2 && extraPhase) {
+            mode=phase=0;
+        }
+    }
+
+    void stepIdleDefeatAndReaction(s_battleEngine& engine) {
+        // 06057D22: the lead's destruction signal commands every member
+        // to enter its authored defeat sequence.
+        if (lead.flags&0x400u)
+            for (auto& member:members)
+                member.flags|=2u;
+        stepCompletion();
+        if (engine.m188_flags.m20_battleIntroRunning)
+            return;
+        const auto reaction=lagi::garilMultiReaction(lead.flags,engine.m22C_dragonCurrentQuadrant);
+        lead.flags=reaction.leadFlags;
+        if (reaction.nextMode) {
+            battleEngine_SetBattleMode(eBattleModes::m9);
+            mode=reaction.nextMode;
+            phase=0;
+        }
+    }
+
+    static void update(LagiGarilMultiFormation* self) {
+        auto* engine=gBattleManager->m10_battleOverlay->m4_battleEngine;
+        ++engine->m3B2_numBattleFormationRunning;
+        switch (self->mode) {
+        case 0: self->stepIdleDefeatAndReaction(*engine); break;
+        case 2: self->stepLeadAttack(*engine,8u,0x13,false); break;
+        case 3: self->stepLeadAttack(*engine,4u,0x12,true); break;
+        }
+    }
     static void retire(LagiGarilMultiFormation* self) { self->fadePalette(); }
 
     static TypedTaskDefinition* getTypedTaskDefinition() {
-        static TypedTaskDefinition definition{nullptr,nullptr,nullptr,&retire};
+        static TypedTaskDefinition definition{nullptr,&update,nullptr,&retire};
         return &definition;
     }
 };
