@@ -18787,9 +18787,9 @@ static void updateLiveTownAzelLighting()
                 // m_color[2]=R, m_color[1]=G, m_color[0]=B. Match
                 // ComputeColorFromNormal exactly rather than treating the
                 // captured array as natural RGB.
-                accum[0] += light.color[2] * dotHi;
-                accum[1] += light.color[1] * dotHi;
-                accum[2] += light.color[0] * dotHi;
+                accum[0] += static_cast<std::int16_t>(light.color[2]) * dotHi;
+                accum[1] += static_cast<std::int16_t>(light.color[1]) * dotHi;
+                accum[2] += static_cast<std::int16_t>(light.color[0]) * dotHi;
             }
 
             const bool pointTraceEligible = light.additionalLight.active;

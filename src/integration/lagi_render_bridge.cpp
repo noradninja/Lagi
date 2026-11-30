@@ -107,6 +107,12 @@ struct FieldActorBaseLight {
     bool active=false;
 };
 static FieldActorBaseLight g_fieldActorBaseLight{};
+static struct {
+    std::array<std::int32_t,3> position{};
+    std::uint16_t color[3]{};
+    std::uint32_t range{};
+    bool active{};
+} g_battlePointLight;
 static lagi::TransientLaserLightFrame g_fieldLaserLights{};
 // Azel field geometry is submitted before laser task updates. Retain one
 // completed frame so those shot positions can illuminate the next submission.
@@ -180,6 +186,7 @@ void begin_frame(bool forceDynamicSubmissions)
 {
     g_fieldEnvironmentPointLight={};
     g_fieldActorBaseLight={};
+    clear_battle_point_light();
     g_completedFieldLaserLights=g_fieldLaserLights;
     g_fieldLaserLights.clear();
     g_forceDynamicSubmissions = forceDynamicSubmissions;
@@ -701,6 +708,23 @@ void capture_field_actor_base_light(std::int32_t x,std::int32_t y,
     g_fieldActorBaseLight.active=true;
 }
 
+void stage_battle_point_light(const std::array<std::int32_t,3>& viewPosition,
+    std::uint32_t packedColor,std::uint32_t range)
+{
+    g_battlePointLight.position=viewPosition;
+    g_battlePointLight.range=range;
+    for (unsigned channel=0;channel<3;++channel) {
+        const int byte=(packedColor>>(8*channel))&0xFFu;
+        g_battlePointLight.color[channel]=static_cast<std::uint16_t>(byte<128?byte:byte-256);
+    }
+    g_battlePointLight.active=true;
+}
+
+void clear_battle_point_light()
+{
+    g_battlePointLight.active=false;
+}
+
 void capture_current_light(SubmissionState& state)
 {
     if (&currentLightVector_M) {
@@ -747,6 +771,16 @@ void capture_current_light(SubmissionState& state)
             state.lightFalloff[2] = lightSetup.falloff[2];
         }
         state.hasLight = true;
+    }
+    if (g_battlePointLight.active && pCurrentMatrix) {
+        std::int32_t matrix[12];
+        copyMatrixRaw(*pCurrentMatrix,matrix);
+        const auto light=lagi::native_battle_point_light(
+            matrix,g_battlePointLight.position.data(),g_battlePointLight.range);
+        std::copy(light.vector.begin(),light.vector.end(),state.nativeModelLight);
+        std::copy_n(g_battlePointLight.color,3,state.lightColor);
+        state.hasNativeModelLight=true;
+        return;
     }
     capture_native_point_light(state);
 }

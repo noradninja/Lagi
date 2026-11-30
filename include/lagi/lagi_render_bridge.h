@@ -130,6 +130,9 @@ void retire_native_model(sProcessed3dModel* model);
 // Called after native point setup/color/falloff, before its normal cleanup.
 // Frame-owned: begin_frame clears it, leaving menus/towns and later frames alone.
 void capture_field_environment_point_light();
+void stage_battle_point_light(const std::array<std::int32_t,3>& viewPosition,
+    std::uint32_t packedColor,std::uint32_t range);
+void clear_battle_point_light();
 // Producer thread only: Azel owns shot position, color and lifetime.
 // The shared transient-light frame is cleared at begin_frame().
 void record_transient_field_laser_light(std::uint64_t source,

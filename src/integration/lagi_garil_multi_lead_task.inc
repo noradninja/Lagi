@@ -1,5 +1,6 @@
 #include "lagi/garil_multi_lead_attack_two.h"
 #include "lagi/garil_multi_lead_attack_three.h"
+#include "lagi/lagi_render_bridge.h"
 #include "battle/battleDragon.h"
 #include "mainMenuDebugTasks.h"
 #include "3dEngine.h"
@@ -41,6 +42,7 @@ struct LagiGarilMultiLeadAmbient : s_workAreaTemplate<LagiGarilMultiLeadAmbient>
 struct LagiGarilMultiLeadTask : s_workAreaTemplateWithCopy<LagiGarilMultiLeadTask> {
     LagiGarilMultiMemberLink* link{};
     lagi::GarilMultiLead motion{};
+    lagi::GarilMultiLeadAttackThreeState specialAttack{};
     lagi::GarilMultiDamageState damage{};
     LagiBattleModelTargetState targets{};
     std::array<LagiGarilMultiModelImpact,3> impacts{};
@@ -183,6 +185,18 @@ struct LagiGarilMultiLeadTask : s_workAreaTemplateWithCopy<LagiGarilMultiLeadTas
         sGunShotTask_UpdateSub4(&specialQuad);
         drawProjectedParticle(&specialQuad,&position);
     }
+    u32 random() { return randomNumber(); }
+    void stepSpecialEffect(unsigned frame,u32 range) {
+        const auto color=readSaturnU32(g_BTL_A5->getSaturnPtr(0x060AD6D4+4*frame));
+        lagi::azel_bridge::stage_battle_point_light(
+            multiReadVec(models[1].m44_hotpointData[0][0]),color,range);
+        emitSpecialQuad();
+    }
+    void endSpecialEffect() {
+        lagi::azel_bridge::clear_battle_point_light();
+        restoreSpecialEffectLight();
+    }
+
     void restoreSpecialEffectLight() {
         auto* grid=gBattleManager->m10_battleOverlay->m8_gridTask;
         grid->m1CC_lightColor=grid->m1D8_newLightColor;
@@ -292,6 +306,9 @@ struct LagiGarilMultiLeadTask : s_workAreaTemplateWithCopy<LagiGarilMultiLeadTas
             break;
         case 2:
             lagi::garilMultiLeadAttackTwo(motion,*self);
+            break;
+        case 3:
+            lagi::garilMultiLeadAttackThree(motion,self->specialAttack,*self);
             break;
         default:
             fail(self);
