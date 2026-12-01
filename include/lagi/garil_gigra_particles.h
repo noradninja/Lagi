@@ -44,6 +44,7 @@ inline GigraParticleConfig gigraParticleConfig(unsigned type) {
     case 5: return {0x060aff1c,0,0x10000,0,true,false};
     case 6: case 7: return {0x060aff38u+28u*(type-6),-44,0x10000,0,true,false};
     case 8: return {0x060aff70,-44,0x10000,0,true,false};
+    case 10: return {0x060b03d0,0,0x6666,0x6666,false,true};
     case 11: return {0x060b03d0,0,0x9999,0x6666,false,true};
     case 12: return {0x060b0590,0,0x6666,0x6666,false,true};
     case 13: return {0x060b06a8,-176,0x8000,0x3333,true,true};

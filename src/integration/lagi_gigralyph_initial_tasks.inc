@@ -133,6 +133,7 @@ bool spawnGigraParticle(s_workAreaCopy* owner,const lagi::GigraParticleSeed& see
 
 struct LagiGigralyphLargeActor;
 bool spawnGigralyphProjectile(LagiGigralyphLargeActor*,const sVec3_FP*,sBattleTargetable*,unsigned);
+bool spawnGigralyphFallingObject(LagiGigralyphLargeActor*,const sVec3_FP*,unsigned);
 
 struct LagiGigralyphLargeActor : s_workAreaTemplateWithCopy<LagiGigralyphLargeActor> {
     LagiGigralyphShared* shared{};
@@ -367,6 +368,7 @@ bool spawnGigraParticle(s_workAreaCopy* owner,const lagi::GigraParticleSeed& see
 }
 
 #include "lagi_gigralyph_projectile.inc"
+#include "lagi_gigralyph_falling_object.inc"
 
 struct LagiGigraSmallActor : s_workAreaTemplateWithCopy<LagiGigraSmallActor> {
     LagiGigralyphShared* shared{};

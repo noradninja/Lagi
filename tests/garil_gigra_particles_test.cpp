@@ -21,7 +21,7 @@ int main(int argc,char** argv) {
     assert(w(0x06055fc0)==0x5a && w(0x06055fd4)==0x19e);
     assert(l(0x060560e8)==lagi::gigraParticleQuad(2));
     assert(l(0x0605620c)==lagi::gigraParticleQuad(12));
-    for(unsigned type : {2u,12u}) {
+    for(unsigned type : {2u,10u,12u}) {
         const auto c=lagi::gigraParticleConfig(type);
         assert(c.animated && !c.timed && c.gravity==0 && c.scaleRange==0x6666);
         unsigned draws=0;
