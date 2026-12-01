@@ -220,6 +220,7 @@ struct LagiGigralyphLargeActor : s_workAreaTemplateWithCopy<LagiGigralyphLargeAc
 #include "lagi_gigralyph_command6.inc"
 #include "lagi_gigralyph_command12.inc"
 #include "lagi_gigralyph_command15.inc"
+#include "lagi_gigralyph_projectile_commands.inc"
 #include "lagi_gigralyph_form_transition1.inc"
 #include "lagi_gigralyph_form_transition2.inc"
 
