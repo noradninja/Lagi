@@ -590,6 +590,7 @@ struct LagiGigralyphConstruction : s_workAreaTemplateWithCopy<LagiGigralyphConst
 #include "lagi_gigralyph_controller_completion.inc"
 #include "lagi_gigralyph_controller_form1.inc"
 #include "lagi_gigralyph_controller_form2.inc"
+#include "lagi_gigralyph_controller_form3.inc"
 
     bool initialize(s_battleEngine& engine) {
         if(!gCommonFile || unsigned(engine.m22C_dragonCurrentQuadrant)>=4)return false;
