@@ -336,3 +336,7 @@ zero fails closed rather than invoking host division by zero.
 ## 2026-12-01: native particle types 2 and 12
 
 Recovered original 06055F18 jump-table entries: type 2 uses quad 060B0248, scale 9999 + random modulo 6666; type 12 uses 060B0590, scale 6666 + random modulo 6666. Both retain animation-owned retirement, zero gravity and one post-allocation scale RNG draw. These are dependencies for the remaining attack/death callbacks, not encounter activation. Original-data host fixture passed with MSVC /W4 /WX; integrated Vita Release compile/link and SELF/VPK packaging passed. Hardware validation remains pending and factory dispatch remains disabled.
+
+## 2026-12-01: original death emitter 06061468
+
+Added the native airborne death-emission helper: one target selection per group, positive world Y gate, velocity XYZ draws followed by position YXZ jitter, immediate type-12 factory call preserving interleaved RNG. Ground-level/below-ground selections consume no effect draws. Original-data host fixture (/W4 /WX) checks gates, count and distinct ordered samples; integrated Vita Release compile/link and SELF/VPK passed. Command 15 and encounter activation remain outstanding.

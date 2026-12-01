@@ -37,6 +37,24 @@ int main(int argc,char** argv) {
     assert((types==std::vector<unsigned>{13,13})&&calls==4+2*5);
     calls=0;types.clear();assert(lagi::stepGigralyphAmbient(2,0,count,pos,random,mod,spawn));
     assert((types==std::vector<unsigned>{11,13})&&calls==8+3+5);
+    // Death effects: below/on-plane selections consume selection RNG only.
+    // Positive groups consume six seed draws, then the factory scale draw.
+    calls=0;types.clear();
+    assert(lagi::emitGigralyphDeath(count,pos,random,mod,[&](const lagi::GigraParticleSeed& seed){
+        assert(seed.type==12 && (seed.velocity==V{-0x1000,-0x1000,-0x1000}));
+        types.push_back(seed.type);lagi::initGigraParticle(seed,random,mod);return true;
+    }));
+    assert(types.size()==3 && calls==4+3*7);
+    unsigned sequence=0;
+    auto orderedRandom=[&](){return sequence++;};
+    assert(lagi::emitGigralyphDeath(count,[](unsigned g,unsigned){return V{100,g==0?100:0,300};},
+        orderedRandom,mod,[&](const lagi::GigraParticleSeed& seed){
+            assert((seed.velocity==V{1-0x1000,2-0x1000,3-0x1000}));
+            assert((seed.position==V{105-0x1000,104-0x1000,306-0x1000}));
+            lagi::initGigraParticle(seed,orderedRandom,mod);return true;
+        }));
+    assert(sequence==11);
+    assert(w(0x06061468)==0x2fe6); // original callback entry
     auto flat=lagi::initGigraParticle({{0,100,0},{0,1,0},8},random,mod);
     assert(!lagi::stepGigraParticle(flat.motion)&&flat.motion.position[1]==57);
     auto heavy=lagi::initGigraParticle({{0,1000,0},{0,0,0},13},random,mod);

@@ -17,6 +17,23 @@ bool emitGigralyphGround(unsigned type,Count count,Position position,Random rand
     }
     return true;
 }
+// 06061468: death emission is airborne, unlike the ground emitter.
+// Preserve selection, velocity XYZ, then position YXZ RNG order. Spawn
+// immediately: the factory's scale RNG is interleaved between groups.
+template<class Count,class Position,class Random,class Modulo,class Spawn>
+bool emitGigralyphDeath(Count count,Position position,Random random,Modulo mod,Spawn spawn) {
+    for(unsigned group=0;group<4;++group) {
+        const auto n=count(group);if(!n)return false;
+        auto p=position(group,mod(n,random()));
+        if(p[1]<=0)continue;
+        GigralyphVec velocity{};
+        auto jitter=[&](){return std::int32_t(mod(0x3000,random()))-0x1000;};
+        for(unsigned axis=0;axis<3;++axis)velocity[axis]=jitter();
+        for(unsigned axis:{1u,0u,2u})p[axis]=formationAdd(p[axis],jitter());
+        if(!spawn(GigraParticleSeed{p,velocity,12}))return false;
+    }
+    return true;
+}
 // 0605A2E0 is an AMBIENT callback, not the hit-accounting routine.
 // Ground pass precedes the airborne pass; each spawn may consume RNG.
 template<class Count,class Position,class Random,class Modulo,class Spawn>
