@@ -158,6 +158,7 @@ struct LagiGigralyphLargeActor : s_workAreaTemplateWithCopy<LagiGigralyphLargeAc
     lagi::GigralyphCommand13 command13{};
     sVec3_FP cameraEyeRotation{},cameraTargetRotation{},cameraEyeVelocity{},cameraTargetVelocity{};
     sVec3_FP reactionPosition{};
+    s32 cameraEyeOffsetVelocity{}; // Native camera offset +428 Y velocity.
 
     bool registerInitialTargets(s_battleEngine& engine,const lagi::GigralyphInitialTargets& data) {
         if(models.size()!=5 || unsigned(engine.m22C_dragonCurrentQuadrant)>=4)return false;
@@ -211,6 +212,7 @@ struct LagiGigralyphLargeActor : s_workAreaTemplateWithCopy<LagiGigralyphLargeAc
 #include "lagi_gigralyph_command14.inc"
 #include "lagi_gigralyph_command2.inc"
 #include "lagi_gigralyph_command3.inc"
+#include "lagi_gigralyph_command5.inc"
 #include "lagi_gigralyph_command6.inc"
 #include "lagi_gigralyph_command12.inc"
 #include "lagi_gigralyph_command15.inc"
