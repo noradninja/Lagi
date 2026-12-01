@@ -310,3 +310,13 @@ safe4/danger0. Restore camera and clear fresh-hit flag. Phase3 sort bit2/CD20.
 620B8 runs once every pass, including start-gate waits; no62140 settle double
 step. Full encounter activation still requires the subsequent meter/controller
 lifetime trace, remaining attacks and authored result callback.
+
+### 0605FEA4 command7, controller F9=3 (Work 2026-12-01)
+
+The original state-machine instructions match F888 apart from authored start
+and default-core choices and the reversion danger mask. Variant4 chooses
+AF950/AFE58/text5; alternate return chooses AF930/AFE50/text3. Default core is
+AFE44 for4, AFE38 otherwise. On commit, variant4 creates meter27,safeE/danger1;
+return form sets safe4/danger1. Start gate2000, camera constants, phase1/2
+angular update, 28F decrement, scroll backup, 59AAC, hotpoint replacement and
+old settle counter >10 remain identical. No interpolated double step occurs.

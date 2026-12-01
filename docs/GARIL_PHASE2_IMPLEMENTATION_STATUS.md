@@ -428,3 +428,17 @@ Update/factory remain unbound. No hardware test requested at this checkpoint.
 - Unlike the first transition, this settle phase does not run62140: only the
   authored620B8 once per pass. Source fixture covers both branches and passes
   MSVC `/W4 /WX`; integrated Vita compile/link/SELF/VPK pass.
+
+### Work follow-up — third authored form transition (2026-12-01)
+
+- Added `0605FEA4` (command7/F9=3) through the traced shared later-form state
+  machine. Its authored branch differences are explicit: variant4 AF950/
+  AFE58/text5; reversion AF930/AFE50/text3; reversion default coreAFE38; both
+  completed branches use danger1. Native timing, camera and flag/meter order
+  remain shared only where original instructions match.
+- Original-table production callback fixture covers both form3->2 and
+  form3->4, exact animation/core choices, 101 decrements, 12-pass settle,
+  meter27 only on final form, and correct quadrant masks. `/W4 /WX` passes;
+  integrated Vita compile/link/SELF/VPK pass.
+- Dispatch remains off. Complete controller and intermediate meter ownership
+  are still required before the currently isolated form adapters are live.

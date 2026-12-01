@@ -1,5 +1,6 @@
-// BTL_A5_2 0605F888, command7 while controller F9=2.
-bool stepSecondFormTransition(s_battleEngine& engine) {
+// BTL_A5_2 0605F888/0605FEA4: identical native later-form state machines
+// with separate authored animation/text/default-core and danger selections.
+bool stepLaterFormTransition(s_battleEngine& engine,bool third) {
     auto* overlay=gBattleManager->m10_battleOverlay;if(!overlay->m8_gridTask)return false;
     flags|=0x10;
     switch(command13.phase) {
@@ -7,10 +8,13 @@ bool stepSecondFormTransition(s_battleEngine& engine) {
         if(!engine.m188_flags.m2000)break;
         command13.phase=1;formTimers[0]=0;modelVariant=shared->fa;
         if(!setFormDragonAltitudes(engine,modelVariant))return false;
-        battleEngine_displayAttackName(modelVariant==3?4:5,30,0);
+        battleEngine_displayAttackName(third?(modelVariant==4?5:3):(modelVariant==3?4:5),30,0);
+        {
+        const u32 transitions=third?(modelVariant==4?0x060AF950:0x060AF930):(modelVariant==3?0x060AF920:0x060AF940);
         for(unsigned i=4;i>0;--i)
-            if(!playDamageAnimationTable(i,(modelVariant==3?0x060AF920:0x060AF940)+4*(i-1),false))return false;
-        if(!playDamageAnimationTable(0,modelVariant==3?0x060AFE4C:0x060AFE54,false))return false;
+            if(!playDamageAnimationTable(i,transitions+4*(i-1),false))return false;
+        if(!playDamageAnimationTable(0,third?(modelVariant==4?0x060AFE58:0x060AFE50):(modelVariant==3?0x060AFE4C:0x060AFE54),false))return false;
+        }
         playSystemSoundEffect(0x75);
         battleEngine_enableAttackCamera();sEnemyAttackCamera_updateSub0(1);resetCameraReferences(*overlay->m8_gridTask);
         command13.camera418={0,0,-0x3c000};command13.camera448={};
@@ -34,7 +38,7 @@ bool stepSecondFormTransition(s_battleEngine& engine) {
                     const auto table=readSaturnU32(g_BTL_A5_2->getSaturnPtr(0x060AF9E4+4*(i-1)));
                     if(!playDamageAnimationTable(i,table+4*modelVariant,false))return false;
                 }
-                if(!playDamageAnimationTable(0,modelVariant==4?0x060AFE44:0x060AFE40,false))return false;
+                if(!playDamageAnimationTable(0,modelVariant==4?0x060AFE44:(third?0x060AFE38:0x060AFE40),false))return false;
             }
         }
         break;
@@ -48,7 +52,7 @@ bool stepSecondFormTransition(s_battleEngine& engine) {
             if(meter)return false;
             meter=createEnemyLifeMeterTask(&meterAnchor,0,&shared->largeHP,27);if(!meter)return false;
             battleEngine_FlagQuadrantBitForSafety(0xe);battleEngine_FlagQuadrantBitForDanger(1);
-        } else {battleEngine_FlagQuadrantBitForSafety(4);battleEngine_FlagQuadrantBitForDanger(0);}
+        } else {battleEngine_FlagQuadrantBitForSafety(4);battleEngine_FlagQuadrantBitForDanger(third?1:0);}
         battleEngine_restoreCameraDefault();battleEngine_resetBattleCameraPreset();resetCameraReferences(*overlay->m8_gridTask);
         flags&=~0x40000000u;break;
     }
@@ -57,3 +61,6 @@ bool stepSecondFormTransition(s_battleEngine& engine) {
     }
     stepAllFormAnimations();return true;
 }
+
+bool stepSecondFormTransition(s_battleEngine& engine) {return stepLaterFormTransition(engine,false);}
+bool stepThirdFormTransition(s_battleEngine& engine) {return stepLaterFormTransition(engine,true);}
