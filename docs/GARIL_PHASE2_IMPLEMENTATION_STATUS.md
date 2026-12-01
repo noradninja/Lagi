@@ -23,6 +23,18 @@ Azel decides, Lagi implements. Continue native gameplay integration using the or
 | 3A Green Oasis visuals / 3B secondary tornado effects | Deferred |
 | 4 GPU optimization | Deferred |
 
+## Work integration checks — 2026-12-01
+
+The actual Windows VitaSDK Release build exposed a missing `<optional>` include
+in Neptune's geometry replay state; fixed in8503d97. No renderer behavior change.
+The shared battle debris adapter now indexes typed host pose records in both
+hierarchy traversals and uses task-owned heap storage for ordinary bone debris,
+matching the original06065DF0/06065DFC allocation lifecycle. No extern/Azel edits.
+The production generated traversal fixture passes with deliberately non-B4 host
+pose records; matrix functions are mocked, so it is not a visual parity test.
+Full native compile/link/SELF/VPK packaging passes with the current Work tree
+and `cmake/world_garil_profile.cmake`. This does not complete the encounter.
+
 ## 2D.1 — Pgoraias current runtime
 
 Subbattle 15 decimal (0F hex), BTL_A5.PRG dispatch 06058DF8 with argument 15. Controller factory 06080106, descriptor 060ADEFC; six actors, one group, NPC slot 24 decimal. See [data trace](GARIL_PGORAIAS_DATA_TRACE.md), [controller trace](GARIL_PGORAIAS_CONTROLLER_TRACE.md), [attack trace](GARIL_PGORAIAS_ATTACK_TRACE.md).

@@ -4828,6 +4828,32 @@ ${source_text}")
   string(REPLACE "    switch (pThis->m28_state)" "    lagiUpdateGarilDualSpacing(pThis);\n    formationUpdatePosition(&pThis->m2C_posBlock,&pEngine->mC_battleCenter);\n    formationUpdatePosition(&pThis->m_lagiSecondaryBlock,&pEngine->mC_battleCenter);\n    lagiUpdateGarilDualTrail(pThis);\n    lagiUpdateGarilDualCamera(pThis,pEngine);\n    switch (pThis->m28_state)" source_text "${source_text}")
   set(source_text "#include \"lagi/lagi_azel_upstream_prelude.h\"\n#include \"lagi_formation_actor_signal.h\"\n#include \"lagi/garil_actor_group.h\"\n#include \"battle/battleDragon.h\"\n#include \"battle/battleIntro.h\"\n#include \"lagi/native_formation_motion.h\"\n${source_text}")
  elseif(relative_path STREQUAL "battle/battleDebris.cpp" AND LAGI_BATTLE_NATIVE_BUILD)
+  # Native pose records are host vectors, never Saturn byte-stride storage.
+  set(debris_pose_old [=[        u32 boneOffset = idx * 0xB4;
+        u8* boneData = (u8*)model->m2C_poseData.data();
+        if (boneData)
+        {
+            translateCurrentMatrix(*(sVec3_FP*)(boneData + boneOffset));
+            rotateCurrentMatrixYXZ(*(sVec3_FP*)(boneData + boneOffset + 0xC));
+        }]=])
+  set(debris_pose_new [=[        assert(idx < model->m2C_poseData.size());
+        const auto& pose = model->m2C_poseData[idx];
+        translateCurrentMatrix(pose.m0_translation);
+        rotateCurrentMatrixYXZ(pose.mC_rotation);]=])
+  string(REGEX MATCHALL "u32 boneOffset = idx [*] 0xB4" debris_pose_matches "${source_text}")
+  list(LENGTH debris_pose_matches debris_pose_count)
+  if(NOT debris_pose_count EQUAL 2)
+   message(FATAL_ERROR "Native debris pose boundaries changed")
+  endif()
+  string(REPLACE "${debris_pose_old}" "${debris_pose_new}" source_text "${source_text}")
+  set(debris_heap_old "    pThis->mC_bones = new sDebrisBone[pThis->m8_numBones]; // TODO: allocateHeapForTask")
+  string(FIND "${source_text}" "${debris_heap_old}" debris_heap_found)
+  if(debris_heap_found LESS 0)
+   message(FATAL_ERROR "Native debris bone heap boundary changed")
+  endif()
+  string(REPLACE "${debris_heap_old}"
+   "    pThis->mC_bones = static_cast<sDebrisBone*>(allocateHeapForTask(pThis, pThis->m8_numBones * sizeof(sDebrisBone)));"
+   source_text "${source_text}")
   # Original A5 06062F14 stores the impact descriptor; 060632CE..060632E8
   # spawns its animation through the particle resource owner on contact.
   # Resolve the authored descriptor while the active overlay is available.
