@@ -414,3 +414,17 @@ Update/factory remain unbound. No hardware test requested at this checkpoint.
   separately fixture-tested; the callback test uses isolated service seams.
   Integrated Vita compile/link/SELF/VPK pass. Other form transitions and
   encounter/controller/result integration remain outstanding.
+
+### Work follow-up — second authored form transition (2026-12-01)
+
+- Ported `0605F888` (command7/F9=2), both variant3 and variant4 branches:
+  engine2000 start gate, original animation/core sets and text4/5, native camera,
+  101 weight decrements, one-time default-animation reset, scroll backup and
+  motion publication, 12-pass settle, hotpoint flags and form commit.
+- Preserved an important distinction: variant4 creates meter27 and safeE/
+  danger1; variant3 creates no meter here and sets safe4/danger0. The remaining
+  form/controller callbacks must establish any later live-meter handoff before
+  factory activation; this checkpoint does not invent one.
+- Unlike the first transition, this settle phase does not run62140: only the
+  authored620B8 once per pass. Source fixture covers both branches and passes
+  MSVC `/W4 /WX`; integrated Vita compile/link/SELF/VPK pass.

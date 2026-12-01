@@ -295,3 +295,18 @@ completion selects reverse-group variant defaults and coreAFE38 once. Phase2
 OLD timer >10 commits new hotpoints/flags, weight10000, form=variant and meters
 25 then26 at the same live HP address; safe4/danger1, camera restore, clear
 fresh-hit flag. All phase2 passes run62140 then620B8. Phase3 sort bit2 +CD20.
+
+### 0605F888 command7, controller F9=2 (Work 2026-12-01)
+
+Morph10 set every pass. Phase0 waits2000; variant=FA,59A1A altitudes before
+text4 (variant3) or5 (other authored branch). Reverse group transitions AF920/
+AF940 and coreAFE4C/AFE54, sound75; CD84 camera begin. Eye=(0,0,-3C000), target
+zero, eye angles=(1555555,2000000,0), velocity=(-369D0,-51EB8,0). Phase1/2
+advance62182 and center camera. Phase1 weight-=28F; endpoint saves scrollZ
+backup and calls59AAC. Positive-weight first group3 completion selects variant
+defaults, coreAFE44 if variant4 elseAFE40. Phase2 OLD timer >10 commits hotpoint
+flags,weight10000,form=variant; form4 meter27,safeE/danger1; form3 no meter,
+safe4/danger0. Restore camera and clear fresh-hit flag. Phase3 sort bit2/CD20.
+620B8 runs once every pass, including start-gate waits; no62140 settle double
+step. Full encounter activation still requires the subsequent meter/controller
+lifetime trace, remaining attacks and authored result callback.
