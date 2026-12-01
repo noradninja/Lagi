@@ -201,3 +201,26 @@ Run existing tests/garil_pgoraias_*_test.cpp against actual BTL_A5.PRG using hos
 User builds on Windows with VitaSDK, PSP2CGC, CMake/Ninja, Release target Lagi.vpk-vpk. Preserve the established native feature flags and existing renderer behavior. User will pull/build/test once 2D.4 is integrated. Do not request hardware testing at this partial checkpoint.
 
 The 2D acceptance gate requires live Pgoraias combat and completion, Gigralyph/Gigra full scripted encounter and death, audited Lathum, original boss result/story routing, atomic commits and all available host checks. Neither a trace nor a helper alone satisfies that gate.
+
+## Work follow-up — native special model hit effect (0606558E)
+
+Implemented the actual060B1A10 sibling descriptor (null Init/Delete,
+Update0606538E, Draw06065544), using slot8 RAHAB hierarchy158, pose6D8,
+animation8A4. Original assets validate six bones, flags10 and30 animation frames.
+Factory initializes and steps the model once. Update steps animation, adds8000
+to initial10000 scale, and explodes only after scale>40000: the seventh update
+with the authored inputs. The35-hex lifetime is passed to debris, not a model
+timer. Debris uses06065DBC via existing createBoneDebris: resource-owned,
+gravity-44, angular mask1FFFFF, null random-vector pointer (nativeFFF defaults),
+no impact sprite/bounces, actual final scale48000. Autoscroll is applied after
+the finishing handoff as on Saturn. Descriptor vector+10 is copied to rotation;
+zero-initialized scratch+E4 supplies the separate debris-velocity impulse.
+
+`garil_gigralyph_hit_effect_test.cpp` passes against original PRG/RAHAB bytes
+with MSVC C++17 /W4 /WX and the actual checkout arithmetic header. It checks
+callbacks, caller constants, assets, strict scale equality, scroll/handoff order,
+nonzero-mode behavior and wrap. No sanitizer run on this Windows fixture.
+Full actual Vita compile/link/SELF/VPK passed inbuild/phase2d-20261201; no
+reduced dependency headers. The helper is included in the real task TU, but
+live damage must invoke it next. Large Update and factory dispatch stay disabled.
+This checkpoint is not complete2D.2 and does not request hardware testing.

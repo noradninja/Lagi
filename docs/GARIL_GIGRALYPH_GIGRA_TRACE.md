@@ -97,3 +97,26 @@ Rechecked original BTL_A5_2.PRG SHA256 4b08807b7fdd8ebf1ab06c593b6c19e6756d8b333
 - 0605CB3C pending display gate engine 1000 and signed sum>0. Display sum then clear, compare cumulative +EC against signed current COMMON 0020185A/62/6A/72 for forms 1/2/3/4 (raw Disc 1 values 0,0,0,600; adjacent HP 1000,2500,2500,3500; do not substitute or freeze). Threshold reached => main meter bits1|8, F3=form, forms 2/3 auxiliary meter bit8. Form4 additionally sets flags 80000000/10000000, sound72, clears four timers and publishes quadrant masks0,0,F and altitude callback 060599D4. At cumulative >= signed arithmetic half of form4 threshold set FB=7. Decisions are not victory/retirement, and actual meter/altitude callbacks still require integration.
 - 06061EF4 BRAF jump table at 06061F10 selects command 0..15; 0/9/10 no-op, 7 dispatches by controller F9 (1=0605F370,2=0605F888,3=0605FEA4). Command 13 resolves to 06061064, command12 06060978. 13 predecrements signed sound timer, reset60 and sound69 on negative. Phase0 waits engine flag2000, sets timer180, sound68, delta 400000/180 (23301 raw), camera setup and offsets Z -200000/-A000, two interpolation callbacks then sound6D. Phase1 camera update before timer decrement; >90 X+=555, ==90 event060739A0(1,1,11), <=90 clamp negative timer, Z=(timer*(-180000)/90)-80000, X-=AAA, second camera Z-=555. Shared displacement +DC adds delta until nonnegative, then zero displacement/delta and timer60, phase2. Ground callback type11 each phase1/2 pass. Phase2 camera then signed predecrement, on negative phase3 and camera reset 060621DA; phase3 0605CD20 clears command F1, timer and subphase. New helper uses explicit hooks and caller-owned displacement, not a standalone replacement cinematic.
 - Host fixtures ambient, damage and commands passed with C++17 ASan/UBSan against original PRG/COMMON as applicable. Tested new helpers and fixture blobs verified before branch advance; reduced equivalent fixed-point/vector dependency headers used in isolated compilation. Actual task adapter not built; no complete runtime link, Vita run or full regression rerun. Large Update is still null, actual camera hooks, model hit-effect, form-specific callbacks and controller ownership unfinished. Factory remains disabled.
+
+## Work follow-up — native special model hit effect (0606558E)
+
+Implemented the actual060B1A10 sibling descriptor (null Init/Delete,
+Update0606538E, Draw06065544), using slot8 RAHAB hierarchy158, pose6D8,
+animation8A4. Original assets validate six bones, flags10 and30 animation frames.
+Factory initializes and steps the model once. Update steps animation, adds8000
+to initial10000 scale, and explodes only after scale>40000: the seventh update
+with the authored inputs. The35-hex lifetime is passed to debris, not a model
+timer. Debris uses06065DBC via existing createBoneDebris: resource-owned,
+gravity-44, angular mask1FFFFF, null random-vector pointer (nativeFFF defaults),
+no impact sprite/bounces, actual final scale48000. Autoscroll is applied after
+the finishing handoff as on Saturn. Descriptor vector+10 is copied to rotation;
+zero-initialized scratch+E4 supplies the separate debris-velocity impulse.
+
+`garil_gigralyph_hit_effect_test.cpp` passes against original PRG/RAHAB bytes
+with MSVC C++17 /W4 /WX and the actual checkout arithmetic header. It checks
+callbacks, caller constants, assets, strict scale equality, scroll/handoff order,
+nonzero-mode behavior and wrap. No sanitizer run on this Windows fixture.
+Full actual Vita compile/link/SELF/VPK passed inbuild/phase2d-20261201; no
+reduced dependency headers. The helper is included in the real task TU, but
+live damage must invoke it next. Large Update and factory dispatch stay disabled.
+This checkpoint is not complete2D.2 and does not request hardware testing.

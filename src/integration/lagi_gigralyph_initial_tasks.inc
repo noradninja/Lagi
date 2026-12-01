@@ -5,6 +5,7 @@
 #include "lagi/garil_gigralyph_pose_runtime.h"
 #include "lagi/garil_gigra_waypoints.h"
 #include "lagi/garil_gigralyph_ambient.h"
+#include "lagi/garil_gigralyph_hit_effect.h"
 #include "lagi/garil_gigra_damage_runtime.h"
 #include "lagi/garil_gigralyph_damage_runtime.h"
 #include "battle/particleEffect.h"
@@ -100,6 +101,8 @@ lagi::GigralyphVec readGigralyphVector(const sVec3_FP& v) {
 sVec3_FP writeGigralyphVector(const lagi::GigralyphVec& v) {
     return {v[0],v[1],v[2]};
 }
+
+#include "lagi_gigralyph_hit_effect.inc"
 
 struct LagiGigralyphShared {
     // Named, typed equivalents of controller +EE/F0..FB. Large meter
