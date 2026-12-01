@@ -1,0 +1,60 @@
+#include "lagi/garil_pgoraias_data.h"
+#include "lagi/garil_pgoraias_actor.h"
+#include "lagi/native_task_disposal.h"
+
+namespace {
+struct LagiPgoraiasFormation : s_workAreaTemplateWithCopy<LagiPgoraiasFormation> {
+    std::array<LagiPgoraiasActorLink,6> actors{};
+    npcFileDeleter* resources{};
+    bool failed{};
+
+    bool initialize() {
+        if(!g_BTL_A5)return false;
+        const auto byte=[](std::uint32_t ea){
+            return readSaturnU8(g_BTL_A5->getSaturnPtr(ea));};
+        const auto word=[](std::uint32_t ea){
+            return readSaturnU16(g_BTL_A5->getSaturnPtr(ea));};
+        const auto longword=[](std::uint32_t ea){
+            return readSaturnU32(g_BTL_A5->getSaturnPtr(ea));};
+        lagi::PgoraiasFormationData data;
+        if(!lagi::readPgoraiasFormation(data,byte,word,longword))return false;
+        // 0607E9C8 allocates actor descriptor +1 (NPC slot 24) before the
+        // six 0607E6C8 calls. Actor children keep that resource task alive.
+        resources=allocateNPC(this,data.npcSlot);
+        if(!resources || !resources->m0_fileBundle)return false;
+        for(unsigned i=0;i<data.count;++i)
+            if(!lagiCreatePgoraiasActor(this,resources,actors[i],i,
+                data.positions[i],0x08000000))return false;
+        displayFormationName(data.formationName,data.nameMode,
+            data.nameDuration);
+        return true;
+    }
+    static void Update(LagiPgoraiasFormation* self) {
+        auto* engine=gBattleManager->m10_battleOverlay->m4_battleEngine;
+        // 0607FDB0 publishes a running formation every pass. An allocation
+        // failure must remain visible to the manager, never become a win.
+        const auto count=(unsigned(std::uint8_t(engine->m3B2_numBattleFormationRunning))+1)&255u;
+        engine->m3B2_numBattleFormationRunning=std::int8_t(
+            count<128?int(count):int(count)-256);
+        if(self->failed)return;
+        // Combat modes consume the actor mailboxes after their authored
+        // attack/death callbacks are connected. Until then dispatch is off.
+    }
+    static TypedTaskDefinition* getTypedTaskDefinition() {
+        static TypedTaskDefinition definition={nullptr,&Update,nullptr,nullptr};
+        return &definition;
+    }
+};
+}
+
+s_workAreaCopy* lagiCreatePgoraiasFormation(s_workAreaCopy* owner,
+    std::int32_t argument) {
+    if(!owner || argument!=15)return nullptr;
+    auto* formation=createSubTaskWithCopy<LagiPgoraiasFormation>(owner);
+    if(!formation)return nullptr;
+    lagi::tasks::register_work_area_disposer(formation,
+        [](void* p){delete static_cast<LagiPgoraiasFormation*>(p);});
+    formation->failed=!formation->initialize();
+    return formation;
+}
+

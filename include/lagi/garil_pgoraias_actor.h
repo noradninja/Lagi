@@ -21,3 +21,9 @@ bool lagiCreatePgoraiasActor(s_workAreaCopy* formation,
     unsigned actorIndex,const std::array<std::int32_t,3>& position,
     std::int32_t facing);
 
+// BTL_A5 06080106. Compiled for native battle builds; encounter dispatch is
+// connected after the actor's authored attack and death modes are complete.
+s_workAreaCopy* lagiCreatePgoraiasFormation(s_workAreaCopy* owner,
+    std::int32_t argument);
+
+
