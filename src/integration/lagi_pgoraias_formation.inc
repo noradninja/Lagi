@@ -67,6 +67,9 @@ struct LagiPgoraiasFormation : s_workAreaTemplateWithCopy<LagiPgoraiasFormation>
             battleEngine_FlagQuadrantBitForSafety(masks.safe);
             battleEngine_FlagQuadrantBitForDanger(masks.danger);
         }
+        // 060800C6..060800EE clears the per-group activity mailboxes after
+        // mode dispatch. Scheduled actors publish activity again next pass.
+        for(auto& actor:self->actors)actor.alive=false;
         // Combat modes consume the actor mailboxes after their authored
         // attack/death callbacks are connected. Until then dispatch is off.
     }

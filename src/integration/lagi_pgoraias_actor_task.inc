@@ -54,7 +54,11 @@ struct LagiPgoraiasActor : s_workAreaTemplateWithCopy<LagiPgoraiasActor> {
         if(!lagiGarilMultiRefreshTargets(self->models)){
             self->link->state=LagiPgoraiasActorLink::State::Failed;
             self->getTask()->markFinished();
+            return;
         }
+        // 0607DC5A publishes the actor's group activity each scheduler pass;
+        // the controller consumes and clears this heartbeat after its mode.
+        self->link->alive=true;
     }
     static void Draw(LagiPgoraiasActor* self) {
         if(self->link && self->link->task==self &&
