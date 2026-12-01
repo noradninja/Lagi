@@ -1,6 +1,6 @@
 # Garil phase 2 — implementation checkpoint and remaining work
 
-Updated 2026-12-01 against source HEAD `7f95d0645740096fb79b05ec8e7e426fc924d6a1` on `feature/field-geometry-cache`. The status table and latest follow-ups supersede older status statements below; retain the earlier trace paragraphs as historical records. Phase 2D is not complete.
+Updated 2026-12-01 against source HEAD `cd25ff8eb3993e627b5281d4f7c618a2b04b2cba` on `feature/field-geometry-cache`. The status table and latest follow-ups supersede older status statements below; retain the earlier trace paragraphs as historical records. Phase 2D is not complete.
 
 ## Scope and acceptance
 
@@ -12,7 +12,7 @@ Azel decides, Lagi implements. Continue native gameplay integration using the or
 | 2A–B Pludger variants 11–13 | Native dispatch implemented; subbattle 12 startup and battle/field return previously observed; full attack and variant parity open |
 | 2C Hopper debris | Source fixes and Release compilation previously reported; visual acceptance open |
 | 2D.1 Pgoraias | Source-level native dispatch connected; Vita build and gameplay validation outstanding |
-| 2D.2 Gigralyph/Gigra | Internal scheduled construction, resource/model/target initialization and initial life-meter ownership implemented; active update/draw, controller modes and scripted sequence outstanding |
+| 2D.2 Gigralyph/Gigra | Internal construction and initial-form Draw callbacks connected; common pose and small-actor damage helpers tested; actor Update, controller modes and scripted sequence outstanding |
 | 2D.3 Lathum | Existing native implementation; source audit performed, behavioral audit outstanding |
 | 2D.4 Victory/progression | Missing boss result callback identified; implementation outstanding |
 | 2E.1 Tornado cutscene BGM | Pending |
@@ -133,6 +133,14 @@ Commits 903577e, c0ac4de and 7f95d06. Reused the supplied BTL_A5_2.PRG, COMMON.D
 Initial construction now steps the four large group models then the core, registers their targets, performs the original F9=0 spring/anchor initialization, applies the per-quadrant movement-speed table, creates meter entry 24 with controller-owned HP, then publishes danger/altitude data before constructing the small actor. Small initial HP is 600, world position is battle center plus Y 17000 hex, rotation Y 08000000 hex. Form zero does not create its meter. The original COMMON words confirm controller seed at 0020185A=0, large meter HP entry 24=1000, small meter HP entry 23=800 when created. See updated boss trace for details.
 
 Actual checks: C++17 -Wall -Wextra -Werror -fsanitize=address,undefined -no-pie fixtures garil_gigralyph_initial_targets_test.cpp and garil_gigralyph_initial_motion_test.cpp compiled and passed against actual Disc 1 inputs. Isolated model/task adapters passed C++20 syntax-only compilation against supplied Azel headers with the prior minimal host prelude and disposer declaration. Committed fixture/helper/task blobs matched tested local blobs before branch updates. No full runtime compilation or Vita execution. The internal construction seam is not called by any encounter dispatch; actor Update/Draw remain null and the controller only publishes running count/contains initialization failure. Do not interpret this as a playable boss or completed 2D.2A/B. Complete the actor motion/rendering, target/damage and controller state callbacks next, including the actual F1/F3/F9 command consumers; then original consumption/form/death sequence. Target storage sizes are for the initial rig, not a guarantee for subsequent forms. Audit target retirement and meter handoff before enabling dispatch.
+
+### 2D.2B/C follow-up — initial body/shadow rendering and small-actor damage
+
+Commits 7685ecd, aa850b1 and cd25ff8. Original BTL_A5_2.PRG and RAHAB.MCB were reopened and checked against the recorded hashes. Connected the internal initial-form Draw callbacks, native matrix stack and static shadow rendering, with target positions refreshed after the body draw. Added common fixed-point body/rotation helpers and mesh-frame increment; they are not yet called from actor Update. Corrected the form stride for 060B0854 target weights from 4 to 16 bytes (the all-ten initial row had concealed the mistake). The core model supplies pose translation, not a fifth drawn body group.
+
+Small-actor signed damage and pending-damage gates are isolated in a tested helper, not yet connected to the live task. Form-zero lethal damage must publish F3=7, reset HP from COMMON 00201852, create the meter and play 6D; nonzero form lethal damage displays the pending hit sum, publishes F3=1 and sets flags 80000000 and meter bits 1|8. Neither path is generic task retirement or victory. Still trace and connect the native hit burst/effect factories, impact impulse, meter ownership and callbacks in exact order. Next connect small waypoint interpolation (060591EA/060592AE/060594EA), its particle paths and damage adapter, then larger mode-one command/damage and controller handshake. Preserve remaining form-specific model/target storage and retirement constraints. Both actor Update callbacks remain null; no actual boss dispatch is enabled.
+
+The C++17 pose, corrected initial-target and signed-damage fixtures passed with ASan/UBSan on original Disc 1 data. The pose test checks arithmetic and table keys (injected sine, not trig parity or all forty mesh hierarchies). Isolated C++20 syntax-only check against supplied Azel headers passed for the task Draw adapters. Exact local source blobs were checked before branch updates. No full Vita compilation or gameplay test. Do not request hardware testing at this checkpoint.
 
 ## 2D.3 — Lathum
 
