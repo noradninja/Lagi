@@ -1,8 +1,8 @@
-// 06054078 owns the two actor tasks and NPC slot 8. Construction only:
+// 06054078 owns the two actor tasks and NPC slot 8. Partial runtime:
 // do not connect this entry to BTL_A5_2_data until the actor/controller
 // updates, draw paths, meter transitions and scripted result are integrated.
 #include "lagi/garil_gigralyph_initial_targets.h"
-#include "lagi/garil_gigralyph_initial_motion.h"
+#include "lagi/garil_gigralyph_pose_runtime.h"
 #include "lagi/garil_gigralyph_initial_models.h"
 #include "lagi/native_task_disposal.h"
 #include "commonOverlay.h"
@@ -10,7 +10,14 @@
 #include "battle/battleEnemyLifeMeter.h"
 #include "battle/battleManager.h"
 #include "battle/battleTargetable.h"
+#include "battle/battleOverlay_C.h"
+#include "3dEngine.h"
+#include "3dModels.h"
+#include "trigo.h"
 #include "mainMenuDebugTasks.h"
+
+void setupConditionalLightColor(int);
+void clearLightColor();
 
 namespace {
 struct LagiGigralyphTargetGroup {
@@ -93,6 +100,7 @@ struct LagiGigralyphShared {
     sVec3_FP focus{};
     u8 introPhase{},command{},signal{},form{},quadrant{};
     u8 fa=1,fb=2;
+    bool constructionReady{},fault{};
 };
 
 struct LagiGigralyphLargeActor : s_workAreaTemplateWithCopy<LagiGigralyphLargeActor> {
@@ -102,6 +110,8 @@ struct LagiGigralyphLargeActor : s_workAreaTemplateWithCopy<LagiGigralyphLargeAc
     std::array<sVec3_FP,4> groupLocal{},groupScale{};
     lagi::GigralyphInitialMotion motion{};
     sVec3_FP world{};
+    lagi::GigralyphVec rotation{},rotationVelocity{},rotationOffset{};
+    u32 bobPhase{};
     u32 flags{};
     u8 mode{};
     sVec3_FP meterAnchor{};
@@ -136,6 +146,75 @@ struct LagiGigralyphLargeActor : s_workAreaTemplateWithCopy<LagiGigralyphLargeAc
             readSaturnS32(g_BTL_A5_2->getSaturnPtr(0x060B08A4+16*modelForm+4*q));
         return true;
     }
+    // Common tail of 0605B0A2. The caller must run the actual command
+    // and damage/movement callbacks in their authored order before/after
+    // this transform step. Not a substitute for actor mode dispatch.
+    bool stepBodyPose(s_battleEngine& engine) {
+        if(!shared || models.size()!=5 || models[0].m2C_poseData.empty())return false;
+        lagi::stepGigralyphBody(motion,bobPhase,shared->form,
+            readGigralyphVector(engine.mC_battleCenter),
+            readGigralyphVector(models[0].m2C_poseData[0].m0_translation),
+            [](u32 phase){return getSin(phase).asS32();});
+        world=writeGigralyphVector(motion.world);
+        meterAnchor=writeGigralyphVector(motion.anchor);
+        shared->focus=meterAnchor;
+        lagi::stepGigralyphRotation(rotation,rotationVelocity,
+            readGigralyphVector(engine.m18),rotationOffset);
+        return true;
+    }
+    // 0605B654/0605B216: translate by +74 anchor, rotate by +80,
+    // then per-group position and scales. +230 core is a pose driver,
+    // NOT a fifth visible model. Refresh targets only after the body draws.
+    static void Draw(LagiGigralyphLargeActor* self) {
+        if(!self->shared || !self->shared->constructionReady || self->shared->fault ||
+           self->models.size()!=5 || self->modelForm!=1)return;
+        auto* overlay=gBattleManager->m10_battleOverlay;
+        auto* engine=overlay->m4_battleEngine;
+        const auto rot=writeGigralyphVector(self->rotation);
+        const bool flash=(self->flags&0x800000u)!=0;
+        if(flash)setupConditionalLightColor(lagi::gigralyphInitialWeight(0,
+            engine->m22C_dragonCurrentQuadrant,
+            [](u32 ea){return readSaturnU8(g_BTL_A5_2->getSaturnPtr(ea));}));
+        pushCurrentMatrix();
+        translateCurrentMatrix(self->meterAnchor);
+        rotateCurrentMatrixYXZ(rot);
+        for(unsigned i=0;i<self->groups.size();++i) {
+            pushCurrentMatrix();
+            translateCurrentMatrix(self->groupLocal[i]);
+            scaleCurrentMatrixRow0(self->groupScale[i][0].asS32());
+            scaleCurrentMatrixRow1(self->groupScale[i][1].asS32());
+            scaleCurrentMatrixRow2(self->groupScale[i][2].asS32());
+            auto& model=self->models[i+1];
+            model.m18_drawFunction(&model);
+            popMatrix();
+        }
+        popMatrix();
+        // 0605C3B8 copies the newly drawn view-space hotpoints.
+        for(unsigned i=0;i<self->groups.size();++i)
+            if(!self->groups[i].refresh(self->models[i+1]))self->shared->fault=true;
+        if(flash){self->flags&=~0x800000u;clearLightColor();}
+        // 0605B2C8: floor - 5000 is the authored visibility gate.
+        // Static shadow hierarchies must not overwrite live hotpoints.
+        if(self->shared->fault || !overlay->mC_targetSystem ||
+           self->meterAnchor[1].asS32()<=lagi::formationSubtract(
+               overlay->mC_targetSystem->m204_cameraMaxAltitude,0x5000))return;
+        for(unsigned i=0;i<self->groups.size();++i) {
+            auto key=lagi::gigralyphShadowModel(i,self->modelForm,
+                [](u32 ea){return readSaturnU16(g_BTL_A5_2->getSaturnPtr(ea));},
+                [](u32 ea){return readSaturnU32(g_BTL_A5_2->getSaturnPtr(ea));});
+            if(!key.hierarchy || !key.pose){self->shared->fault=true;return;}
+            sVec3_FP pos;
+            for(unsigned axis=0;axis<3;++axis)pos[axis].m_value=lagi::formationAdd(
+                self->meterAnchor[axis].asS32(),self->groupLocal[i][axis].asS32());
+            pos[1]=0;
+            pushCurrentMatrix();
+            translateCurrentMatrix(pos);
+            scaleCurrentMatrixRow1(0);
+            rotateCurrentMatrixYXZ(rot);
+            LCSItemBox_DrawType0Sub0(self->m0_fileBundle,key.hierarchy,key.pose);
+            popMatrix();
+        }
+    }
     // 0605B068 passes +74 (meter anchor) and controller +EE.
     bool attachInitialMeter() {
         if(!shared || meter)return false;
@@ -147,7 +226,7 @@ struct LagiGigralyphLargeActor : s_workAreaTemplateWithCopy<LagiGigralyphLargeAc
         if(self->meter){self->meter->getTask()->markFinished();self->meter=nullptr;}
     }
     static TypedTaskDefinition* getTypedTaskDefinition() {
-        static TypedTaskDefinition definition={nullptr,nullptr,nullptr,&Delete};
+        static TypedTaskDefinition definition={nullptr,nullptr,&Draw,&Delete};
         return &definition;
     }
 };
@@ -160,6 +239,9 @@ struct LagiGigraSmallActor : s_workAreaTemplateWithCopy<LagiGigraSmallActor> {
     s16 health=600;
     lagi::GigraInitialMotion motion{};
     sVec3_FP rotation{},desiredRotation{};
+    lagi::GigralyphVec rotationVelocity{},desiredRotationVelocity{};
+    u32 flags{},bobPhase{};
+    u16 meshFrame{};
     u8 mode{};
     sEnemyLifeMeterTask* meter{};
     void initializeMotion(s_battleEngine& engine) {
@@ -167,6 +249,46 @@ struct LagiGigraSmallActor : s_workAreaTemplateWithCopy<LagiGigraSmallActor> {
         meterAnchor=writeGigralyphVector(motion.world);
         rotation=desiredRotation=writeGigralyphVector(motion.rotation);
         mode=1;
+    }
+    // 06058920..060589E4. Caller invokes the command's actual local
+    // motion first, then this common pose tail, then damage and frame tick.
+    bool stepBodyPose(s_battleEngine& engine,s32 floor) {
+        if(!shared)return false;
+        motion.world=lagi::stepGigraWorld(motion.local,readGigralyphVector(engine.mC_battleCenter),
+            floor,bobPhase,[](u32 phase){return getSin(phase).asS32();});
+        meterAnchor=writeGigralyphVector(motion.world);
+        auto r=readGigralyphVector(rotation),d=readGigralyphVector(desiredRotation);
+        lagi::GigralyphVec base{};
+        for(unsigned i=0;i<3;++i)base[i]=readSaturnS32(g_BTL_A5_2->getSaturnPtr(0x060B0800+4*i));
+        lagi::stepGigraRotation(r,d,rotationVelocity,desiredRotationVelocity,base);
+        rotation=writeGigralyphVector(r);desiredRotation=writeGigralyphVector(d);
+        return true;
+    }
+    // 060589EA increments and wraps the mesh index AFTER damage processing.
+    void advanceMeshFrame() { if(++meshFrame>=40)meshFrame=0; }
+    static void Draw(LagiGigraSmallActor* self) {
+        if(!self->shared || !self->shared->constructionReady || self->shared->fault)return;
+        if(self->meshFrame>=40){self->shared->fault=true;return;}
+        const bool flash=(self->flags&0x800000u)!=0;
+        if(flash)setupConditionalLightColor(20);
+        pushCurrentMatrix();
+        translateCurrentMatrix(self->meterAnchor);
+        rotateCurrentMatrixYXZ(self->rotation);
+        self->model.mC_modelIndexOffset=readSaturnU16(g_BTL_A5_2->getSaturnPtr(0x060AFC64+2*self->meshFrame));
+        self->model.m18_drawFunction(&self->model);
+        popMatrix();
+        if(!self->targets.refresh(self->model))self->shared->fault=true;
+        if(flash){self->flags&=~0x800000u;clearLightColor();}
+        if(self->shared->fault)return;
+        auto pos=self->meterAnchor;pos[1]=0;
+        pushCurrentMatrix();
+        translateCurrentMatrix(pos);
+        scaleCurrentMatrixRow1(0);
+        rotateCurrentMatrixYXZ(self->rotation);
+        LCSItemBox_DrawType0Sub0(self->m0_fileBundle,
+            readSaturnU16(g_BTL_A5_2->getSaturnPtr(0x060AFAB4)),
+            readSaturnU16(g_BTL_A5_2->getSaturnPtr(0x060AFAB8)));
+        popMatrix();
     }
     // 060586E4..06058702: no initial meter in controller form 0.
     // This adapter retains the conditional for the later authored activation.
@@ -182,7 +304,7 @@ struct LagiGigraSmallActor : s_workAreaTemplateWithCopy<LagiGigraSmallActor> {
         if(self->meter){self->meter->getTask()->markFinished();self->meter=nullptr;}
     }
     static TypedTaskDefinition* getTypedTaskDefinition() {
-        static TypedTaskDefinition definition={nullptr,nullptr,nullptr,&Delete};
+        static TypedTaskDefinition definition={nullptr,nullptr,&Draw,&Delete};
         return &definition;
     }
 };
@@ -239,13 +361,16 @@ struct LagiGigralyphConstruction : s_workAreaTemplateWithCopy<LagiGigralyphConst
            !small->targets.registerTargets(small,engine,small->model,targetData.small,false))return false;
         small->initializeMotion(engine);
         if(!small->targets.refresh(small->model))return false;
-        return small->attachInitialMeter();
+        if(!small->attachInitialMeter())return false;
+        shared.constructionReady=true;
+        return true;
     }
     static void Update(LagiGigralyphConstruction* self) {
         // Incomplete construction path is never dispatched. Hold the
         // formation count if exercised by a diagnostic; no fake victory.
         auto* engine=gBattleManager->m10_battleOverlay->m4_battleEngine;
         ++engine->m3B2_numBattleFormationRunning;
+        if(self->shared.fault)self->failed=true;
         if(self->failed && self->resource) {
             self->resource->getTask()->markFinished();
             self->resource=nullptr;
