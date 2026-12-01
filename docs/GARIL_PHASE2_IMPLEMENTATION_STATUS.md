@@ -1,6 +1,6 @@
 # Garil phase 2 — implementation checkpoint and remaining work
 
-Status recorded 2026-12-01 against source HEAD `f7daf4c60ee7643ae0a1b4810d49cb80ea39736f` on `feature/field-geometry-cache`. This supersedes the status/next-step sections of the older trace documents, not their executable findings. Documentation only; no gameplay changes or new test results.
+Updated 2026-12-01 against source HEAD `0ae38f303ee3d165216498cade29f8f5ddbc1e83` on `feature/field-geometry-cache`. The status table and latest follow-ups supersede older status statements below; retain the earlier trace paragraphs as historical records. Phase 2D is not complete.
 
 ## Scope and acceptance
 
@@ -11,8 +11,8 @@ Azel decides, Lagi implements. Continue native gameplay integration using the or
 | 1A–D field geometry, ruin switches, tornado | Previously accepted on hardware |
 | 2A–B Pludger variants 11–13 | Native dispatch implemented; subbattle 12 startup and battle/field return previously observed; full attack and variant parity open |
 | 2C Hopper debris | Source fixes and Release compilation previously reported; visual acceptance open |
-| 2D.1 Pgoraias | Partial scheduled runtime; dispatch disabled |
-| 2D.2 Gigralyph/Gigra | Trace only; boss runtime outstanding |
+| 2D.1 Pgoraias | Source-level native dispatch connected; Vita build and gameplay validation outstanding |
+| 2D.2 Gigralyph/Gigra | Initial resource/model construction services implemented; scheduled boss actors/controller and scripted sequence outstanding |
 | 2D.3 Lathum | Existing native implementation; source audit performed, behavioral audit outstanding |
 | 2D.4 Victory/progression | Missing boss result callback identified; implementation outstanding |
 | 2E.1 Tornado cutscene BGM | Pending |
@@ -27,19 +27,19 @@ Subbattle 15 decimal (0F hex), BTL_A5.PRG dispatch 06058DF8 with argument 15. Co
 
 Existing helper commits: 5a05ab6 (formation data), ef49cc7 (quadrants and completion), a424a18 (attack rows). Original-data host fixture passes were reported at those checkpoints, not rerun for this status update.
 
-Current source inspected:
+Historical source inspection at f7daf4c (superseded by follow-ups):
 - `src/integration/lagi_pgoraias_actor_task.inc`: typed scheduled actor, resource bundle/VDP1 allocation references, model initialization from descriptor +8, target registration, initial animation and RNG advance, life meter, battle-center-relative world position, animation stepping, target refresh, Draw and Delete callbacks. Actor task is created under the NPC resource task; link is formation-owned. Update publishes activity; Delete clears its link and retires targetables/meter. This is a partial lifecycle, not complete combat.
 - `src/integration/lagi_pgoraias_formation.inc`: typed controller, six actor mailboxes, descriptor decoding, two attack rows, initial interval, NPC allocation, actor factory calls, formation name, running-count publication and quadrant-mask update with engine gating. Latest f7daf4c adds per-pass actor heartbeat publication and clearing. It still returns early on no activity, has no combat-mode dispatch or completion integration, and deliberately leaves encounter dispatch disabled. Failure handling is incomplete; a failed actor must not be mistaken for victory or leave the engine indefinitely blocked.
 
-### Remaining atomic implementation steps
+### Atomic implementation steps (source-level checkpoints)
 
-- [ ] **2D.1A — movement and damage:** trace 0607DC5A and its state/motion/damage callees. Implement actual actor local position, rotation, animation, target hit collection, HP and reaction processing, preserving fixed-point arithmetic and RNG order. Reuse native model and damage services only where the original behavior matches.
-- [ ] **2D.1B — death and lifetime:** trace authored death states and 0607E63C. Connect reward/life-meter defeat ownership, target retirement, final animation/effects, link liveness and task cleanup. Distinguish allocation failure, non-defeat teardown and defeat. Audit partial initialization cleanup and resource/formation mailbox lifetimes, including actor children under NPC owner.
-- [ ] **2D.1C — auxiliary task:** trace callback 06058B68, its model resource, animation, ownership and update/delete behavior; implement as native scheduled task.
-- [ ] **2D.1D — attacks:** trace descriptors 060ADE08, 060ADE34, 060ADE60 and 060ADE6C and their callbacks/effects. Implement authored timing, hotpoints, motion, damage, sounds and completion signals rather than generic attack timers.
-- [ ] **2D.1E — controller combat:** translate modes 0/1/2 (0608059C, 0607EDD8, 0607F0A4), integrate the existing selector into live turns, preserve selected old-row attack on row changes and 120/30 intervals, coordinate actor commands, camera and completion flags.
-- [ ] **2D.1F — completion:** integrate 0607EB50 liveness transition and 0607FC38 mode 3 completion (initial signed counter 60, subphase 10, engine gating); maintain running count until native completion, clear heartbeat in correct scheduler order, ensure safe cleanup and failure path.
-- [ ] **2D.1G — activation:** connect 06058DF8 argument 15 to native factory in generated A5 integration only after the above is complete. Check other A5 dispatch paths unchanged, run fixtures and available source/build checks.
+- [x] **2D.1A — movement and damage:** trace 0607DC5A and its state/motion/damage callees. Implement actual actor local position, rotation, animation, target hit collection, HP and reaction processing, preserving fixed-point arithmetic and RNG order. Reuse native model and damage services only where the original behavior matches.
+- [x] **2D.1B — death and lifetime:** trace authored death states and 0607E63C. Connect reward/life-meter defeat ownership, target retirement, final animation/effects, link liveness and task cleanup. Distinguish allocation failure, non-defeat teardown and defeat. Audit partial initialization cleanup and resource/formation mailbox lifetimes, including actor children under NPC owner.
+- [x] **2D.1C — auxiliary task:** trace callback 06058B68, its model resource, animation, ownership and update/delete behavior; implement as native scheduled task.
+- [x] **2D.1D — attacks:** trace descriptors 060ADE08, 060ADE34, 060ADE60 and 060ADE6C and their callbacks/effects. Implement authored timing, hotpoints, motion, damage, sounds and completion signals rather than generic attack timers.
+- [x] **2D.1E — controller combat:** translate modes 0/1/2 (0608059C, 0607EDD8, 0607F0A4), integrate the existing selector into live turns, preserve selected old-row attack on row changes and 120/30 intervals, coordinate actor commands, camera and completion flags.
+- [x] **2D.1F — completion:** integrate 0607EB50 liveness transition and 0607FC38 mode 3 completion (initial signed counter 60, subphase 10, engine gating); maintain running count until native completion, clear heartbeat in correct scheduler order, ensure safe cleanup and failure path.
+- [x] **2D.1G — activation:** connect 06058DF8 argument 15 to native factory in generated A5 integration only after the above is complete. Check other A5 dispatch paths unchanged, run fixtures and available source/build checks.
 
 ### 2026-12-01 follow-up — 2D.1A/B source integration
 
@@ -101,18 +101,30 @@ Functional commit 2017818. Rechecked the supplied Disc 1 BTL_A5.PRG (SHA256 6393
 - The NPC owner remains a scheduled formation child. Normal completion marks the parent finished, letting Lagi's scheduler process child Delete before owner cleanup; the NPC owner's Delete clears its allocator slot and refcount. On error, abortActors marks the dedicated resource child finished and the controller logs once, resets the engine turn timer, conditionally releases the attack-animation flag and keeps publishing the running count. This is a fail-closed host guard, not a recoverable manager-level abort: Azel battleEngine_checkBattleCompletion converts zero count into victory/transition when the dragon lives. No safe manager error-return route has been implemented. The guard can stall the encounter on an actual resource or runtime error. Keep dispatch disabled until 2D.1G checks; do not claim this guard is full recovery. Dedicated slot-24 ownership and cross-owner projectile resource lifetime still need integration audit.
 - Actual host fixture compiled and passed: g++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -no-pie -Iinclude tests/garil_pgoraias_controller_test.cpp -o pg_completion_test; ./pg_completion_test /path/to/BTL_A5.PRG. All 1024 quadrant/status combinations, original instruction words and descriptor callback, final heartbeat, waiting and failed actors, exact signed count and 204 overlay/subbattle/mode/freeze combinations asserted. Git blob IDs 4353ee3e5be4b295be96c90ac86d6e0d1c81b88b and 8c2c3d76fbd139af2ffb23f776d6db3715ff8b29 match tested completion helper and fixture. This verifies isolated logic, not the full runtime. No Vita build, full regression suite, or hardware validation at this checkpoint.
 
-Next implementation checkpoint: **2D.1G**, integration audit, available host/build validation and encounter activation only when justified. Review initialization guards, resource and task ownership, generated dispatch and failure containment. Manager-level recoverable failure handling remains open; do not misrepresent failure as victory.
+### 2D.1G follow-up — source activation
+
+Commits 0585f61 and 276a0a1. Reviewed the targetable-capacity and resource ownership APIs in supplied upstream Azel. Preflight requires the VDP1 resource, native engine turn task, original model hierarchy (10 bones), pose and idle animation, six authored hotpoints per actor, and capacity for all 36 target registrations. The actor validates its hotpoint layout before registration. Added spawn/completion logging. The CMake-generated A5 dispatcher now routes only 06058DF8 argument 0F to the native Pgoraias factory, preserving other arguments and encounter paths.
+
+Reopened original BTL_A5.PRG (SHA256 639328c247713e686e6b638caa94396092e7cc89e46cfab66f3d09067dfc0186) and PGORAIAS.MCB (SHA256 60a745ce995850f7d62c7c85028becd53d5038af3ec6854aa144b971fbda9a85). Ran the added Python asset check against those actual files and tested the exact CMake dispatch transformation against supplied Azel BTL_A5_data.cpp. No full runtime compile or hardware test; existing C++ fixtures were not all rerun. Manager-level recoverable abort is still outstanding; actual resource/runtime failure can hold the encounter instead of falsely awarding victory. Activation is not behavioral acceptance.
+
+Next implementation checkpoint: **2D.2**, Gigralyph/Gigra.
 
 ## 2D.2 — Gigralyph / Gigra
 
 See [boss trace](GARIL_GIGRALYPH_GIGRA_TRACE.md), commit d0e6147. BTL_A5_2.PRG, overlay 11 hex. Arena/intro loading previously observed, but factory 06054078 was identified as unimplemented. Both actors are created by the same controller (update 06054122), NPC slot 8. Factories 060584BC and 0605A948. The first HP transition publishes F3=7; controller sets F1=13 decimal and enters its scripted mode. Trace the actual consumers before implementing Gigra consuming Gigralyph. Preserve on-screen names, authored form transitions, original camera/animation sequence, HP/target/reward ownership and single encounter count. Final F3=FF is cinematic-gated, not immediate HP defeat.
 
-- [ ] Shared controller and resource allocation.
+- [ ] Shared scheduled controller and resource allocation (typed resource/model construction services implemented; controller not scheduled yet).
 - [ ] Gigralyph model, combat, targeting, animation and damage.
 - [ ] Gigra actor, authored forms and combat callbacks.
 - [ ] Original consumption cinematic and ownership handoff.
 - [ ] Final death, completion and native factory activation.
 - [ ] Available host/build validation.
+
+### 2D.2A follow-up — initial model and resource mapping
+
+Commits c58ca27 and 0ae38f3. Reopened the original BTL_A5_2.PRG (SHA256 4b08807b7fdd8ebf1ab06c593b6c19e6756d8b333e15a5ffa1e1e9114ef48578) and RAHAB.MCB (SHA256 57215fbff63f891ebaa8929c412c9ae7e40c694e83f1236be1cc804be4aff2fd) and traced both actor factories with Azel's SH-2 disassembler. The initial resource/model construction services use native NPC 8, the original 32-byte palette upload at CRAM 240 hex, and six real model hierarchies. The larger actor has a core and four independently positioned model groups (19 authored hotpoints across its groups); the smaller actor has four. The model helpers use native init3DModelRawData and per-model hotpoint caches. See the updated boss trace for exact addresses and table mapping. They do not register custom boss targets, schedule an actor, grant rewards, or activate encounter dispatch.
+
+The isolated initial-rig fixture compiled with C++17, ASan/UBSan, and ran against the real PRG and MCB. The two committed fixture/helper blobs match the local tested versions. The isolated model adapter passed C++20 syntax-only compilation using the supplied Azel headers with a minimal host prelude. This is not a full runtime build or link; the Vita toolchain is unavailable here. Continue with controller/actor task ownership, custom target arrays and hit values, exact HP/animation/reaction/attack behavior, F1=13 consumption handshake and F3=FF death gate. Do not enable 06054078 yet.
 
 ## 2D.3 — Lathum
 
