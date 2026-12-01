@@ -226,3 +226,14 @@ for all four groups in forward order; signed timer <=0 clears command/phase/
 timer and group0 bit800. MAIN06021E04 requires setupModelAnimation semantics;
 its hidden hotpoint-only interpolation branch060219F8 is now adapted in owned
 code. Native camera and renderer ownership are unchanged.
+
+### 0605D220 command 2 (Work 2026-12-01)
+
+Wait engine2000, text6, phase1, timer68=0, frame3F8=0, duration3FA=20, native
+attack camera(center,3C000,0,0). Phase1 increments signed frame first; through
+20 it samples sine of `4000000 * frame / duration`, using native 12-bit phase.
+Frame21 clamps to20, copies second endpoint and enters2. Phase2 decrements
+first, samples through zero, then on negative copies first endpoint and tests
+OLD timer68 >=2. Old0/1 restarts phase1 at frame0; old2 zeros timer and enters3.
+Phase3 invokes CD20 command completion. Only scales at3C8/3D4/3E0 change;
+group3's scale is retained. No generic attack, damage or consumption is added.

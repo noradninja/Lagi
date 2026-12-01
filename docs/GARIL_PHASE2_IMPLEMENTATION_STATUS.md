@@ -333,3 +333,16 @@ Update/factory remain unbound. No hardware test requested at this checkpoint.
   MSVC `/W4 /WX` passes; full Vita compile/link/SELF/VPK passes.
 - Remaining commands and controller are not yet enabled; no encounter or
   2D.4 completion is claimed by this checkpoint.
+
+### Work follow-up — command 2 native scale pulses (2026-12-01)
+
+- Ported `0605D220` using authored scale endpoints `AFBBC/AFBD4/AFBEC`,
+  the native quarter-turn sine phase and shared signed tween counters.
+  Preserved three complete rise/recovery cycles, the extra endpoint passes,
+  post-increment loop limit, attack text6 and native battle-center camera.
+- Production-callback fixture checks original scale tables, 120 sine samples,
+  camera arguments, all phase boundaries and untouched group3 scale. Its sine
+  seam validates phase inputs and blend arithmetic, not native table values.
+  MSVC `/W4 /WX` and integrated Vita compile/link/SELF/VPK pass.
+- Factory dispatch remains disabled; remaining callbacks/controller still
+  require implementation before an integrated encounter can run.
