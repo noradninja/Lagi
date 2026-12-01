@@ -210,3 +210,19 @@ After morph work (or no morph request), flag `80` clears model bit 1 and allows
 form-2 sound 69 on timer `6C <= 0`; otherwise model bit 1 is set. Request bit
 10 clears at exit. No hotpoint/form-construction or encounter completion is
 implied by this service.
+
+### 06060CA6 command 14 (Work 2026-12-01)
+
+Phase0 tests group2/group1 flags400; unheld sides select AFEB8+20/+1E. Both
+held jumps directly to phase4. Neither held locks group0 target flag100000,
+requests engine bit2 sorting and plays76, before the common phase0 body which
+sets group0 flag800, selects AFEB8+1C and steps groups0,1,2, then plays76 again.
+Phase1 steps those same groups and waits group0 completion. Phase2 waits engine
+bit20 clear, sets battle mode7, selects +22/+26/+24 for core-side sequence,
+steps groups0,1,2 and enters3. Phase3 waits group0 completion after stepping,
+then transitions groups0,2,1,3 to AF9E4 defaults over nine frames, skipping held
+sides, unlocks group0 and requests sorting. Phase4 runs update-and-interpolate
+for all four groups in forward order; signed timer <=0 clears command/phase/
+timer and group0 bit800. MAIN06021E04 requires setupModelAnimation semantics;
+its hidden hotpoint-only interpolation branch060219F8 is now adapted in owned
+code. Native camera and renderer ownership are unchanged.

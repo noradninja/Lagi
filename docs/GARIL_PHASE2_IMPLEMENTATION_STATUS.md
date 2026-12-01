@@ -315,3 +315,21 @@ Update/factory remain unbound. No hardware test requested at this checkpoint.
   topology rejection. MSVC `/W4 /WX` passes. Integrated Vita Release compile,
   link and SELF/VPK packaging pass. This does not establish live form changes:
   command setup, hotpoint changes, meters and controller remain outstanding.
+
+### Work follow-up — command 14 and native interpolated drawing (2026-12-01)
+
+- Ported `06060CA6` side-group command 14, preserving both/one/no held-side
+  branches, authored animation offsets, group-0 targeting lock, engine sort
+  request, battle-intro gate and mode7, and nine-update return transition.
+  This callback is not the smaller actor's consumption sequence.
+- MAIN `06021E04` uses `setupModelAnimation`, not the other native
+  `initAnimation` variant. The adapter retains that root-animation distinction.
+  Existing native interpolation allocation/stepping/visible draw are reused.
+- Filled the required `06021C24 -> 060219F8` hidden interpolated draw branch:
+  transform/hotpoint traversal continues without submitting a hidden model.
+  Upstream's corresponding helper asserts; upstream files remain untouched.
+- Production callback fixtures verify command ordering, held-side paths,
+  target flags, transition duration and hidden hierarchy stack/point behavior.
+  MSVC `/W4 /WX` passes; full Vita compile/link/SELF/VPK passes.
+- Remaining commands and controller are not yet enabled; no encounter or
+  2D.4 completion is claimed by this checkpoint.

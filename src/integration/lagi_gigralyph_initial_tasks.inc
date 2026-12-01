@@ -34,6 +34,9 @@
 
 void setupConditionalLightColor(int);
 void clearLightColor();
+void playAnimationGenericSub0(s_3dModel*);
+void playAnimationGenericSub1(s_3dModel*);
+u32 updateAndInterpolateAnimation(s_3dModel*);
 
 namespace {
 struct LagiGigralyphTargetGroup {
@@ -110,6 +113,7 @@ sVec3_FP writeGigralyphVector(const lagi::GigralyphVec& v) {
 }
 
 #include "lagi_gigralyph_hit_effect.inc"
+#include "lagi_gigralyph_interpolated_draw.inc"
 
 struct LagiGigralyphShared {
     // Named, typed equivalents of controller +EE/F0..FB. Large meter
@@ -195,6 +199,7 @@ struct LagiGigralyphLargeActor : s_workAreaTemplateWithCopy<LagiGigralyphLargeAc
 #include "lagi_gigralyph_animation.inc"
 #include "lagi_gigralyph_morph.inc"
 #include "lagi_gigralyph_command13.inc"
+#include "lagi_gigralyph_command14.inc"
 
     // 0605A2E0 uses world target positions from the previous engine pass.
     // The actual mode-1 Update must call this after its command handler.
