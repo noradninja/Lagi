@@ -162,11 +162,19 @@ struct LagiPgoraiasFormation : s_workAreaTemplateWithCopy<LagiPgoraiasFormation>
             if(a.state==Link::State::Failed || a.state==Link::State::Retired ||
                a.attackState==Link::AttackState::Failed)
                 members[i]=Member::Failed;
-            else if(a.state!=Link::State::Ready || a.defeatPending)
+            else if(a.state!=Link::State::Ready)
+                members[i]=Member::Unavailable;
+            else if(members[i]==Member::Active) {
+                // Native slot bit 10 remains set through the lethal hit
+                // frame; death mode 6 clears it on its following update.
+                // Do not refill this active slot from the earlier bit-8
+                // defeat notification alone.
+                if(a.attackState==Link::AttackState::Complete)
+                    members[i]=Member::Done;
+            }
+            else if(a.defeatPending)
                 members[i]=Member::Unavailable;
             else if(turn.phase==1)members[i]=Member::Eligible;
-            else if(members[i]==Member::Active && a.attackState==Link::AttackState::Complete)
-                members[i]=Member::Done;
         }
         const auto event=lagi::stepPgoraiasTurn(turn,members,
             bool(engine.m188_flags.m2000),maxSelected,maxActive);
