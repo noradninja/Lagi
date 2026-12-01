@@ -281,3 +281,20 @@ services and checks preset bytes, pointer/reference lifetime, dragon/body anchor
 61-pass tail,242 ground emissions and native reset. Actual Vita TU compile/link/
 SELF/VPK passed. Controller and remaining commands are still pending; large
 Update/factory remain unbound. No hardware test requested at this checkpoint.
+
+### Work follow-up — native large-form animation tail (2026-12-01)
+
+- Ported `0605C0B6`, its group-table selector `0605C076`, completion guard
+  `06062096`, and ordered stepping `060620B8` into the large actor.
+- Preserved morph-bit suppression, form-2 hit hold/reset, form-3 side reaction
+  holds and the core/rear-only state, and form-4 death animation selection.
+  Group animation keys come from the original `AF9E4` pointer table; no
+  synthetic animation or generic form loop is selected.
+- Original-data production-callback fixture passes with MSVC C++17 `/W4 /WX`.
+  Full Vita Release compile, link, SELF and VPK packaging pass using
+  `cmake/world_garil_profile.cmake` in `build/phase2d-20261201`.
+- Re-ran all 20 existing Gigra/Gigralyph/Pgoraias host fixtures: all pass.
+  Five baseline fixtures require `/W4` without `/WX` for existing signedness
+  or conversion warnings. No sanitizer or hardware acceptance is claimed.
+- Large actor Update and encounter factory remain disabled until remaining
+  commands, form construction/morphing and controller integration are ready.

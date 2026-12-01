@@ -188,6 +188,7 @@ struct LagiGigralyphLargeActor : s_workAreaTemplateWithCopy<LagiGigralyphLargeAc
             flags,displayGate,modelForm,threshold);
     }
 #include "lagi_gigralyph_damage.inc"
+#include "lagi_gigralyph_animation.inc"
 #include "lagi_gigralyph_command13.inc"
 
     // 0605A2E0 uses world target positions from the previous engine pass.

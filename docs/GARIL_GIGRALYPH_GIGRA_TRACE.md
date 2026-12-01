@@ -177,3 +177,18 @@ services and checks preset bytes, pointer/reference lifetime, dragon/body anchor
 61-pass tail,242 ground emissions and native reset. Actual Vita TU compile/link/
 SELF/VPK passed. Controller and remaining commands are still pending; large
 Update/factory remain unbound. No hardware test requested at this checkpoint.
+
+### 0605C0B6 animation tail (Work 2026-12-01)
+
+`06062096` compares signed previous frame against animation frame-count minus
+one (a null animation supplies zero frames). `060620B8` steps groups 3,2,1,0
+then core. Morph flag `10` skips the animation tail entirely. Form 1 only
+clears fresh-hit flag `40000000`. Form 2 holds reaction animations until group
+0 completes, then resets groups in reverse order and core `AFE38`; every pass
+steps once. Form 3 bit `800` on group 0 steps only core then group 3. Otherwise
+group-3 completion restores unheld side groups according to controller FB/FC,
+then core `AFE40`; group-0 bit `100` changes its completion source as authored.
+Form 4 normal looping tests group 0 independently. Death flag `80000000` plus
+fresh-hit flag selects reverse-group `AF960` animations and core `AFE5C` once,
+then continues stepping. `AF9E4` points to group default tables, indexed by
+actor model form, not controller F9.
