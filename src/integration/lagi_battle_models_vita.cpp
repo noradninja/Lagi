@@ -42,5 +42,6 @@ void createExplosionAtPosition(sVec3_FP*,sVec3_FP*,int,u8);
 #include "lagi_pgoraias_actor_task.inc"
 #include "lagi_pgoraias_formation.inc"
 #include "lagi_gigralyph_initial_models.inc"
+#include "lagi_gigralyph_initial_tasks.inc"
 
 
