@@ -14,6 +14,7 @@
 #include "lagi/garil_gigra_damage_runtime.h"
 #include "lagi/garil_gigralyph_damage_runtime.h"
 #include "lagi/garil_gigralyph_commands.h"
+#include "lagi/garil_gigralyph_volley_motion.h"
 #include "battle/battleGrid.h"
 #include "battle/interpolators/vec2FPInterpolator.h"
 #include "battle/battleDragon.h"
@@ -123,9 +124,10 @@ struct LagiGigralyphShared {
     // Named, typed equivalents of controller +EE/F0..FB. Large meter
     // writes the controller's HP; the smaller actor has independent HP.
     s16 largeHP{},cumulativeDamage{};
+    s_workAreaCopy* controller{};
     sVec3_FP focus{};
     u8 introPhase{},command{},route{},signal{},holdSignal{},form{},quadrant{};
-    u8 fa=1,fb=2,fc{};
+    u8 fa=1,fb=2,fc{},fd{};
     bool constructionReady{},fault{},smallRetired{};
 };
 
@@ -134,6 +136,7 @@ bool spawnGigraParticle(s_workAreaCopy* owner,const lagi::GigraParticleSeed& see
 struct LagiGigralyphLargeActor;
 bool spawnGigralyphProjectile(LagiGigralyphLargeActor*,const sVec3_FP*,sBattleTargetable*,unsigned);
 bool spawnGigralyphFallingObject(LagiGigralyphLargeActor*,const sVec3_FP*,unsigned);
+bool spawnGigralyphVolley(LagiGigralyphLargeActor*,unsigned);
 
 struct LagiGigralyphLargeActor : s_workAreaTemplateWithCopy<LagiGigralyphLargeActor> {
     LagiGigralyphShared* shared{};
@@ -219,6 +222,7 @@ struct LagiGigralyphLargeActor : s_workAreaTemplateWithCopy<LagiGigralyphLargeAc
 #include "lagi_gigralyph_command3.inc"
 #include "lagi_gigralyph_command5.inc"
 #include "lagi_gigralyph_command4.inc"
+#include "lagi_gigralyph_command1.inc"
 #include "lagi_gigralyph_command6.inc"
 #include "lagi_gigralyph_command12.inc"
 #include "lagi_gigralyph_command15.inc"
@@ -370,6 +374,8 @@ bool spawnGigraParticle(s_workAreaCopy* owner,const lagi::GigraParticleSeed& see
 
 #include "lagi_gigralyph_projectile.inc"
 #include "lagi_gigralyph_falling_object.inc"
+#include "lagi_gigralyph_volley_projectile.inc"
+#include "lagi_gigralyph_volley.inc"
 
 struct LagiGigraSmallActor : s_workAreaTemplateWithCopy<LagiGigraSmallActor> {
     LagiGigralyphShared* shared{};
@@ -583,6 +589,7 @@ struct LagiGigralyphConstruction : s_workAreaTemplateWithCopy<LagiGigralyphConst
         if(!gCommonFile || unsigned(engine.m22C_dragonCurrentQuadrant)>=4)return false;
         if(!lagiAcquireGigralyphResources(this,rig,resource) ||
            !lagi::readGigralyphInitialTargets(rig,[](u32 ea){return readSaturnU32(g_BTL_A5_2->getSaturnPtr(ea));},targetData))return false;
+        shared.controller=this;
         shared.quadrant=engine.m22C_dragonCurrentQuadrant;
         // 060540FC loads word at 00201858+2; the large meter later sets
         // this to COMMON enemy 24's HP. Do not invent a starting HP here.
