@@ -19,6 +19,9 @@ struct LagiPgoraiasActorLink {
     enum class AttackState : std::uint8_t { Idle, Requested, Running, Complete, Failed };
     AttackState attackState=AttackState::Idle;
     std::uint32_t attackDescriptor{};
+    // 0607C550 consumes the shared group row only when the actor is idle
+    // and the engine freeze flag is clear. Selected attack remains separate.
+    std::uint8_t row{},orientation{2};
 };
 
 // BTL_A5 0607E6C8 creates the actor under the NPC resource task. The caller

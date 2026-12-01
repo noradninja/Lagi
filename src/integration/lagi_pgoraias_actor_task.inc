@@ -23,7 +23,8 @@ struct LagiPgoraiasActor : s_workAreaTemplateWithCopy<LagiPgoraiasActor> {
     LagiPgoraiasAuxiliary* auxiliary{};
     LagiPgoraiasAttackEmitter* emitter{};
     lagi::PgoraiasAttackCommand attackCommand{};
-    bool spawnEmitter{},emitterFailed{},attackExitPending{};
+    bool spawnEmitter{},emitterFailed{},attackExitPending{},waitAttackReady{};
+    std::uint8_t appliedRow{};
     // Native +14/+20/+2C and +38/+44/+50 are independent current,
     // desired and delta vectors. The controller will supply new desired
     // values when its combat modes are connected (2D.1E).
@@ -225,13 +226,18 @@ struct LagiPgoraiasActor : s_workAreaTemplateWithCopy<LagiPgoraiasActor> {
                 link->attackState=State::Complete;
                 return false;
             }
-            if(!engineReady)return true;
+            // 0607C550 acknowledges in idle mode; 0607CB5A runs
+            // on the NEXT update and gates on engine flag 2000.
             emitterFailed=false;
-            spawnEmitter=true;
+            waitAttackReady=true;
             link->attackState=State::Running;
-            return true;
+            return false;
         }
         if(link->attackState==State::Running) {
+            if(waitAttackReady) {
+                if(engineReady){waitAttackReady=false;spawnEmitter=true;}
+                return true;
+            }
             if(spawnEmitter) {
                 spawnEmitter=false;
                 if(!lagiCreatePgoraiasAttackEmitter(this,models[0],attackCommand,emitter,emitterFailed))
@@ -249,7 +255,7 @@ struct LagiPgoraiasActor : s_workAreaTemplateWithCopy<LagiPgoraiasActor> {
 
     // 0607C464 invokes the row's first callback after meter creation.
     // 0607C550 replaces this child on row changes, even when the callback
-    // EA is unchanged. 2D.1E will call this adapter from the live row path.
+    // EA is unchanged. Only a changed row index triggers replacement.
     bool replaceAuxiliary(sSaturnPtr row) {
         if(auxiliary) {
             auxiliary->getTask()->markFinished();
@@ -318,6 +324,35 @@ struct LagiPgoraiasActor : s_workAreaTemplateWithCopy<LagiPgoraiasActor> {
         if(self->defeatPending) {
             self->finishDefeat();
             return;
+        }
+        // The formation descriptor fixes facing to 2; copy the shared
+        // facing and idle row only at the native idle/freeze boundary.
+        using A=LagiPgoraiasActorLink::AttackState;
+        if(!self->attackExitPending && self->link->attackState!=A::Running &&
+           !engine->m188_flags.m80) {
+            const auto row=self->link->row;
+            if(row>=2) {
+                self->link->state=LagiPgoraiasActorLink::State::Failed;
+                self->getTask()->markFinished();
+                return;
+            }
+            if(row!=self->appliedRow) {
+                const auto oldRow=g_BTL_A5->getSaturnPtr(0x060ADE78+36*self->appliedRow);
+                const auto newRow=g_BTL_A5->getSaturnPtr(0x060ADE78+36*row);
+                // Both authored idle animation keys are 40 hex. Do not
+                // restart animation or consume RNG if the key is unchanged.
+                if(readSaturnU16(oldRow+0x1c)!=readSaturnU16(newRow+0x1c))
+                    initAnimation(&self->models[0],self->m0_fileBundle->getAnimation(
+                        readSaturnU16(newRow+0x1c)));
+                if(!self->replaceAuxiliary(newRow)) {
+                    self->link->state=LagiPgoraiasActorLink::State::Failed;
+                    self->getTask()->markFinished();
+                    return;
+                }
+                self->appliedRow=row;
+            }
+            self->orientation=self->link->orientation;
+            self->desiredRotation[1].m_value=s32(u32(self->orientation)<<26);
         }
         if(!self->updateAttack(bool(engine->m188_flags.m2000)))
             self->updateIdleMotion();
@@ -405,6 +440,7 @@ bool lagiCreatePgoraiasActor(s_workAreaCopy* formation,
     for(unsigned axis=0;axis<3;++axis)actor->local[axis].m_value=position[axis];
     actor->rotation[1].m_value=facing;
     actor->orientation=static_cast<std::uint8_t>((std::uint32_t(facing)>>26)&3u);
+    link.orientation=actor->orientation;
     actor->desiredLocal=actor->local;
     actor->desiredRotation=actor->rotation;
     if(!actor->initialize()){
