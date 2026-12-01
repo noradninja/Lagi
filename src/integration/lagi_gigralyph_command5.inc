@@ -17,8 +17,8 @@ bool stepCommand5(s_battleEngine& engine) {
         altitudeTween.m24_targetValue[1]=lagi::formationAdd(overlay->mC_targetSystem->m204_cameraMaxAltitude,
             readSaturnS32(g_BTL_A5_2->getSaturnPtr(0x060AFDEC+4*quadrant)));
         altitudeTween.m38_interpolationLength=30;vec2FPInterpolator_Init(&altitudeTween);
-        if(modelVariant==1)motion.velocity[0]=-0x1c71c71;
-        else if(modelVariant==2)motion.velocity[0]=0;
+        if(modelForm==1)motion.velocity[0]=-0x1c71c71;
+        else if(modelForm==2)motion.velocity[0]=0;
         battleEngine_FlagQuadrantBitForDanger(0);
         battleEngine_enableAttackCamera();sEnemyAttackCamera_updateSub0(1);
         resetCameraReferences(*overlay->m8_gridTask);
@@ -32,13 +32,13 @@ bool stepCommand5(s_battleEngine& engine) {
     case 1:
         command13.camera418[1]=lagi::formationAdd(command13.camera418[1],cameraEyeOffsetVelocity);
         camera();
-        if(modelVariant==1 || modelVariant==2) {
+        if(modelForm==1 || modelForm==2) {
             if(vec2FPInterpolator_Step(&altitudeTween)) {
                 playSystemSoundEffect(0x68);command13.phase=2;
                 // 060599D4 takes OLD altitude, before this pass publishes tween Y.
                 for(auto& altitude:engine.m374_perQuadrantEnemyAltitude)altitude=engine.m270_enemyAltitude[1].asS32();
-                battleEngine_FlagQuadrantBitForSafety(modelVariant==1?0:4);
-                battleEngine_FlagQuadrantBitForDanger(modelVariant==1?0:1);
+                battleEngine_FlagQuadrantBitForSafety(modelForm==1?0:4);
+                battleEngine_FlagQuadrantBitForDanger(modelForm==1?0:1);
                 battleEngine_restoreCameraDefault();battleEngine_resetBattleCameraPreset();
                 resetCameraReferences(*overlay->m8_gridTask);
             } else if(engine.m270_enemyAltitude[1].asS32()>0)flags&=~0x80u;

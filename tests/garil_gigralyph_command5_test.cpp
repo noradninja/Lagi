@@ -37,7 +37,7 @@ struct Group{unsigned registered=1;struct{V m10_position{};}records[1];};
 static void battleEngineSub1_UpdateSub2(V*,const V&,const V&,const V&){++cameraUpdates;}
 struct Actor{
  lagi::GigralyphCommand13 command13{};std::array<s16,4> formTimers{};Interpolator altitudeTween;struct{lagi::GigralyphVec velocity{5,6,7};}motion;
- V meterAnchor{},cameraEyeRotation{},cameraTargetRotation{},cameraEyeVelocity{},cameraTargetVelocity{};unsigned flags=0x80,command=5,modelVariant=1;s32 cameraEyeOffsetVelocity{};std::array<Group,4> groups;
+ V meterAnchor{},cameraEyeRotation{},cameraTargetRotation{},cameraEyeVelocity{},cameraTargetVelocity{};unsigned flags=0x80,command=5,modelForm=1,modelVariant=4;s32 cameraEyeOffsetVelocity{};std::array<Group,4> groups;
  void resetCameraReferences(Grid&){}
  void finishCommand(){command=0;command13.phase=0;formTimers[0]=0;}
  #include "../src/integration/lagi_gigralyph_command5.inc"
@@ -46,7 +46,7 @@ int main(){
  Grid grid;Dragon dragon;TargetSystem targets;Overlay overlay{&grid,&dragon,&targets};manager.m10_battleOverlay=&overlay;
  for(unsigned variant:{1u,2u}) {
   steps=0;sound=0;rng=0;cameraUpdates=0;particles.clear();
-  s_battleEngine engine;engine.m270_enemyAltitude[1]=0x8000;engine.mC_battleCenter[1]=0x1000;Actor a;a.modelVariant=variant;
+  s_battleEngine engine;engine.m270_enemyAltitude[1]=0x8000;engine.mC_battleCenter[1]=0x1000;Actor a;a.modelForm=variant;
   a.groups[1].records[0].m10_position[1]=1;
   assert(a.stepCommand5(engine)&&!sound);engine.m188_flags.m2000=true;assert(a.stepCommand5(engine));
   assert(sound==1&&a.command13.phase==1&&!(a.flags&0x80));

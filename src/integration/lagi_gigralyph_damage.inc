@@ -21,7 +21,7 @@ bool reactToFormHit(unsigned group,s_battleEngine& engine) {
     if(modelForm!=3 && modelForm!=4)return true;
     if(modelForm==3 && (groupFlags[0]&0x800))return true;
     groupFlags[0]&=~0x300u;
-    if(modelVariant>4 || !playDamageAnimationTable(1,0x060AF980+4*modelVariant,false))return false;
+    if(modelForm>4 || !playDamageAnimationTable(1,0x060AF980+4*modelForm,false))return false;
     if(modelForm==4)return true;
     if(engine.m22C_dragonCurrentQuadrant==1 && group==2) {
         if(!playDamageAnimation(3,readSaturnU16(g_BTL_A5_2->getSaturnPtr(0x060AFED2)),false))return false;

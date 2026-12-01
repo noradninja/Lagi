@@ -14,18 +14,18 @@ bool stepCommand1(s_battleEngine& engine) {
         battleEngine_enableAttackCamera();sEnemyAttackCamera_updateSub0(1);
         resetCameraReferences(*overlay->m8_gridTask);
         command13.camera418={};command13.camera448={};
-        if(modelVariant==1 || modelVariant==3)command13.camera418={0,modelVariant==3?-0x14000:0,-0x28000};
+        if(modelForm==1 || modelForm==3)command13.camera418={0,modelForm==3?-0x14000:0,-0x28000};
         cameraEyeRotation.zeroize();cameraTargetRotation.zeroize();cameraEyeVelocity.zeroize();cameraTargetVelocity.zeroize();
         // Native +434 / +440 are YAW and yaw velocity, not pitch.
-        cameraEyeRotation[1]=modelVariant==1?-0xe38e38:modelVariant==3?-0x1555555:0;
-        cameraEyeVelocity[1]=modelVariant==1?0x5b05b:modelVariant==3?0xb60b6:0;
+        cameraEyeRotation[1]=modelForm==1?-0xe38e38:modelForm==3?-0x1555555:0;
+        cameraEyeVelocity[1]=modelForm==1?0x5b05b:modelForm==3?0xb60b6:0;
         camera();battleEngine_setDesiredCameraPositionPointer(&engine.m424);
         battleEngine_setCurrentCameraPositionPointer(&engine.m418);
         battleEngine_resetCameraInterpolation();return true;
     case 1: {
         stepCommandCameraAngles();camera();const auto old=formTimers[0];formTimers[0]=lagi::gigralyphSignedWord(old+1);
         if(old>30) {
-            if(!spawnGigralyphVolley(this,modelVariant))return false;
+            if(!spawnGigralyphVolley(this,modelForm))return false;
             playSystemSoundEffect(0x66);formTimers[0]=0;command13.phase=2;
         }
         return true;

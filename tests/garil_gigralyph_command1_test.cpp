@@ -28,7 +28,7 @@ static void playSystemSoundEffect(unsigned n){assert(n==0x66);++sound;}
 struct CameraCall{V* output;const V* anchor;};static std::vector<CameraCall> cameraCalls;
 static void battleEngineSub1_UpdateSub2(V* output,const V& anchor,const V&,const V&){cameraCalls.push_back({output,&anchor});}
 struct Actor{
- lagi::GigralyphCommand13 command13{};std::array<s16,4> formTimers{};unsigned modelVariant=2;u8 completedProjectiles{};
+ lagi::GigralyphCommand13 command13{};std::array<s16,4> formTimers{};unsigned modelForm=2,modelVariant=1;u8 completedProjectiles{};
  V meterAnchor{},cameraEyeRotation{},cameraTargetRotation{},cameraEyeVelocity{},cameraTargetVelocity{};unsigned command=8;std::array<Group,4> groups;
  void resetCameraReferences(Grid&){}
  void stepCommandCameraAngles(){for(unsigned i=0;i<3;++i)cameraEyeRotation[i]=lagi::formationAdd(cameraEyeRotation[i].asS32(),cameraEyeVelocity[i].asS32());}
@@ -38,7 +38,7 @@ struct Actor{
 int main(){
  Grid grid;Dragon dragon;TargetSystem targets;Overlay overlay{&grid,&dragon,&targets};manager.m10_battleOverlay=&overlay;
  for(unsigned variant:{1u,2u,3u}) {
-  volleys=0;restore=0;text=0;sound=0;cameraCalls.clear();Actor a;a.modelVariant=variant;s_battleEngine engine;
+  volleys=0;restore=0;text=0;sound=0;cameraCalls.clear();Actor a;a.modelForm=variant;a.modelVariant=4;s_battleEngine engine;
   assert(a.stepCommand1(engine)&&!text);engine.m188_flags.m2000=true;assert(a.stepCommand1(engine));
   assert(text==1&&a.command13.phase==1&&a.cameraEyeRotation[0].asS32()==0&&a.cameraEyeVelocity[0].asS32()==0);
   assert(a.cameraEyeRotation[1].asS32()==(variant==1?-0xe38e38:variant==3?-0x1555555:0));

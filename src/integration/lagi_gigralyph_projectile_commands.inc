@@ -20,7 +20,7 @@ bool stepProjectileCommand(s_battleEngine& engine,bool command11) {
         if(!engine.m188_flags.m2000)return true;
         battleEngine_displayAttackName(command11?12:16,30,0);
         completedProjectiles=0;command13.phase=1;formTimers[0]=0;
-        formTimers[1]=formTimers[2]=command11?(modelVariant==4?10:8):4;
+        formTimers[1]=formTimers[2]=command11?(modelForm==4?10:8):4;
         battleEngine_enableAttackCamera();sEnemyAttackCamera_updateSub0(1);
         resetCameraReferences(*overlay->m8_gridTask);
         command13.camera418=engine.m22C_dragonCurrentQuadrant==2?

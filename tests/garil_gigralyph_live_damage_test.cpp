@@ -74,7 +74,7 @@ int main(int argc,char** argv){
  for(unsigned i=0;i<5;++i){assert(events[i*2]=="animation:"+std::to_string(keys[i]));assert(events[i*2+1]=="step");}
  // Form3 sideways hit reaction is quadrant/group-specific and preserves bit800 gate.
  events.clear();a.modelForm=3;engine.m22C_dragonCurrentQuadrant=1;a.groupFlags[0]=0x300;
- assert(a.reactToFormHit(2,engine));assert(!(a.groupFlags[0]&0x300) && (a.groupFlags[2]&0x400) && shared.fb==1);
+ assert(a.reactToFormHit(2,engine));assert(events.front()=="animation:"+std::to_string(readSaturnU32(0x060AF980+4*a.modelForm)));assert(!(a.groupFlags[0]&0x300) && (a.groupFlags[2]&0x400) && shared.fb==1);
  assert(events.back()=="text:15");events.clear();a.groupFlags[0]|=0x800;assert(a.reactToFormHit(2,engine));assert(events.empty());
  // Form4 half threshold is not victory; full threshold prepares death and meter only.
  Shared finalShared;finalShared.cumulativeDamage=300;Actor final;final.shared=&finalShared;final.modelForm=4;final.pendingDamage=1;
