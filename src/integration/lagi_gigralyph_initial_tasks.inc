@@ -4,7 +4,7 @@
 #include "lagi/garil_gigralyph_initial_targets.h"
 #include "lagi/garil_gigralyph_pose_runtime.h"
 #include "lagi/garil_gigra_waypoints.h"
-#include "lagi/garil_gigra_particles.h"
+#include "lagi/garil_gigralyph_ambient.h"
 #include "lagi/garil_gigra_damage_runtime.h"
 #include "battle/particleEffect.h"
 #include "battle/battleDamageDisplay.h"
@@ -110,6 +110,8 @@ struct LagiGigralyphShared {
     bool constructionReady{},fault{},smallRetired{};
 };
 
+bool spawnGigraParticle(s_workAreaCopy* owner,const lagi::GigraParticleSeed& seed);
+
 struct LagiGigralyphLargeActor : s_workAreaTemplateWithCopy<LagiGigralyphLargeActor> {
     LagiGigralyphShared* shared{};
     std::vector<s_3dModel> models;
@@ -152,6 +154,15 @@ struct LagiGigralyphLargeActor : s_workAreaTemplateWithCopy<LagiGigralyphLargeAc
         for(unsigned q=0;q<4;++q)engine.m45C_perQuadrantDragonSpeed[q]=
             readSaturnS32(g_BTL_A5_2->getSaturnPtr(0x060B08A4+16*modelForm+4*q));
         return true;
+    }
+    // 0605A2E0 uses world target positions from the previous engine pass.
+    // The actual mode-1 Update must call this after its command handler.
+    bool stepAmbientEffects() {
+        return lagi::stepGigralyphAmbient(modelForm,shared->command,
+            [&](unsigned group){return groups[group].registered;},
+            [&](unsigned group,unsigned index){return readGigralyphVector(groups[group].records[index].m10_position);},
+            [](){return randomNumber();},[](u32 n,u32 r){return performModulo2(n,r);},
+            [&](const lagi::GigraParticleSeed& seed){return spawnGigraParticle(this,seed);});
     }
     // Common tail of 0605B0A2. The caller must run the actual command
     // and damage/movement callbacks in their authored order before/after
@@ -238,17 +249,29 @@ struct LagiGigralyphLargeActor : s_workAreaTemplateWithCopy<LagiGigralyphLargeAc
     }
 };
 
-// 06055F18 types 6..8: actor-sibling ballistic particle, using slot 8.
-// The other types in this factory are not used by these three callers.
+// 06055F18: shared actor-sibling effects, using slot 8. Types 1/11
+// use animation completion, 6..8 use a ballistic timer, 13 uses both
+// ballistic integration and animation advancement (timer owns retirement).
 struct LagiGigraParticle : s_workAreaTemplateWithCopy<LagiGigraParticle> {
     lagi::GigraParticleMotion motion{};
     sAnimatedQuad quad{};
+    s32 scale=0x10000;
+    bool timed{},animated{};
     static void Update(LagiGigraParticle* self) {
-        if(lagi::stepGigraParticle(self->motion))self->getTask()->markFinished();
+        bool done=false;
+        if(self->timed) {
+            lagi::integrateGigraParticle(self->motion);
+            if(self->animated)sGunShotTask_UpdateSub4(&self->quad);
+            done=lagi::retireGigraTimedParticle(self->motion);
+        } else {
+            done=(sGunShotTask_UpdateSub4(&self->quad)&2)!=0;
+            lagi::integrateGigraParticle(self->motion);
+        }
+        if(done)self->getTask()->markFinished();
     }
     static void Draw(LagiGigraParticle* self) {
         auto pos=writeGigralyphVector(self->motion.position);
-        vdp1DrawQuadScaled(&self->quad,&pos,0x10000);
+        vdp1DrawQuadScaled(&self->quad,&pos,self->scale);
     }
     static TypedTaskDefinition* getTypedTaskDefinition() {
         static TypedTaskDefinition definition={nullptr,&Update,&Draw,nullptr};
@@ -258,14 +281,17 @@ struct LagiGigraParticle : s_workAreaTemplateWithCopy<LagiGigraParticle> {
 // Return false only for missing required resource/descriptor. Original task
 // allocation failure skips the particle and its factory RNG, not the hit.
 bool spawnGigraParticle(s_workAreaCopy* owner,const lagi::GigraParticleSeed& seed) {
-    const auto ea=lagi::gigraParticleQuad(seed.type);
-    if(!ea || !owner || !owner->m4_vd1Allocation || !g_BTL_A5_2)return false;
-    auto* quad=lagiNativeBattleParticleQuad(g_BTL_A5_2->getSaturnPtr(ea));
-    if(!quad || quad->size()!=1)return false;
+    const auto config=lagi::gigraParticleConfig(seed.type);
+    if(!config.quad || !owner || !owner->m4_vd1Allocation || !g_BTL_A5_2)return false;
+    auto* quad=lagiNativeBattleParticleQuad(g_BTL_A5_2->getSaturnPtr(config.quad));
+    if(!quad || quad->empty() || (!config.animated && quad->size()!=1))return false;
     auto* task=createSiblingTaskWithCopy<LagiGigraParticle>(owner);
     if(!task)return true;
     lagi::tasks::register_work_area_disposer(task,[](void* p){delete static_cast<LagiGigraParticle*>(p);});
-    task->motion={seed.position,seed.velocity,s32(70+performModulo2(40,randomNumber()))};
+    const auto init=lagi::initGigraParticle(seed,[](){return randomNumber();},
+        [](u32 n,u32 r){return performModulo2(n,r);});
+    task->motion=init.motion;task->scale=init.scale;
+    task->timed=config.timed;task->animated=config.animated;
     particleInitSub(&task->quad,owner->m4_vd1Allocation->m4_vdp1Memory,quad);
     return true;
 }

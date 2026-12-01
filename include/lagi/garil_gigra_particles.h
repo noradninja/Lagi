@@ -18,17 +18,47 @@ GigraParticleSeed sampleGigraParticle(GigralyphVec position,GigralyphVec scroll,
     position[2]=formationAdd(position[2],std::int32_t(random()&0x3fffu)-0x2000);
     return {position,scroll,6u+mod(3,random())};
 }
-inline std::uint32_t gigraParticleQuad(unsigned type) {
-    return type>=6 && type<=8 ? 0x060aff38u+28u*(type-6):0;
+// 06055F18 has different Update callbacks, RNG and gravity by type.
+struct GigraParticleConfig {
+    std::uint32_t quad{};
+    std::int32_t gravity{},scaleBase=0x10000;
+    std::uint32_t scaleRange{};
+    bool timed{},animated{};
+};
+inline GigraParticleConfig gigraParticleConfig(unsigned type) {
+    switch(type) {
+    case 1: return {0x060b014c,0,0x8000,0x9999,false,true};
+    case 6: case 7: return {0x060aff38u+28u*(type-6),-44,0x10000,0,true,false};
+    case 8: return {0x060aff70,-44,0x10000,0,true,false};
+    case 11: return {0x060b03d0,0,0x9999,0x6666,false,true};
+    case 13: return {0x060b06a8,-176,0x8000,0x3333,true,true};
+    default:return {};
+    }
 }
-struct GigraParticleMotion { GigralyphVec position{},velocity{};std::int32_t lifetime{}; };
-// 06056224: apply gravity to velocity, then integrate position, then
-// postdecrement signed lifetime and retire on old negative or below Y=0.
-inline bool stepGigraParticle(GigraParticleMotion& p) {
-    p.velocity[1]=formationAdd(p.velocity[1],-44);
+inline std::uint32_t gigraParticleQuad(unsigned type) {return gigraParticleConfig(type).quad;}
+struct GigraParticleMotion { GigralyphVec position{},velocity{};std::int32_t lifetime{},gravity=-44; };
+struct GigraParticleInit { GigraParticleMotion motion{};std::int32_t scale{}; };
+// Factory RNG is consumed only AFTER a sibling is allocated. Type 13
+// consumes lifetime first, then scale. Types 1/11 only consume scale.
+template<class Random,class Modulo>
+GigraParticleInit initGigraParticle(const GigraParticleSeed& seed,Random random,Modulo mod) {
+    const auto c=gigraParticleConfig(seed.type);
+    GigraParticleInit out{{seed.position,seed.velocity,0,c.gravity},c.scaleBase};
+    if(c.timed)out.motion.lifetime=70+mod(40,random());
+    if(c.scaleRange)out.scale+=mod(c.scaleRange,random());
+    return out;
+}
+inline void integrateGigraParticle(GigraParticleMotion& p) {
+    p.velocity[1]=formationAdd(p.velocity[1],p.gravity);
     for(unsigned axis=0;axis<3;++axis)p.position[axis]=formationAdd(p.position[axis],p.velocity[axis]);
+}
+// 06056224/0605628C: gravity before position; old signed lifetime.
+inline bool retireGigraTimedParticle(GigraParticleMotion& p) {
     const auto old=p.lifetime;p.lifetime=formationSubtract(old,1);
     return old<0 || p.position[1]<0;
+}
+inline bool stepGigraParticle(GigraParticleMotion& p) {
+    integrateGigraParticle(p);return retireGigraTimedParticle(p);
 }
 // 06035686: multiply two signed longs then divide the full product by
 // impact component. Avoid undefined host division and clamp overflow to
