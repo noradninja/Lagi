@@ -4,6 +4,7 @@
 #include "lagi/native_formation_motion.h"
 #include "battle/battleTargetable.h"
 #include "battle/battleDamageDisplay.h"
+#include "battle/battleDebris.h"
 #include "audio/systemSounds.h"
 
 void CreateDamageSpriteForCurrentBattleOverlay(sVec3_FP*,sVec3_FP*,s32,s8);
@@ -25,10 +26,10 @@ struct LagiPgoraiasActor : s_workAreaTemplateWithCopy<LagiPgoraiasActor> {
     std::uint32_t flags{};
     std::uint8_t modelCount{};
     std::int16_t health{},pendingDamage{},lightColor{};
-    bool targetsRegistered{};
+    bool targetsRegistered{},targetsRetired{};
     bool damageDisplayPending{},damageFlash{},defeatPending{};
     std::int32_t linearImpact{},angularImpact{};
-    std::uint8_t hitSound{},orientation{};
+    std::uint8_t hitSound{},deathSound{},orientation{};
     std::array<std::uint8_t,4> quadrantStrength{};
 
     std::uint8_t currentQuadrantStrength() const {
@@ -87,6 +88,49 @@ struct LagiPgoraiasActor : s_workAreaTemplateWithCopy<LagiPgoraiasActor> {
                 0x1999,0x028f,true);
     }
 
+    void retireTargets() {
+        if(!targetsRegistered)return;
+        // 0607D9E6: retire each registered hotpoint once. Do not release
+        // its backing allocation until the actor's native heap is freed.
+        lagiGarilMultiRetireTargets(models,targetsRetired);
+        targetsRegistered=false;
+    }
+
+    void beginDefeat() {
+        // 0607E31E..0607E388: report the actual lethal hit once, publish
+        // slot bit 8, hand the life meter its reward/detach flags, then
+        // enter death mode 6/substate 0. The meter belongs to the dragon.
+        defeatPending=true;
+        link->defeatPending=true;
+        if(meter) {
+            // Azel reads m24 even in its debug path after detaching m0.
+            // HP is now permanently zero; stable storage avoids a dangling
+            // pointer without adding a failure-prone allocation on defeat.
+            static s16 defeatedHP=0;
+            meter->m24=&defeatedHP;
+            meter->m10=world;
+            meter->m0=nullptr;
+            lagiBattleEnemyDefeated(meter);
+            meter=nullptr;
+        }
+    }
+
+    void finishDefeat() {
+        // Descriptor +2C is 3. 0607D9B0 substate 0 falls through to
+        // substate 1/type 3 in the SAME update: retire targets, play
+        // descriptor +2E, release attack ownership, create debris, finish.
+        retireTargets();
+        if(deathSound!=0xffu)playSystemSoundEffect(deathSound);
+        // 0607DB48..0607DB86 -> 06062F14. R5 is NPC slot 24, not
+        // the retiring actor; the debris factory attaches to that owner.
+        // No impact particle descriptor or extra lifetime is specified.
+        createBoneDebrisExplosion(resources,&models[0],&world,&rotation,
+            nullptr,nullptr,-44,nullptr,0,0x1fffff,0,0x10000,0);
+        link->alive=false;
+        link->state=LagiPgoraiasActorLink::State::Defeated;
+        getTask()->markFinished();
+    }
+
     void updateDamage(bool displayWindow) {
         if(defeatPending)return;
         auto& model=models[0];
@@ -129,16 +173,12 @@ struct LagiPgoraiasActor : s_workAreaTemplateWithCopy<LagiPgoraiasActor> {
                 CreateDamageSpriteForCurrentBattleOverlay(
                     getBattleTargetablePosition(target),nullptr,0x30000,1);
             }
-            if(meter)meter->m31|=2;
             if(lethal) {
                 createDamageDisplayTask(this,pendingDamage,&world,1);
-                // 0607E31E: hand off to death mode 6/substate 0.
-                // 2D.1B will consume this latch and own rewards, target
-                // retirement and the authored death animation. Keep the
-                // actor live and do not retire or award here.
-                defeatPending=true;
+                beginDefeat();
                 return;
             }
+            if(meter)meter->m31|=2;
             if(hitSound!=0xffu)playSystemSoundEffect(hitSound);
         }
         if(damageDisplayPending && displayWindow) {
@@ -167,7 +207,10 @@ struct LagiPgoraiasActor : s_workAreaTemplateWithCopy<LagiPgoraiasActor> {
             quadrantStrength[i]=readSaturnU8(descriptor+0x28+i);
         linearImpact=readSaturnS32(descriptor+0x30);
         angularImpact=readSaturnS32(descriptor+0x34);
+        // Only the authored Pgoraias type-3 death path is implemented.
+        if(readSaturnU8(descriptor+0x2c)!=3)return false;
         hitSound=readSaturnU8(descriptor+0x2d);
+        deathSound=readSaturnU8(descriptor+0x2e);
         if (!lagiCreateBattleEnemyModels(this,m0_fileBundle,modelCount,models,
             descriptor+8,1))return false;
         if (!lagiInitBattleEnemyModelTargets(this,0,models,targets,{}))return false;
@@ -197,10 +240,12 @@ struct LagiPgoraiasActor : s_workAreaTemplateWithCopy<LagiPgoraiasActor> {
         // 0607DC5A publishes world position before integrating idle
         // motion, steps animation before mode dispatch and refreshes the
         // target positions before the post-mode damage pass.
-        if(!self->defeatPending) {
-            stepAnimation(&self->models[0]);
-            self->updateIdleMotion();
+        stepAnimation(&self->models[0]);
+        if(self->defeatPending) {
+            self->finishDefeat();
+            return;
         }
+        self->updateIdleMotion();
         if(!lagiGarilMultiRefreshTargets(self->models)){
             self->link->state=LagiPgoraiasActorLink::State::Failed;
             self->getTask()->markFinished();
@@ -236,13 +281,15 @@ struct LagiPgoraiasActor : s_workAreaTemplateWithCopy<LagiPgoraiasActor> {
         }
     }
     static void Delete(LagiPgoraiasActor* self) {
-        if(self->targetsRegistered)
-            lagiRetireBattleEnemyModelTargets(self,self->flags,self->models,nullptr);
+        self->retireTargets();
+        // 0607E63C: cancel only a meter still owned by the actor.
+        // A defeated meter has already detached and owns its reward.
         lagiRetireBattleEnemyMeter(self->meter);
         if(self->link && self->link->task==self){
             self->link->task=nullptr;
             self->link->alive=false;
-            if(self->link->state!=LagiPgoraiasActorLink::State::Failed)
+            if(self->link->state!=LagiPgoraiasActorLink::State::Failed &&
+                self->link->state!=LagiPgoraiasActorLink::State::Defeated)
                 self->link->state=LagiPgoraiasActorLink::State::Retired;
         }
     }
@@ -265,6 +312,9 @@ bool lagiCreatePgoraiasActor(s_workAreaCopy* formation,
     lagi::tasks::register_work_area_disposer(actor,
         [](void* p){delete static_cast<LagiPgoraiasActor*>(p);});
     actor->link=&link;actor->resources=resources;
+    // Publish ownership before Init so partial initialization can clear
+    // its own mailbox in Delete, even if no model or meter was created.
+    link.task=actor;
     for(unsigned axis=0;axis<3;++axis)actor->local[axis].m_value=position[axis];
     actor->rotation[1].m_value=facing;
     actor->orientation=static_cast<std::uint8_t>((std::uint32_t(facing)>>26)&3u);
@@ -274,7 +324,7 @@ bool lagiCreatePgoraiasActor(s_workAreaCopy* formation,
         link.state=LagiPgoraiasActorLink::State::Failed;
         actor->getTask()->markFinished();return false;
     }
-    link.task=actor;link.state=LagiPgoraiasActorLink::State::Ready;link.alive=true;
+    link.state=LagiPgoraiasActorLink::State::Ready;link.alive=true;
     return true;
 }
 

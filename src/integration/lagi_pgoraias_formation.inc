@@ -3,6 +3,7 @@
 #include "lagi/garil_pgoraias_attack_data.h"
 #include "lagi/garil_pgoraias_actor.h"
 #include "lagi/native_task_disposal.h"
+#include "mainMenuDebugTasks.h"
 
 namespace {
 struct LagiPgoraiasFormation : s_workAreaTemplateWithCopy<LagiPgoraiasFormation> {
@@ -13,6 +14,17 @@ struct LagiPgoraiasFormation : s_workAreaTemplateWithCopy<LagiPgoraiasFormation>
     std::array<lagi::PgoraiasAttackRow,2> attackRows{};
     lagi::PgoraiasAttackSelectionState attackSelection{};
     std::uint16_t turnInterval{};
+
+    void abortActors() {
+        // All actor and debris tasks belong to our NPC resource child.
+        // Mark the owner finished; the scheduler deletes children before
+        // the owner releases its bundle. Never free the bundle directly
+        // or claim a victory on an initialization/runtime failure.
+        if(resources) {
+            resources->getTask()->markFinished();
+            resources=nullptr;
+        }
+    }
 
     bool initialize() {
         if(!g_BTL_A5)return false;
@@ -34,6 +46,13 @@ struct LagiPgoraiasFormation : s_workAreaTemplateWithCopy<LagiPgoraiasFormation>
         turnInterval=attackRows[0].turnInterval;
         // 0607E9C8 allocates actor descriptor +1 (NPC slot 24) before the
         // six 0607E6C8 calls. Actor children keep that resource task alive.
+        // The slot is dedicated to this encounter. A pre-existing owner
+        // would make actors siblings of another task tree and could outlive
+        // these formation-owned mailboxes. Reject that unsupported case
+        // before acquiring a refcount; normal allocation is a child of this.
+        if(data.npcSlot>=dramAllocatorEnd.size() ||
+            dramAllocatorEnd[data.npcSlot].m8_refcount ||
+            dramAllocatorEnd[data.npcSlot].mC_fileBundle)return false;
         resources=allocateNPC(this,data.npcSlot);
         if(!resources || !resources->m0_fileBundle)return false;
         for(unsigned i=0;i<data.count;++i)
@@ -50,7 +69,11 @@ struct LagiPgoraiasFormation : s_workAreaTemplateWithCopy<LagiPgoraiasFormation>
         const auto count=(unsigned(std::uint8_t(engine->m3B2_numBattleFormationRunning))+1)&255u;
         engine->m3B2_numBattleFormationRunning=std::int8_t(
             count<128?int(count):int(count)-256);
-        if(self->failed)return;
+        for(const auto& actor:self->actors)
+            if(actor.state==LagiPgoraiasActorLink::State::Failed ||
+               actor.state==LagiPgoraiasActorLink::State::Retired)
+                self->failed=true;
+        if(self->failed){self->abortActors();return;}
         bool groupAlive=false;
         for(const auto& actor:self->actors)groupAlive|=actor.alive;
         if(!groupAlive)return; // 0607EB50 enters completion before publication.
@@ -88,6 +111,7 @@ s_workAreaCopy* lagiCreatePgoraiasFormation(s_workAreaCopy* owner,
     lagi::tasks::register_work_area_disposer(formation,
         [](void* p){delete static_cast<LagiPgoraiasFormation*>(p);});
     formation->failed=!formation->initialize();
+    if(formation->failed)formation->abortActors();
     return formation;
 }
 

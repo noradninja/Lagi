@@ -7,11 +7,13 @@ struct npcFileDeleter;
 
 // Formation-owned mailbox. A scheduled actor may retire before its controller.
 struct LagiPgoraiasActorLink {
-    enum class State : std::uint8_t { Empty, Ready, Failed, Retired };
+    enum class State : std::uint8_t { Empty, Ready, Failed, Retired, Defeated };
     s_workAreaCopy* task{};
     State state=State::Empty;
     std::array<std::int32_t,3> world{};
     bool alive{};
+    // Native slot +18: bit 8 signals lethal damage before retirement.
+    bool defeatPending{};
 };
 
 // BTL_A5 0607E6C8 creates the actor under the NPC resource task. The caller
