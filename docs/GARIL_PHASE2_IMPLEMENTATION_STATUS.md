@@ -1,0 +1,81 @@
+# Garil phase 2 — implementation checkpoint and remaining work
+
+Status recorded 2026-12-01 against source HEAD `f7daf4c60ee7643ae0a1b4810d49cb80ea39736f` on `feature/field-geometry-cache`. This supersedes the status/next-step sections of the older trace documents, not their executable findings. Documentation only; no gameplay changes or new test results.
+
+## Scope and acceptance
+
+Azel decides, Lagi implements. Continue native gameplay integration using the original Disc 1 SH-2 code and upstream Azel, with typed host work areas, native resource ownership and existing battle services. Make atomic functional commits on this branch; do not stop for hardware tests at every commit. The next requested hardware-validation boundary is completion of 2D.4. The two 2E fixes are separately scoped and should follow that checkpoint. Do not activate incomplete encounters, fabricate attack behavior, bypass cinematics, or manually award story flags.
+
+| Phase | State |
+|---|---|
+| 1A–D field geometry, ruin switches, tornado | Previously accepted on hardware |
+| 2A–B Pludger variants 11–13 | Native dispatch implemented; subbattle 12 startup and battle/field return previously observed; full attack and variant parity open |
+| 2C Hopper debris | Source fixes and Release compilation previously reported; visual acceptance open |
+| 2D.1 Pgoraias | Partial scheduled runtime; dispatch disabled |
+| 2D.2 Gigralyph/Gigra | Trace only; boss runtime outstanding |
+| 2D.3 Lathum | Existing native implementation; source audit performed, behavioral audit outstanding |
+| 2D.4 Victory/progression | Missing boss result callback identified; implementation outstanding |
+| 2E.1 Tornado cutscene BGM | Pending |
+| 2E.2 Shared field debris gravity | Pending |
+| 2F Full hardware validation | Pending; first 2D hardware gate follows 2D.4 |
+| 3A Green Oasis visuals / 3B secondary tornado effects | Deferred |
+| 4 GPU optimization | Deferred |
+
+## 2D.1 — Pgoraias current runtime
+
+Subbattle 15 decimal (0F hex), BTL_A5.PRG dispatch 06058DF8 with argument 15. Controller factory 06080106, descriptor 060ADEFC; six actors, one group, NPC slot 24 decimal. See [data trace](GARIL_PGORAIAS_DATA_TRACE.md), [controller trace](GARIL_PGORAIAS_CONTROLLER_TRACE.md), [attack trace](GARIL_PGORAIAS_ATTACK_TRACE.md).
+
+Existing helper commits: 5a05ab6 (formation data), ef49cc7 (quadrants and completion), a424a18 (attack rows). Original-data host fixture passes were reported at those checkpoints, not rerun for this status update.
+
+Current source inspected:
+- `src/integration/lagi_pgoraias_actor_task.inc`: typed scheduled actor, resource bundle/VDP1 allocation references, model initialization from descriptor +8, target registration, initial animation and RNG advance, life meter, battle-center-relative world position, animation stepping, target refresh, Draw and Delete callbacks. Actor task is created under the NPC resource task; link is formation-owned. Update publishes activity; Delete clears its link and retires targetables/meter. This is a partial lifecycle, not complete combat.
+- `src/integration/lagi_pgoraias_formation.inc`: typed controller, six actor mailboxes, descriptor decoding, two attack rows, initial interval, NPC allocation, actor factory calls, formation name, running-count publication and quadrant-mask update with engine gating. Latest f7daf4c adds per-pass actor heartbeat publication and clearing. It still returns early on no activity, has no combat-mode dispatch or completion integration, and deliberately leaves encounter dispatch disabled. Failure handling is incomplete; a failed actor must not be mistaken for victory or leave the engine indefinitely blocked.
+
+### Remaining atomic implementation steps
+
+- [ ] **2D.1A — movement and damage:** trace 0607DC5A and its state/motion/damage callees. Implement actual actor local position, rotation, animation, target hit collection, HP and reaction processing, preserving fixed-point arithmetic and RNG order. Reuse native model and damage services only where the original behavior matches.
+- [ ] **2D.1B — death and lifetime:** trace authored death states and 0607E63C. Connect reward/life-meter defeat ownership, target retirement, final animation/effects, link liveness and task cleanup. Distinguish allocation failure, non-defeat teardown and defeat. Audit partial initialization cleanup and resource/formation mailbox lifetimes, including actor children under NPC owner.
+- [ ] **2D.1C — auxiliary task:** trace callback 06058B68, its model resource, animation, ownership and update/delete behavior; implement as native scheduled task.
+- [ ] **2D.1D — attacks:** trace descriptors 060ADE08, 060ADE34, 060ADE60 and 060ADE6C and their callbacks/effects. Implement authored timing, hotpoints, motion, damage, sounds and completion signals rather than generic attack timers.
+- [ ] **2D.1E — controller combat:** translate modes 0/1/2 (0608059C, 0607EDD8, 0607F0A4), integrate the existing selector into live turns, preserve selected old-row attack on row changes and 120/30 intervals, coordinate actor commands, camera and completion flags.
+- [ ] **2D.1F — completion:** integrate 0607EB50 liveness transition and 0607FC38 mode 3 completion (initial signed counter 60, subphase 10, engine gating); maintain running count until native completion, clear heartbeat in correct scheduler order, ensure safe cleanup and failure path.
+- [ ] **2D.1G — activation:** connect 06058DF8 argument 15 to native factory in generated A5 integration only after the above is complete. Check other A5 dispatch paths unchanged, run fixtures and available source/build checks.
+
+The immediate next task is **2D.1A**, modifying the existing actor runtime, not restarting descriptor tracing or introducing an unrelated formation.
+
+## 2D.2 — Gigralyph / Gigra
+
+See [boss trace](GARIL_GIGRALYPH_GIGRA_TRACE.md), commit d0e6147. BTL_A5_2.PRG, overlay 11 hex. Arena/intro loading previously observed, but factory 06054078 was identified as unimplemented. Both actors are created by the same controller (update 06054122), NPC slot 8. Factories 060584BC and 0605A948. The first HP transition publishes F3=7; controller sets F1=13 decimal and enters its scripted mode. Trace the actual consumers before implementing Gigra consuming Gigralyph. Preserve on-screen names, authored form transitions, original camera/animation sequence, HP/target/reward ownership and single encounter count. Final F3=FF is cinematic-gated, not immediate HP defeat.
+
+- [ ] Shared controller and resource allocation.
+- [ ] Gigralyph model, combat, targeting, animation and damage.
+- [ ] Gigra actor, authored forms and combat callbacks.
+- [ ] Original consumption cinematic and ownership handoff.
+- [ ] Final death, completion and native factory activation.
+- [ ] Available host/build validation.
+
+## 2D.3 — Lathum
+
+See [boss victory audit](GARIL_BOSS_VICTORY_AUDIT.md), commit 3000822. Existing generated BTL_A5_3 integration includes rig, emergence, targeting/damage, reactions, turns, projectiles, three attacks and death. Do not replace functioning code. Compare original BTL_A5_3.PRG against current update/death paths, particularly activity count during death model phase 2, the 240-update camera sequence, 15-update body hide, target retirement and reward ownership. Fix demonstrated discrepancies only, then validate.
+
+## 2D.4 — boss victory and story progression
+
+Trace BTL_A3.PRG 06061318 and boss-specific result callees, corresponding Azel battleResultScreen_updateSub17(), BattleEnd and FLD_A5.PRG return scripts. Overlay 11 hex/subbattle zero routes to a missing boss-specific result task; existing reward/rating/growth/dismissal implementation does not fill that gap. Existing BattleEnd bookkeeping (byte 12 masks 40/80 for overlay 11/12 hex) must stay on the original exit path. Implement the result task, preserve XP/items/dragon progression ownership, verify correct story and field/world-map return, and avoid writing guessed completion bits.
+
+## After 2D
+
+2E.1: missing BGM during tornado activation cutscene. Trace FLD_A5 original cue, sound/sequence loading and command routing; restore through existing native audio/event services.
+
+2E.2: destructible field fragments lack visible gravity (tunnel entrances, rocks, markers). Trace shared fieldDebrisScatter callbacks, launch velocity, vertical acceleration, tumble, collision/bounce and lifetime. Correct shared behavior where supported by evidence, not per-object offsets.
+
+Defer Green Oasis visuals, secondary tornado particles and GPU optimization until the encounter/progression work is accepted.
+
+## Sources and validation
+
+Original archives in user's Library: PDS_Disc_1_contents.zip and Azel-master.zip. Use BTL_A5.PRG, BTL_A5_2.PRG, BTL_A5_3.PRG, BTL_A3.PRG, FLD_A5.PRG (base 06054000), 1ST_READ.PRG (base 06006000), COMMON.DAT (base 00200000), big-endian. See [phase 2 trace](GARIL_PHASE2_ENCOUNTER_TRACE.md) for recorded hashes. Azel PDS_Tool/sh2dasm.cpp is the previously used disassembly reference. Archive bytes were not re-opened for this documentation-only checkpoint.
+
+Run existing tests/garil_pgoraias_*_test.cpp against actual BTL_A5.PRG using host compiler and sanitizers, and the tests/garil_multi suite for regression coverage. Check runtime translation against actual Azel headers where possible. Distinguish fixture tests from full runtime compilation and Vita hardware testing. No new build or hardware test was performed for this commit.
+
+User builds on Windows with VitaSDK, PSP2CGC, CMake/Ninja, Release target Lagi.vpk-vpk. Preserve the established native feature flags and existing renderer behavior. User will pull/build/test once 2D.4 is integrated. Do not request hardware testing at this partial checkpoint.
+
+The 2D acceptance gate requires live Pgoraias combat and completion, Gigralyph/Gigra full scripted encounter and death, audited Lathum, original boss result/story routing, atomic commits and all available host checks. Neither a trace nor a helper alone satisfies that gate.
