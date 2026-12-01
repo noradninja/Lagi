@@ -120,3 +120,35 @@ Full actual Vita compile/link/SELF/VPK passed inbuild/phase2d-20261201; no
 reduced dependency headers. The helper is included in the real task TU, but
 live damage must invoke it next. Large Update and factory dispatch stay disabled.
 This checkpoint is not complete2D.2 and does not request hardware testing.
+
+## Work follow-up — large live damage callback0605C4E4
+
+Implemented normal0605C644 through0605CD0C inside the typed large actor:
+group/point hit order, clearing80000/20000, sound70, generic type0 hit particle
+(slot0 table index2, scale8000), original reaction timers/position/flags,
+special model hit effect, angular-velocity impulse, hit display, signed pending/
+cumulative/HP accounting. Unknown impact kinds retain the documented no-impulse
+host policy rather than read undefined native scratch.
+
+Form2 resets groups3,2,1,0 then core from060AF900/060AFE3C, stepping each.
+Forms3/4 clear group0 bits100/200 and select its variant animation from060AF980;
+form3 honors800 suppression and the original quadrant1/group2 and quadrant3/
+group1 side reactions,400 flags, controllerFB/FC and names0F/26. Existing native
+animation and text services are reused.
+
+Pending display remains engine1000 plus positive signed sum. COMMON thresholds
+are read at runtime; threshold decisions signal forms, not victory. Main meter
+bits1|8 and auxiliary8 stay native meter operations. Detached meters receive HP
+in their own task heap and a copied anchor, avoiding future-form HP/dangling
+actor references while preserving the native reward owner. Form4 sets death
+flags, sound72, clears four timers, publishes safety0/attack0/dangerF and fills
+all enemy altitudes with the current quadrant's dragon altitude (060599D4).
+Half-threshold FB=7 remains distinct from death.
+
+The production damage.inc executes in a C++17 MSVC /W4 /WX fixture with original
+PRG/COMMON and mocked animation/particle/meter/text services; tests verify effect
+order, signed accounting, fresh-hit suppression with pending processing, reverse
+animation reset order, side reactions, HP snapshot lifetime and form4 preparation.
+Actual Vita TU compile/link/SELF/VPK passed; no sanitizer or hardware test.
+The callback is ready for the ordered large Update tail, which remains unbound
+pending command/controller completion. Encounter factory stays disabled.

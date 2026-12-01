@@ -110,7 +110,7 @@ struct LagiGigralyphShared {
     s16 largeHP{},cumulativeDamage{};
     sVec3_FP focus{};
     u8 introPhase{},command{},route{},signal{},holdSignal{},form{},quadrant{};
-    u8 fa=1,fb=2;
+    u8 fa=1,fb=2,fc{};
     bool constructionReady{},fault{},smallRetired{};
 };
 
@@ -132,6 +132,9 @@ struct LagiGigralyphLargeActor : s_workAreaTemplateWithCopy<LagiGigralyphLargeAc
     u8 modelForm=1,modelVariant=2;
     s16 pendingDamage{};
     s16 reactionTimer{},reactionHold{};
+    std::array<u32,4> groupFlags{};
+    std::array<s16,4> formTimers{};
+    sEnemyLifeMeterTask* auxiliaryMeter{};
     sVec3_FP reactionPosition{};
 
     bool registerInitialTargets(s_battleEngine& engine,const lagi::GigralyphInitialTargets& data) {
@@ -178,6 +181,8 @@ struct LagiGigralyphLargeActor : s_workAreaTemplateWithCopy<LagiGigralyphLargeAc
             {pendingDamage,shared->cumulativeDamage,shared->largeHP},
             flags,displayGate,modelForm,threshold);
     }
+#include "lagi_gigralyph_damage.inc"
+
     // 0605A2E0 uses world target positions from the previous engine pass.
     // The actual mode-1 Update must call this after its command handler.
     bool stepAmbientEffects() {
@@ -265,6 +270,7 @@ struct LagiGigralyphLargeActor : s_workAreaTemplateWithCopy<LagiGigralyphLargeAc
     static void Delete(LagiGigralyphLargeActor* self) {
         for(auto& group:self->groups)group.retire();
         if(self->meter){self->meter->getTask()->markFinished();self->meter=nullptr;}
+        if(self->auxiliaryMeter){self->auxiliaryMeter->getTask()->markFinished();self->auxiliaryMeter=nullptr;}
     }
     static TypedTaskDefinition* getTypedTaskDefinition() {
         static TypedTaskDefinition definition={nullptr,nullptr,&Draw,&Delete};
