@@ -1,5 +1,6 @@
 #include "lagi/garil_pgoraias_data.h"
 #include "lagi/garil_pgoraias_controller.h"
+#include "lagi/garil_pgoraias_attack_data.h"
 #include "lagi/garil_pgoraias_actor.h"
 #include "lagi/native_task_disposal.h"
 
@@ -9,6 +10,9 @@ struct LagiPgoraiasFormation : s_workAreaTemplateWithCopy<LagiPgoraiasFormation>
     npcFileDeleter* resources{};
     bool failed{};
     std::uint8_t orientation{2};
+    std::array<lagi::PgoraiasAttackRow,2> attackRows{};
+    lagi::PgoraiasAttackSelectionState attackSelection{};
+    std::uint16_t turnInterval{};
 
     bool initialize() {
         if(!g_BTL_A5)return false;
@@ -20,6 +24,14 @@ struct LagiPgoraiasFormation : s_workAreaTemplateWithCopy<LagiPgoraiasFormation>
             return readSaturnU32(g_BTL_A5->getSaturnPtr(ea));};
         lagi::PgoraiasFormationData data;
         if(!lagi::readPgoraiasFormation(data,byte,word,longword))return false;
+        for(unsigned i=0;i<attackRows.size();++i)
+            attackRows[i]=lagi::readPgoraiasAttackRow(
+                data.attackTable,i,byte,word,longword);
+        if(attackRows[0].initCallback!=0x06058b68 ||
+            attackRows[1].initCallback!=0x06058b68 ||
+            attackRows[0].turnInterval!=120 ||
+            attackRows[1].turnInterval!=30)return false;
+        turnInterval=attackRows[0].turnInterval;
         // 0607E9C8 allocates actor descriptor +1 (NPC slot 24) before the
         // six 0607E6C8 calls. Actor children keep that resource task alive.
         resources=allocateNPC(this,data.npcSlot);
@@ -49,7 +61,9 @@ struct LagiPgoraiasFormation : s_workAreaTemplateWithCopy<LagiPgoraiasFormation>
             battleEngine_FlagQuadrantBitForSafety(0);
             battleEngine_FlagQuadrantBitForDanger(0);
             const auto masks=lagi::pgoraiasQuadrantStatus(
-                self->orientation,0x3f,true);
+                self->orientation,
+                self->attackRows[self->attackSelection.row].quadrantStatus,
+                true);
             battleEngine_FlagQuadrantBitForSafety(masks.safe);
             battleEngine_FlagQuadrantBitForDanger(masks.danger);
         }
