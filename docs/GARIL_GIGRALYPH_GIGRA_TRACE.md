@@ -332,3 +332,7 @@ otherwise negative1555555. Phase1 completion does not write roll that pass;
 phase2 completion writes sine(0). Model rotationZ88 receives the native product.
 Command only clears when engine400000 clears, including phase3 waits. Duration
 zero fails closed rather than invoking host division by zero.
+
+## 2026-12-01: native particle types 2 and 12
+
+Recovered original 06055F18 jump-table entries: type 2 uses quad 060B0248, scale 9999 + random modulo 6666; type 12 uses 060B0590, scale 6666 + random modulo 6666. Both retain animation-owned retirement, zero gravity and one post-allocation scale RNG draw. These are dependencies for the remaining attack/death callbacks, not encounter activation. Original-data host fixture passed with MSVC /W4 /WX; integrated Vita Release compile/link and SELF/VPK packaging passed. Hardware validation remains pending and factory dispatch remains disabled.

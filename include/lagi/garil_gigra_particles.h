@@ -28,9 +28,11 @@ struct GigraParticleConfig {
 inline GigraParticleConfig gigraParticleConfig(unsigned type) {
     switch(type) {
     case 1: return {0x060b014c,0,0x8000,0x9999,false,true};
+    case 2: return {0x060b0248,0,0x9999,0x6666,false,true};
     case 6: case 7: return {0x060aff38u+28u*(type-6),-44,0x10000,0,true,false};
     case 8: return {0x060aff70,-44,0x10000,0,true,false};
     case 11: return {0x060b03d0,0,0x9999,0x6666,false,true};
+    case 12: return {0x060b0590,0,0x6666,0x6666,false,true};
     case 13: return {0x060b06a8,-176,0x8000,0x3333,true,true};
     default:return {};
     }
@@ -39,7 +41,7 @@ inline std::uint32_t gigraParticleQuad(unsigned type) {return gigraParticleConfi
 struct GigraParticleMotion { GigralyphVec position{},velocity{};std::int32_t lifetime{},gravity=-44; };
 struct GigraParticleInit { GigraParticleMotion motion{};std::int32_t scale{}; };
 // Factory RNG is consumed only AFTER a sibling is allocated. Type 13
-// consumes lifetime first, then scale. Types 1/11 only consume scale.
+// consumes lifetime first, then scale. Types 1/2/11/12 only consume scale.
 template<class Random,class Modulo>
 GigraParticleInit initGigraParticle(const GigraParticleSeed& seed,Random random,Modulo mod) {
     const auto c=gigraParticleConfig(seed.type);

@@ -311,7 +311,7 @@ struct LagiGigralyphLargeActor : s_workAreaTemplateWithCopy<LagiGigralyphLargeAc
 };
 
 // 06055F18: shared actor-sibling effects, using slot 8. Types 1/11
-// use animation completion, 6..8 use a ballistic timer, 13 uses both
+// (also 2/12) use animation completion, 6..8 use a ballistic timer, 13 uses both
 // ballistic integration and animation advancement (timer owns retirement).
 struct LagiGigraParticle : s_workAreaTemplateWithCopy<LagiGigraParticle> {
     lagi::GigraParticleMotion motion{};

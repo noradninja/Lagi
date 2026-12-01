@@ -16,6 +16,24 @@ int main(int argc,char** argv) {
     assert(w(0x06055f42)==0xe8d4 && w(0x06055f46)==0xea28 && w(0x06056076)==0x7046);
     for(unsigned i=6;i<=8;++i)assert(b(lagi::gigraParticleQuad(i))==1);
     assert(l(0x06058cac)==0x222222 && w(0x06058c98)==0x1000);
+    // Original jump table routes types 2/12 to the default animation-owned
+    // Update (061A4), with distinct authored quads and scale intervals.
+    assert(w(0x06055fc0)==0x5a && w(0x06055fd4)==0x19e);
+    assert(l(0x060560e8)==lagi::gigraParticleQuad(2));
+    assert(l(0x0605620c)==lagi::gigraParticleQuad(12));
+    for(unsigned type : {2u,12u}) {
+        const auto c=lagi::gigraParticleConfig(type);
+        assert(c.animated && !c.timed && c.gravity==0 && c.scaleRange==0x6666);
+        unsigned draws=0;
+        auto random=[&](){++draws;return 0x6665u;};
+        auto modulo=[](unsigned n,unsigned r){return r%n;};
+        const auto init=lagi::initGigraParticle({{1,2,3},{4,5,6},type},random,modulo);
+        assert(draws==1 && init.scale==c.scaleBase+0x6665);
+        assert(init.motion.lifetime==0 && init.motion.gravity==0);
+        auto motion=init.motion;
+        lagi::integrateGigraParticle(motion);
+        assert((motion.position==lagi::GigralyphVec{5,7,9}));
+    }
     using V=lagi::GigralyphVec;
     unsigned calls=0;
     auto rng=[&](){++calls;return 0u;};
