@@ -1,6 +1,14 @@
 #include "lagi/garil_pgoraias_actor.h"
 #include "lagi/native_task_disposal.h"
 #include "lagi_battle_enemy_lifecycle.h"
+#include "lagi/native_formation_motion.h"
+#include "battle/battleTargetable.h"
+#include "battle/battleDamageDisplay.h"
+#include "audio/systemSounds.h"
+
+void CreateDamageSpriteForCurrentBattleOverlay(sVec3_FP*,sVec3_FP*,s32,s8);
+void setupConditionalLightColor(int);
+void clearLightColor();
 
 namespace {
 struct LagiPgoraiasActor : s_workAreaTemplateWithCopy<LagiPgoraiasActor> {
@@ -9,11 +17,126 @@ struct LagiPgoraiasActor : s_workAreaTemplateWithCopy<LagiPgoraiasActor> {
     std::vector<s_3dModel> models;
     LagiBattleModelTargetState targets;
     sEnemyLifeMeterTask* meter{};
+    // Native +14/+20/+2C and +38/+44/+50 are independent current,
+    // desired and delta vectors. The controller will supply new desired
+    // values when its combat modes are connected (2D.1E).
     sVec3_FP local{},world{},rotation{};
+    sVec3_FP desiredLocal{},linearDelta{},desiredRotation{},angularDelta{};
     std::uint32_t flags{};
     std::uint8_t modelCount{};
     std::int16_t health{},pendingDamage{},lightColor{};
     bool targetsRegistered{};
+    bool damageDisplayPending{},damageFlash{},defeatPending{};
+    std::int32_t linearImpact{},angularImpact{};
+    std::uint8_t hitSound{};
+
+    static std::int32_t signedAngle(std::int32_t value) {
+        const auto bits=std::uint32_t(value)&0x0fffffffu;
+        return lagi::formationSignedBits((bits&0x08000000u)
+            ? bits|0xf0000000u : bits);
+    }
+
+    // BTL_A5 06071EEE: damp velocity first, then add the displacement
+    // term, then integrate. The angular variant sign-extends 28 bits at
+    // every indicated stage; translation uses ordinary wrapping longs.
+    static void stepAxis(fixedPoint& current,fixedPoint& delta,
+        const fixedPoint& desired,std::int32_t damping,
+        std::int32_t spring,bool angular) {
+        auto velocity=lagi::formationSubtract(delta.asS32(),
+            lagi::formationMultiply(damping,delta.asS32()));
+        auto displacement=lagi::formationSubtract(desired.asS32(),
+            current.asS32());
+        if(angular) {
+            velocity=signedAngle(velocity);
+            displacement=signedAngle(displacement);
+        }
+        velocity=lagi::formationAdd(velocity,
+            lagi::formationMultiply(spring,displacement));
+        if(angular)velocity=signedAngle(velocity);
+        auto next=lagi::formationAdd(current.asS32(),velocity);
+        if(angular)next=signedAngle(next);
+        delta.m_value=velocity;
+        current.m_value=next;
+    }
+
+    static std::int16_t signedWord(std::int32_t value) {
+        const auto bits=std::uint32_t(value)&0xffffu;
+        return std::int16_t(bits<0x8000u?std::int32_t(bits):
+            std::int32_t(bits)-0x10000);
+    }
+
+    void updateIdleMotion() {
+        // 0607DF16..0607DFC6: Pgoraias overlay 1/subbattle 15 uses
+        // the default 1999/028F pair for both vectors. Other overlays'
+        // angular coefficients are not reachable by this factory.
+        for(unsigned axis=0;axis<3;++axis)
+            stepAxis(local[axis],linearDelta[axis],desiredLocal[axis],
+                0x1999,0x028f,false);
+        for(unsigned axis=0;axis<3;++axis)
+            stepAxis(rotation[axis],angularDelta[axis],desiredRotation[axis],
+                0x1999,0x028f,true);
+    }
+
+    void updateDamage(bool displayWindow) {
+        if(defeatPending)return;
+        auto& model=models[0];
+        std::int16_t damage=0;
+        sBattleTargetable* lastHit=nullptr;
+        // 06071B70/06071BC0: aggregate signed hit words once per actor;
+        // choose the last flagged target in traversal order for impact.
+        for(unsigned i=0;i<model.m52_targetableCount;++i) {
+            auto& target=model.m54_targetables[i];
+            if(!(target.m50_flags&0x80000u))continue;
+            damage=signedWord(std::int32_t(damage)+target.m58);
+            lastHit=&target;
+        }
+        if(lastHit) {
+            damageFlash=true;
+            damageDisplayPending=true;
+            pendingDamage=signedWord(std::int32_t(pendingDamage)+damage);
+            health=signedWord(std::int32_t(health)-damage);
+            const bool lethal=health<=0;
+            if(lethal)health=0;
+            if(!lethal) {
+                // 0607E1D4..0607E2BC: all three linear components
+                // precede exactly three RNG calls for angular impulse.
+                for(unsigned axis=0;axis<3;++axis)
+                    linearDelta[axis].m_value=lagi::formationAdd(
+                        linearDelta[axis].asS32(),lagi::formationMultiply(
+                            linearImpact,lastHit->m34_impactVector[axis].asS32()));
+                for(unsigned axis=0;axis<3;++axis)
+                    angularDelta[axis].m_value=lagi::formationAdd(
+                        angularDelta[axis].asS32(),lagi::formationMultiply(
+                            angularImpact,std::int32_t(randomNumber()&0xffffu)));
+            }
+            // 06071BF6: nonlethal sparks, clear hit/selection bits,
+            // common damage sprite for each struck hotpoint, meter bit 2.
+            for(unsigned i=0;i<model.m52_targetableCount;++i) {
+                auto& target=model.m54_targetables[i];
+                if(!(target.m50_flags&0x80000u))continue;
+                if(!lethal)createHitSparkEffect(this,target,0);
+                target.m50_flags&=~0xa0000u;
+                CreateDamageSpriteForCurrentBattleOverlay(
+                    getBattleTargetablePosition(target),nullptr,0x30000,1);
+            }
+            if(meter)meter->m31|=2;
+            if(lethal) {
+                createDamageDisplayTask(this,pendingDamage,&world,1);
+                // 0607E31E: hand off to death mode 6/substate 0.
+                // 2D.1B will consume this latch and own rewards, target
+                // retirement and the authored death animation. Keep the
+                // actor live and do not retire or award here.
+                defeatPending=true;
+                return;
+            }
+            if(hitSound!=0xffu)playSystemSoundEffect(hitSound);
+        }
+        if(damageDisplayPending && displayWindow) {
+            createDamageDisplayTask(this,pendingDamage,&world,1);
+            pendingDamage=0;
+            damageDisplayPending=false;
+        }
+    }
 
     bool initialize() {
         if (!resources || !resources->m0_fileBundle || !g_BTL_A5)return false;
@@ -22,6 +145,18 @@ struct LagiPgoraiasActor : s_workAreaTemplateWithCopy<LagiPgoraiasActor> {
         // 0607C464 calls the native model initializer with actor +8 and one
         // model, then 060719BC to register its hotpoint targetables.
         auto descriptor=g_BTL_A5->getSaturnPtr(0x060ADEC0);
+        // This is the authored Pgoraias descriptor, not a generic Urchin
+        // actor. Its hit-animation, gun/laser dodge and target-strength
+        // quadrant entries are all zero. Reject changed descriptors until
+        // those branches have corresponding native implementations.
+        if(readSaturnU16(descriptor+2)!=0 || readSaturnU16(descriptor+4)!=0 ||
+            readSaturnU32(descriptor+0x10)!=0 ||
+            readSaturnU32(descriptor+0x14)!=0 ||
+            readSaturnU32(descriptor+0x28)!=0 ||
+            readSaturnU8(descriptor+0x38)!=0)return false;
+        linearImpact=readSaturnS32(descriptor+0x30);
+        angularImpact=readSaturnS32(descriptor+0x34);
+        hitSound=readSaturnU8(descriptor+0x2d);
         if (!lagiCreateBattleEnemyModels(this,m0_fileBundle,modelCount,models,
             descriptor+8,1))return false;
         if (!lagiInitBattleEnemyModelTargets(this,0,models,targets,{}))return false;
@@ -48,13 +183,25 @@ struct LagiPgoraiasActor : s_workAreaTemplateWithCopy<LagiPgoraiasActor> {
                 engine->mC_battleCenter[axis].asS32(),self->local[axis].asS32());
             self->link->world[axis]=self->world[axis].asS32();
         }
-        // The remaining 0607DC5A state machine and authored attack callbacks
-        // are not dispatched until translated. Keep the loaded pose current.
-        stepAnimation(&self->models[0]);
+        // 0607DC5A publishes world position before integrating idle
+        // motion, steps animation before mode dispatch and refreshes the
+        // target positions before the post-mode damage pass.
+        if(!self->defeatPending) {
+            stepAnimation(&self->models[0]);
+            self->updateIdleMotion();
+        }
         if(!lagiGarilMultiRefreshTargets(self->models)){
             self->link->state=LagiPgoraiasActorLink::State::Failed;
             self->getTask()->markFinished();
             return;
+        }
+        self->updateDamage(bool(engine->m188_flags.m1000));
+        // 0607E04C copies the relative quadrant's descriptor byte to
+        // target +60; all four bytes are zero for this actor.
+        if(!self->defeatPending) {
+            auto& model=self->models[0];
+            for(unsigned i=0;i<model.m52_targetableCount;++i)
+                model.m54_targetables[i].m60=0;
         }
         // 0607DC5A publishes the actor's group activity each scheduler pass;
         // the controller consumes and clears this heartbeat after its mode.
@@ -62,9 +209,17 @@ struct LagiPgoraiasActor : s_workAreaTemplateWithCopy<LagiPgoraiasActor> {
     }
     static void Draw(LagiPgoraiasActor* self) {
         if(self->link && self->link->task==self &&
-            self->link->state==LagiPgoraiasActorLink::State::Ready)
+            self->link->state==LagiPgoraiasActorLink::State::Ready) {
+            // 0607E5A0: one draw-pass conditional light flash; Pgoraias'
+            // authored quadrant light values are zero (the lowest preset).
+            if(self->damageFlash)setupConditionalLightColor(0);
             lagiDrawBattleEnemyModels(self->flags,self->lightColor,
                 self->world,self->rotation,self->models);
+            if(self->damageFlash) {
+                clearLightColor();
+                self->damageFlash=false;
+            }
+        }
     }
     static void Delete(LagiPgoraiasActor* self) {
         if(self->targetsRegistered)
@@ -98,6 +253,8 @@ bool lagiCreatePgoraiasActor(s_workAreaCopy* formation,
     actor->link=&link;actor->resources=resources;
     for(unsigned axis=0;axis<3;++axis)actor->local[axis].m_value=position[axis];
     actor->rotation[1].m_value=facing;
+    actor->desiredLocal=actor->local;
+    actor->desiredRotation=actor->rotation;
     if(!actor->initialize()){
         link.state=LagiPgoraiasActorLink::State::Failed;
         actor->getTask()->markFinished();return false;
