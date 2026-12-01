@@ -1,4 +1,5 @@
 #include "lagi/garil_pgoraias_data.h"
+#include "lagi/garil_pgoraias_controller.h"
 #include "lagi/garil_pgoraias_actor.h"
 #include "lagi/native_task_disposal.h"
 
@@ -7,6 +8,7 @@ struct LagiPgoraiasFormation : s_workAreaTemplateWithCopy<LagiPgoraiasFormation>
     std::array<LagiPgoraiasActorLink,6> actors{};
     npcFileDeleter* resources{};
     bool failed{};
+    std::uint8_t orientation{2};
 
     bool initialize() {
         if(!g_BTL_A5)return false;
@@ -37,6 +39,20 @@ struct LagiPgoraiasFormation : s_workAreaTemplateWithCopy<LagiPgoraiasFormation>
         engine->m3B2_numBattleFormationRunning=std::int8_t(
             count<128?int(count):int(count)-256);
         if(self->failed)return;
+        bool groupAlive=false;
+        for(const auto& actor:self->actors)groupAlive|=actor.alive;
+        if(!groupAlive)return; // 0607EB50 enters completion before publication.
+        // 0607FDB0: while flag 80 is set, battle modes 7..11 leave the
+        // existing quadrant masks untouched. Other passes clear and rebuild.
+        const auto mode=int(engine->m38C_battleMode);
+        if(!engine->m188_flags.m80 || mode<7 || mode>11){
+            battleEngine_FlagQuadrantBitForSafety(0);
+            battleEngine_FlagQuadrantBitForDanger(0);
+            const auto masks=lagi::pgoraiasQuadrantStatus(
+                self->orientation,0x3f,true);
+            battleEngine_FlagQuadrantBitForSafety(masks.safe);
+            battleEngine_FlagQuadrantBitForDanger(masks.danger);
+        }
         // Combat modes consume the actor mailboxes after their authored
         // attack/death callbacks are connected. Until then dispatch is off.
     }
