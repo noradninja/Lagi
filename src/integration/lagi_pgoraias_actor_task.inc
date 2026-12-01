@@ -268,7 +268,7 @@ struct LagiPgoraiasActor : s_workAreaTemplateWithCopy<LagiPgoraiasActor> {
     }
 
     bool initialize() {
-        if (!resources || !resources->m0_fileBundle || !g_BTL_A5)return false;
+        if (!resources || !resources->m0_fileBundle || !resources->m4_vd1Allocation || !g_BTL_A5)return false;
         m0_fileBundle=resources->m0_fileBundle;
         m4_vd1Allocation=resources->m4_vd1Allocation;
         // 0607C464 calls the native model initializer with actor +8 and one
@@ -292,13 +292,20 @@ struct LagiPgoraiasActor : s_workAreaTemplateWithCopy<LagiPgoraiasActor> {
         deathSound=readSaturnU8(descriptor+0x2e);
         if (!lagiCreateBattleEnemyModels(this,m0_fileBundle,modelCount,models,
             descriptor+8,1))return false;
+        // The firing factories and auxiliary task borrow these anchors.
+        // Validate all required positions before registering battle targets.
+        if(models[0].m44_hotpointData.size()!=10 ||
+           models[0].m44_hotpointData[0].size()!=4 ||
+           !LagiPgoraiasAuxiliary::hasAnchors(models[0]))return false;
         if (!lagiInitBattleEnemyModelTargets(this,0,models,targets,{}))return false;
         targetsRegistered=true;
         // 0607C3D0 receives the word at attack row +1C (0x40), then
         // consumes one RNG word to advance the authored animation 0..31 times.
         const auto row=g_BTL_A5->getSaturnPtr(0x060ADE78);
         const auto animation=readSaturnU16(row+0x1C);
-        initAnimation(&models[0],m0_fileBundle->getAnimation(animation));
+        auto* idleAnimation=m0_fileBundle->getAnimation(animation);
+        if(!idleAnimation)return false;
+        initAnimation(&models[0],idleAnimation);
         const auto advance=randomNumber()&31u;
         for(unsigned i=0;i<advance;++i)stepAnimation(&models[0]);
         // 060688BC loads current HP from COMMON entry 21 and owns the meter

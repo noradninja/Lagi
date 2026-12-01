@@ -65,7 +65,10 @@ struct LagiPgoraiasFormation : s_workAreaTemplateWithCopy<LagiPgoraiasFormation>
         if(events.clearRunningCount)engine.m3B2_numBattleFormationRunning=0;
         // Leave the NPC resource as our scheduled child. Parent retirement
         // cascades to actors/debris before the owner releases its bundle.
-        if(events.finish)getTask()->markFinished();
+        if(events.finish) {
+            PDS_Log("[GarilPgoraias] formation completion count=%d\n",int(completion.remaining));
+            getTask()->markFinished();
+        }
     }
     static std::uint8_t byte(std::uint32_t ea) {
         return readSaturnU8(g_BTL_A5->getSaturnPtr(ea));
@@ -87,14 +90,38 @@ struct LagiPgoraiasFormation : s_workAreaTemplateWithCopy<LagiPgoraiasFormation>
         return resources!=nullptr;
     }
     bool spawnActors(s_battleEngine& engine) {
-        if(!resources || !resources->m0_fileBundle)return false;
+        if(!resources || !resources->m0_fileBundle ||
+           !resources->m4_vd1Allocation || !engine.m3CC)return false;
+        // Verify capacity before any actor registers hotpoints. The authored
+        // 060AD864 ten-bone table contains six points (4,0,0,1,0,1,...).
+        // Azel's initTargetable silently declines registration if its 128
+        // slots are full; partial registration must not become a live fight.
+        auto* bundle=resources->m0_fileBundle;
+        auto* hierarchy=bundle->getModelHierarchy(data.hierarchy);
+        if(!hierarchy || hierarchy->countNumberOfBones()!=10 ||
+           !bundle->getStaticPose(data.pose,10) ||
+           !bundle->getAnimation(0x40))return false;
+        unsigned points=0;
+        for(unsigned bone=0;bone<10;++bone) {
+            const auto count=lng(data.hotpoints+8*bone+4);
+            const unsigned expected=bone==0?4u:(bone==3||bone==5?1u:0u);
+            if(count!=expected)return false;
+            points+=count;
+        }
+        unsigned freeTargets=0;
+        for(const auto& entry:engine.m49C_enemies)
+            if(entry.m0_isActive==-1)++freeTargets;
+        if(freeTargets<points*data.count ||
+           unsigned(engine.m498_numEnemies)+points*data.count>engine.m49C_enemies.size())
+            return false;
         for(unsigned i=0;i<data.count;++i)
             if(!lagiCreatePgoraiasActor(this,resources,actors[i],i,
                 data.positions[i],s32(u32(orientation)<<26)))return false;
         displayFormationName(data.formationName,data.nameMode,data.nameDuration);
-        if(!engine.m3CC)return false;
         engine.m3CC->m2=static_cast<s16>(turnInterval);
         mode=1;
+        PDS_Log("[GarilPgoraias] spawn count=%u slot=%u targetables=%u interval=%u\n",
+            unsigned(data.count),unsigned(data.npcSlot),points*data.count,unsigned(turnInterval));
         return true;
     }
     bool initialize() {
