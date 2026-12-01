@@ -13,13 +13,15 @@ static void lagiUpdateLathumRig(s_workAreaCopy* owner,LagiLathumRig& rig,
     s_battleEngine& engine,s_battleGrid& grid,s_battleDragon& dragon) {
     for(unsigned axis=0;axis<3;++axis)
         rig.position[axis]=lagi::formationAdd(rig.localPosition[axis].asS32(),engine.mC_battleCenter[axis].asS32());
-    auto activeFormation=[&] {
+    // Keep Azel's completion check blocked until the death sequence hides the body.
+    if (rig.modelPhase == 0 || rig.modelPhase == 1 ||
+        (rig.modelPhase == 2 && !rig.hideBody)) {
         const auto count=(unsigned(u8(engine.m3B2_numBattleFormationRunning))+1)&255u;
         engine.m3B2_numBattleFormationRunning=s8(count<128?int(count):int(count)-256);
-    };
+    }
     switch(rig.modelPhase) {
-    case 0:activeFormation();stepAnimation(&rig.emergenceModel);break;
-    case 1:activeFormation();stepAnimation(&rig.models[0]);lagiLathumAmbientParticle(rig,false);break;
+    case 0:stepAnimation(&rig.emergenceModel);break;
+    case 1:stepAnimation(&rig.models[0]);lagiLathumAmbientParticle(rig,false);break;
     case 2:lagiLathumAmbientParticle(rig,true);break;
     }
     switch(rig.mode) {
