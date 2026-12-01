@@ -19,6 +19,7 @@
 #include "battle/battleDragon.h"
 #include "battle/battleIntro.h"
 #include "battle/particleEffect.h"
+#include "battle/battleFormationIntroEffect.h"
 #include "battle/battleDamageDisplay.h"
 #include "audio/systemSounds.h"
 #include "kernel/vdp1Allocator.h"
@@ -212,6 +213,7 @@ struct LagiGigralyphLargeActor : s_workAreaTemplateWithCopy<LagiGigralyphLargeAc
 #include "lagi_gigralyph_command3.inc"
 #include "lagi_gigralyph_command6.inc"
 #include "lagi_gigralyph_command12.inc"
+#include "lagi_gigralyph_command15.inc"
 #include "lagi_gigralyph_form_transition1.inc"
 #include "lagi_gigralyph_form_transition2.inc"
 

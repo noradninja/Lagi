@@ -462,3 +462,7 @@ Recovered original 06055F18 jump-table entries: type 2 uses quad 060B0248, scale
 ## 2026-12-01: original death emitter 06061468
 
 Added the native airborne death-emission helper: one target selection per group, positive world Y gate, velocity XYZ draws followed by position YXZ jitter, immediate type-12 factory call preserving interleaved RNG. Ground-level/below-ground selections consume no effect draws. Original-data host fixture (/W4 /WX) checks gates, count and distinct ordered samples; integrated Vita Release compile/link and SELF/VPK passed. Command 15 and encounter activation remain outstanding.
+
+## 2026-12-01: authored final death command 15
+
+Ported 06061886 using native altitude interpolation (200 updates), camera center/actor anchors, 060AF970 reverse-group death animations plus core 060AFE60, and shared formation dialogue task with original 060B0920 table. Preserved airborne type-12 emission, signed 60 hold (61 updates), periodic 110 threshold sound and camera impulse RNG; desired Z advances 2000 until 280000 before publishing controller F3=FF and restoring the camera. No HP-based victory or progression shortcut. Production-callback fixture with controlled interpolation/camera/task seams passes /W4 /WX; verifies descent, hold, animation order, dialogue, RNG and 320 retreat updates. Integrated Vita Release compile/link and SELF/VPK packaging pass. This is source integration, not scheduler/hardware acceptance. Remaining attacks/controller still block encounter factory activation.
