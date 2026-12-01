@@ -44,7 +44,7 @@ bool readGigralyphInitialTargets(const GigralyphInitialRig& rig,
 // select m60. Form 1 uses the all-ten row; keep the table lookup.
 template<class Read8>
 std::uint8_t gigralyphInitialWeight(unsigned group,unsigned quadrant,Read8 byte) {
-    return group<4 && quadrant<4 ? byte(0x060B0854+4+4*group+quadrant):0;
+    return group<4 && quadrant<4 ? byte(0x060B0854+16+4*group+quadrant):0;
 }
 // 0605AEE4..0605AEF8: one RNG call per LARGE target, before registration.
 template<class Random,class Modulo>
