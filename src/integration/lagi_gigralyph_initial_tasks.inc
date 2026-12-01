@@ -6,6 +6,7 @@
 #include "lagi/garil_gigra_waypoints.h"
 #include "lagi/garil_gigralyph_ambient.h"
 #include "lagi/garil_gigra_damage_runtime.h"
+#include "lagi/garil_gigralyph_damage_runtime.h"
 #include "battle/particleEffect.h"
 #include "battle/battleDamageDisplay.h"
 #include "audio/systemSounds.h"
@@ -103,7 +104,7 @@ sVec3_FP writeGigralyphVector(const lagi::GigralyphVec& v) {
 struct LagiGigralyphShared {
     // Named, typed equivalents of controller +EE/F0..FB. Large meter
     // writes the controller's HP; the smaller actor has independent HP.
-    s16 largeHP{};
+    s16 largeHP{},cumulativeDamage{};
     sVec3_FP focus{};
     u8 introPhase{},command{},route{},signal{},holdSignal{},form{},quadrant{};
     u8 fa=1,fb=2;
@@ -126,6 +127,9 @@ struct LagiGigralyphLargeActor : s_workAreaTemplateWithCopy<LagiGigralyphLargeAc
     sVec3_FP meterAnchor{};
     sEnemyLifeMeterTask* meter{};
     u8 modelForm=1,modelVariant=2;
+    s16 pendingDamage{};
+    s16 reactionTimer{},reactionHold{};
+    sVec3_FP reactionPosition{};
 
     bool registerInitialTargets(s_battleEngine& engine,const lagi::GigralyphInitialTargets& data) {
         if(models.size()!=5 || unsigned(engine.m22C_dragonCurrentQuadrant)>=4)return false;
@@ -154,6 +158,22 @@ struct LagiGigralyphLargeActor : s_workAreaTemplateWithCopy<LagiGigralyphLargeAc
         for(unsigned q=0;q<4;++q)engine.m45C_perQuadrantDragonSpeed[q]=
             readSaturnS32(g_BTL_A5_2->getSaturnPtr(0x060B08A4+16*modelForm+4*q));
         return true;
+    }
+    // Accounting seam for 0605C4E4, after the native per-hit callbacks.
+    // Keep controller HP at its stable address for the dragon-owned meter.
+    void accountHit(s16 damage) {
+        lagi::GigralyphDamageState state{pendingDamage,shared->cumulativeDamage,shared->largeHP};
+        lagi::accountGigralyphHit(state,damage);
+        pendingDamage=state.pending;
+        shared->cumulativeDamage=state.cumulative;
+        shared->largeHP=state.hp;
+    }
+    lagi::GigralyphDamageDecision pendingDecision(bool displayGate) const {
+        const auto ea=lagi::gigralyphThresholdEA(modelForm);
+        const auto threshold=ea?readSaturnS16(gCommonFile->getSaturnPtr(ea)):s16(0);
+        return lagi::gigralyphPendingDamage(
+            {pendingDamage,shared->cumulativeDamage,shared->largeHP},
+            flags,displayGate,modelForm,threshold);
     }
     // 0605A2E0 uses world target positions from the previous engine pass.
     // The actual mode-1 Update must call this after its command handler.
