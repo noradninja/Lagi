@@ -41,7 +41,17 @@ Current source inspected:
 - [ ] **2D.1F — completion:** integrate 0607EB50 liveness transition and 0607FC38 mode 3 completion (initial signed counter 60, subphase 10, engine gating); maintain running count until native completion, clear heartbeat in correct scheduler order, ensure safe cleanup and failure path.
 - [ ] **2D.1G — activation:** connect 06058DF8 argument 15 to native factory in generated A5 integration only after the above is complete. Check other A5 dispatch paths unchanged, run fixtures and available source/build checks.
 
-The immediate next task is **2D.1A**, modifying the existing actor runtime, not restarting descriptor tracing or introducing an unrelated formation.
+### 2026-12-01 follow-up — 2D.1A/B source integration
+
+- 2D.1A: d09ec72, e53755f implement idle-motion integration, hotpoint damage, impact response and quadrant-dependent target strength. Full runtime compilation and behavior remain unverified.
+- 2D.1B: cfbf273 and e712711 integrate the Pgoraias-specific death type 3 and distinguish lethal defeat, normal teardown and failure. Disc 1 BTL_A5.PRG SHA256 matched 639328c247713e686e6b638caa94396092e7cc89e46cfab66f3d09067dfc0186. The supplied Azel SH2 disassembler was compiled and used to inspect 0607DC5A, 0607D9B0, 0607E63C and 06062F14.
+- Actor descriptor 060ADEC0: enemy record 21, NPC slot 24, death type +2C=3, hit sound +2D=65 hex, death sound +2E=66 hex.
+- 0607E31E..0607E388: lethal hit publishes slot defeat bit 8 and transfers reward/detach ownership to the dragon-owned meter (bits 1/8), then selects mode 6/substate 0. The native meter adapter snapshots position and points HP at stable zero storage before releasing the actor's reference.
+- Next actor update: 0607D9E6..0607DA46 retires hotpoints and plays the death sound. Substate 0 falls through to type 3 at 0607DB0C..0607DB94, clears attack ownership and invokes debris factory 06062F14. The resource slot is passed in R5 and becomes the debris task parent at 06062F30. Parameters: gravity -44, angular randomness 001FFFFF, scale 00010000, no impact descriptor/bounces/extra lifetime. Use existing createBoneDebrisExplosion under the resource owner, not the finishing actor. Final actor pass publishes activity before mode dispatch; its heartbeat survives Delete until consumed by the controller.
+- The formation rejects a preoccupied slot 24 before incrementing its refcount, pending verification of resource sharing. Its own resource child is finished on failure; child Delete runs before resource release. Failure is not victory. A recoverable manager-level failure path and controller command/attack-ownership integration remain open in 2D.1E/F.
+- The original-byte checks for descriptor, target retirement, reward handoff and debris parameters passed. Reviewed actual Azel meter, debris, and Lagi scheduler interfaces. No native runtime build, full host fixtures, or Vita test performed for this follow-up. Dispatch remains disabled.
+
+Next implementation checkpoint: **2D.1C**, auxiliary task 06058B68. Revisit runtime compilation and the outstanding controller/completion interactions before activation.
 
 ## 2D.2 — Gigralyph / Gigra
 
