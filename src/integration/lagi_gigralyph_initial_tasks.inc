@@ -156,7 +156,8 @@ struct LagiGigralyphLargeActor : s_workAreaTemplateWithCopy<LagiGigralyphLargeAc
     u8 mode{};
     sVec3_FP meterAnchor{};
     sEnemyLifeMeterTask* meter{};
-    u8 modelForm=1,modelVariant=2;
+    u32 nativeFrame{}; // Native +280, not formation running count.
+    u8 modelForm=1,modelVariant=2; // Native +3BE current form / +3BF morph destination.
     s16 pendingDamage{};
     s16 reactionTimer{},reactionHold{};
     std::array<u32,4> groupFlags{};
@@ -255,19 +256,20 @@ struct LagiGigralyphLargeActor : s_workAreaTemplateWithCopy<LagiGigralyphLargeAc
             readGigralyphVector(engine.m18),rotationOffset);
         return true;
     }
+#include "lagi_gigralyph_large_update.inc"
+
     // 0605B654/0605B216: translate by +74 anchor, rotate by +80,
     // then per-group position and scales. +230 core is a pose driver,
     // NOT a fifth visible model. Refresh targets only after the body draws.
     static void Draw(LagiGigralyphLargeActor* self) {
         if(!self->shared || !self->shared->constructionReady || self->shared->fault ||
-           self->models.size()!=5 || self->modelForm!=1)return;
+           self->models.size()!=5 || self->modelForm>4)return;
         auto* overlay=gBattleManager->m10_battleOverlay;
         auto* engine=overlay->m4_battleEngine;
         const auto rot=writeGigralyphVector(self->rotation);
         const bool flash=(self->flags&0x800000u)!=0;
-        if(flash)setupConditionalLightColor(lagi::gigralyphInitialWeight(0,
-            engine->m22C_dragonCurrentQuadrant,
-            [](u32 ea){return readSaturnU8(g_BTL_A5_2->getSaturnPtr(ea));}));
+        if(flash)setupConditionalLightColor(readSaturnU8(g_BTL_A5_2->getSaturnPtr(
+            0x060B0854+16*self->modelForm+unsigned(engine->m22C_dragonCurrentQuadrant))));
         pushCurrentMatrix();
         translateCurrentMatrix(self->meterAnchor);
         rotateCurrentMatrixYXZ(rot);
@@ -278,7 +280,7 @@ struct LagiGigralyphLargeActor : s_workAreaTemplateWithCopy<LagiGigralyphLargeAc
             scaleCurrentMatrixRow1(self->groupScale[i][1].asS32());
             scaleCurrentMatrixRow2(self->groupScale[i][2].asS32());
             auto& model=self->models[i+1];
-            model.m18_drawFunction(&model);
+            lagiGigralyphDrawBodyModel(model);
             popMatrix();
         }
         popMatrix();
@@ -320,7 +322,7 @@ struct LagiGigralyphLargeActor : s_workAreaTemplateWithCopy<LagiGigralyphLargeAc
         if(self->auxiliaryMeter){self->auxiliaryMeter->getTask()->markFinished();self->auxiliaryMeter=nullptr;}
     }
     static TypedTaskDefinition* getTypedTaskDefinition() {
-        static TypedTaskDefinition definition={nullptr,nullptr,&Draw,&Delete};
+        static TypedTaskDefinition definition={nullptr,&Update,&Draw,&Delete};
         return &definition;
     }
 };
