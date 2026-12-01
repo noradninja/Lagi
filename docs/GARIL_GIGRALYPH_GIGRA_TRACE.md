@@ -237,3 +237,17 @@ first, samples through zero, then on negative copies first endpoint and tests
 OLD timer68 >=2. Old0/1 restarts phase1 at frame0; old2 zeros timer and enters3.
 Phase3 invokes CD20 command completion. Only scales at3C8/3D4/3E0 change;
 group3's scale is retained. No generic attack, damage or consumption is added.
+
+### 0605D7AA command 3 (Work 2026-12-01)
+
+Native interpolation at478 is the three-component `sVec2FPInterpolator` service
+0606C612/0606C65A (the historical type name is misleading). Start Y488 copies
+engine274; target Y4A0 is target-system floor204 minusA000; length4B0=30.
+Camera eye local=(0,28000,-3C000), eye yaw=quadrant*4000000, target local zero.
+Phase1 updates camera before stepping interpolation. On completion, sound68,
+flag80, timer6C=0, phase2; all enemy quadrant altitudes copy OLD engine274,
+safeF/danger0 and camera restore run; then engine274 receives current tween Y.
+Each group samples a target even above ground, emits type11 with Y=0 if Y<=0,
+without jitter, also on finishing pass. Phase2 requests engine sort bit2 then
+CD20 command completion. These details are covered by the production-callback
+host fixture; actual native service compilation and Vita packaging also pass.

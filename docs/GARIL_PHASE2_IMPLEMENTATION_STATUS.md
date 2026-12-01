@@ -346,3 +346,18 @@ Update/factory remain unbound. No hardware test requested at this checkpoint.
   MSVC `/W4 /WX` and integrated Vita compile/link/SELF/VPK pass.
 - Factory dispatch remains disabled; remaining callbacks/controller still
   require implementation before an integrated encounter can run.
+
+### Work follow-up — command 3 native altitude dive (2026-12-01)
+
+- Ported `0605D7AA` with existing `vec2FPInterpolator_Init/Step`, native camera
+  projection/preset/reset and original 30-length vector interpolation record.
+  Initial velocity reset is native +29C (X), not current Y.
+- Preserved quadrant-relative eye rotation, text13, sound68, safety/danger
+  masks, and OLD enemy altitude copied to all quadrant altitude entries before
+  publishing the interpolator endpoint to live enemy Y.
+- Ground emission consumes one target-selection RNG per group, including the
+  finishing pass and groups above ground. It retains X/Z exactly: the ambient
+  ground helper's extra jitter is not appropriate for this callback.
+- Production callback fixture passes `/W4 /WX`, with a controlled interpolator
+  completion seam to test ordering (not a claim of device timing parity).
+  Integrated Vita compile/link and SELF/VPK packaging pass. Factory stays off.

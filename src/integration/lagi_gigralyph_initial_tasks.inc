@@ -13,6 +13,7 @@
 #include "lagi/garil_gigralyph_damage_runtime.h"
 #include "lagi/garil_gigralyph_commands.h"
 #include "battle/battleGrid.h"
+#include "battle/interpolators/vec2FPInterpolator.h"
 #include "battle/battleDragon.h"
 #include "battle/battleIntro.h"
 #include "battle/particleEffect.h"
@@ -138,6 +139,7 @@ struct LagiGigralyphLargeActor : s_workAreaTemplateWithCopy<LagiGigralyphLargeAc
     u32 bobPhase{};
     s32 morphWeight{};
     s16 tweenFrame{},tweenDuration{};
+    sVec2FPInterpolator altitudeTween{};
     u32 flags{};
     u8 mode{};
     sVec3_FP meterAnchor{};
@@ -202,6 +204,7 @@ struct LagiGigralyphLargeActor : s_workAreaTemplateWithCopy<LagiGigralyphLargeAc
 #include "lagi_gigralyph_command13.inc"
 #include "lagi_gigralyph_command14.inc"
 #include "lagi_gigralyph_command2.inc"
+#include "lagi_gigralyph_command3.inc"
 
     // 0605A2E0 uses world target positions from the previous engine pass.
     // The actual mode-1 Update must call this after its command handler.
