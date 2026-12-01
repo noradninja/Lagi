@@ -1,6 +1,6 @@
 # Garil phase 2 — implementation checkpoint and remaining work
 
-Updated 2026-12-01 against source HEAD `cd25ff8eb3993e627b5281d4f7c618a2b04b2cba` on `feature/field-geometry-cache`. The status table and latest follow-ups supersede older status statements below; retain the earlier trace paragraphs as historical records. Phase 2D is not complete.
+Updated 2026-12-01 against source HEAD `1a3326d8f3230dba908856b839a4c5e1f5b3684a` on `feature/field-geometry-cache`. The status table and latest follow-ups supersede older status statements below; retain the earlier trace paragraphs as historical records. Phase 2D is not complete.
 
 ## Scope and acceptance
 
@@ -12,7 +12,7 @@ Azel decides, Lagi implements. Continue native gameplay integration using the or
 | 2A–B Pludger variants 11–13 | Native dispatch implemented; subbattle 12 startup and battle/field return previously observed; full attack and variant parity open |
 | 2C Hopper debris | Source fixes and Release compilation previously reported; visual acceptance open |
 | 2D.1 Pgoraias | Source-level native dispatch connected; Vita build and gameplay validation outstanding |
-| 2D.2 Gigralyph/Gigra | Internal construction and initial-form Draw callbacks connected; common pose and small-actor damage helpers tested; actor Update, controller modes and scripted sequence outstanding |
+| 2D.2 Gigralyph/Gigra | Internal construction, initial-form Draw and small actor Update connected; large actor Update, controller modes and scripted sequence outstanding |
 | 2D.3 Lathum | Existing native implementation; source audit performed, behavioral audit outstanding |
 | 2D.4 Victory/progression | Missing boss result callback identified; implementation outstanding |
 | 2E.1 Tornado cutscene BGM | Pending |
@@ -141,6 +141,16 @@ Commits 7685ecd, aa850b1 and cd25ff8. Original BTL_A5_2.PRG and RAHAB.MCB were r
 Small-actor signed damage and pending-damage gates are isolated in a tested helper, not yet connected to the live task. Form-zero lethal damage must publish F3=7, reset HP from COMMON 00201852, create the meter and play 6D; nonzero form lethal damage displays the pending hit sum, publishes F3=1 and sets flags 80000000 and meter bits 1|8. Neither path is generic task retirement or victory. Still trace and connect the native hit burst/effect factories, impact impulse, meter ownership and callbacks in exact order. Next connect small waypoint interpolation (060591EA/060592AE/060594EA), its particle paths and damage adapter, then larger mode-one command/damage and controller handshake. Preserve remaining form-specific model/target storage and retirement constraints. Both actor Update callbacks remain null; no actual boss dispatch is enabled.
 
 The C++17 pose, corrected initial-target and signed-damage fixtures passed with ASan/UBSan on original Disc 1 data. The pose test checks arithmetic and table keys (injected sine, not trig parity or all forty mesh hierarchies). Isolated C++20 syntax-only check against supplied Azel headers passed for the task Draw adapters. Exact local source blobs were checked before branch updates. No full Vita compilation or gameplay test. Do not request hardware testing at this checkpoint.
+
+### 2D.2C follow-up — small actor movement, particles and damage integration
+
+Commits 79095e9 and 1a3326d. Rechecked actual BTL_A5_2.PRG (SHA256 4b08807b7fdd8ebf1ab06c593b6c19e6756d8b333e15a5ffa1e1e9114ef48578) and 1ST_READ.PRG (SHA256 2bb6c2d66ec17fe3e2333009f82cd0df29a5e7ac6c407d84077edeec070671c6), with the existing Azel disassembler. Implemented original 060591EA/060592AE/060594EA movement and 0606C612/0606C65A interpolation, including separate +140/+141 state bytes, 150/30 durations, form-zero scaling and original route flag F2. Connected 0605921A ambient and command-2 emission, 06059888 30-particle hit bursts, and the 06055F18 types 6..8 factory using native sprite draw and a typed sibling task. 1ST_READ 060310B0 walks the sibling list (+E8), unlike 060312EE child list (+EC); particles must survive small actor retirement under the shared slot-8 owner. Preserve per-particle RNG interleaving, gravity -44 and old signed lifetime check.
+
+Small actor 06058718 Update now calls waypoint/effects, common body/rotation tail, native damage routine and mesh-frame tick; signal 5 creates the final bursts then mode 5 retires on the following pass. It publishes smallRetired; future controller code must not dereference its raw small pointer after retirement. Connected per-hit 0607B7DC generic slot-0 effect (overlay 11 hex selects index 4), hit display, signed HP/pending accounting, sound 6F, form-zero F3=7 meter creation/sound 6D, and later F3=1 meter reward/detachment. Native battle engine still owns rewards and result progression. No direct victory or story-bit writes.
+
+Validation: recompiled and ran all seven locally available Gigralyph/Gigra C++17 fixtures (initial rig, targets, motion, pose, damage, waypoints and particles) using -Wall -Wextra -Werror -fsanitize=address,undefined -no-pie against actual PRG/COMMON/MCB inputs as applicable. All passed. Isolated C++20 syntax-only compilation of the task translation against supplied Azel headers and minimal host prelude passed. Verified newly committed helper/test/task blobs, including task 1377fcf0adf3d8c5b1f77fe37f1b75cb0b6e381d. These are host fixtures and a syntax check, not a full runtime build or scheduler execution.
+
+Remaining limits: 06035686 performs (0x222222 * 0x1000) / signed impact component; zero-divisor saturation follows existing Azel FP_Div policy, signed quotient overflow saturation is a conservative host decision not yet confirmed against Saturn divider hardware. Debug/manual movement branch not ported. Other 06055F18 particle types are not implemented by this small-actor adapter. Full target and meter ownership during scripted form changes and task retirement remain to be audited. Large actor Update and actual controller modes still missing; factory 06054078 deliberately not enabled. Next trace large mode-one callback 06061EF4, 0605A2E0 damage/reaction, then command consumers and controller F1/F3/F9 handshake. No intermediate hardware test.
 
 ## 2D.3 — Lathum
 
