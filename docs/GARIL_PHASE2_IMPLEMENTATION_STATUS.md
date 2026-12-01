@@ -1,6 +1,6 @@
 # Garil phase 2 — implementation checkpoint and remaining work
 
-Updated 2026-12-01 against source HEAD `1a3326d8f3230dba908856b839a4c5e1f5b3684a` on `feature/field-geometry-cache`. The status table and latest follow-ups supersede older status statements below; retain the earlier trace paragraphs as historical records. Phase 2D is not complete.
+Updated 2026-12-01 against source HEAD `a657e0998d5a28e5215b1f2cd00c5fd2bb445366` on `feature/field-geometry-cache`. The status table and latest follow-ups supersede older status statements below; retain the earlier trace paragraphs as historical records. Phase 2D is not complete.
 
 ## Scope and acceptance
 
@@ -12,7 +12,7 @@ Azel decides, Lagi implements. Continue native gameplay integration using the or
 | 2A–B Pludger variants 11–13 | Native dispatch implemented; subbattle 12 startup and battle/field return previously observed; full attack and variant parity open |
 | 2C Hopper debris | Source fixes and Release compilation previously reported; visual acceptance open |
 | 2D.1 Pgoraias | Source-level native dispatch connected; Vita build and gameplay validation outstanding |
-| 2D.2 Gigralyph/Gigra | Internal construction, initial-form Draw and small actor Update connected; large actor Update, controller modes and scripted sequence outstanding |
+| 2D.2 Gigralyph/Gigra | Internal construction, initial-form Draw and small actor Update connected; large ambient effects, damage accounting and command-13 timing implemented in partial adapters; live large Update, controller modes and scripted sequence outstanding |
 | 2D.3 Lathum | Existing native implementation; source audit performed, behavioral audit outstanding |
 | 2D.4 Victory/progression | Missing boss result callback identified; implementation outstanding |
 | 2E.1 Tornado cutscene BGM | Pending |
@@ -151,6 +151,16 @@ Small actor 06058718 Update now calls waypoint/effects, common body/rotation tai
 Validation: recompiled and ran all seven locally available Gigralyph/Gigra C++17 fixtures (initial rig, targets, motion, pose, damage, waypoints and particles) using -Wall -Wextra -Werror -fsanitize=address,undefined -no-pie against actual PRG/COMMON/MCB inputs as applicable. All passed. Isolated C++20 syntax-only compilation of the task translation against supplied Azel headers and minimal host prelude passed. Verified newly committed helper/test/task blobs, including task 1377fcf0adf3d8c5b1f77fe37f1b75cb0b6e381d. These are host fixtures and a syntax check, not a full runtime build or scheduler execution.
 
 Remaining limits: 06035686 performs (0x222222 * 0x1000) / signed impact component; zero-divisor saturation follows existing Azel FP_Div policy, signed quotient overflow saturation is a conservative host decision not yet confirmed against Saturn divider hardware. Debug/manual movement branch not ported. Other 06055F18 particle types are not implemented by this small-actor adapter. Full target and meter ownership during scripted form changes and task retirement remain to be audited. Large actor Update and actual controller modes still missing; factory 06054078 deliberately not enabled. Next trace large mode-one callback 06061EF4, 0605A2E0 damage/reaction, then command consumers and controller F1/F3/F9 handshake. No intermediate hardware test.
+
+### 2D.2B/D follow-up — large actor ambient effects, damage core and command 13
+
+Commits fcaa65b, e83fb05 and a657e09. Corrected the earlier interpretation of 0605A2E0: it is the ambient particle routine, while 0605C4E4 owns damage/reaction and a debug input path. Large actor 0605B0A2 calls quadrant-weight update, command dispatcher 06061EF4 and ambient 0605A2E0 in mode 1; common tail includes 06059DEC, 06059FDC, 0605C4E4, 0605C0B6 and 0605B7A8. Do not connect an Update that silently skips command or morph callbacks.
+
+The existing slot-8 sibling particle service now supports original types 1, 11 and 13, including their scale/lifetime RNG and distinct animation retirement. Types 6/7/8 retain gravity -44 (type 8 assignment is in a branch delay slot). Added large actor ambient adapter with original ground and airborne sampling and command-13 suppression of normal ground pass. The large actor damage core separately preserves signed pending, cumulative and remaining HP words; reads form thresholds from the current COMMON data; exposes decisions for F3=1..4, meter handoff, form-4 death preparation and FB=7. Actual hit callbacks, special model hit-effect 0606558E, form-specific animation/reaction and meter ownership are not yet connected to this core.
+
+Command lookup now resolves all 16 original slots including form-sensitive command 7. Command 13 is 06061064 (command 12 is 06060978). Implemented its timed state helper with explicit camera/sound/midpoint/ground hooks; tested gate, signed predecrements, fixed-point displacement and offset progression, camera reset request and command clear. Hooks remain to be bound to actual native callbacks and the shared displacement; not a playable cinematic.
+
+Validation: three new C++17 host fixtures compiled with -Wall -Wextra -Werror -fsanitize=address,undefined -no-pie and passed against actual Disc 1 BTL_A5_2.PRG, and COMMON.DAT for damage. Exact tested new/modified helper and fixture blobs match the committed blobs. These were isolated logic tests using reduced equivalent wrapping-arithmetic/vector dependency headers, not complete checkout compilation, full regression rerun or native task execution. No Vita build or hardware validation. Large Update remains null, dispatch disabled. Next implement special model hit effect and live per-hit callback ordering, integrate form-specific animations and meter transitions, bind command 13 hooks and controller mode handshake, then other commands. Keep actual victory separate from threshold signals.
 
 ## 2D.3 — Lathum
 
