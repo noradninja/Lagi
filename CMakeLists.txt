@@ -4307,6 +4307,27 @@ ${a5_environment_source}")
             PDS_Log("[GarilMulti] formation initialization failed argument=%u\n", unsigned(arg0));
         break;]=] source_text "${source_text}")
   set(source_text "#include \"lagi/garil_multi_runtime.h\"\n${source_text}")
+  # Original 06058DF8 dispatches only argument 0F. Leave all other
+  # formation and environment entry points untouched.
+  set(a5_pgoraias_factory [=[    case 0x06058df8:
+        // 06058df8 - conditional: only fires when arg == 0xF (Pgoraias boss)
+        if (arg0 == 0xF)
+        {
+            Unimplemented(); // BTL_A5_createPgoraias - 0x4C boss task with createSubTaskWithArg
+        }
+        break;]=])
+  string(FIND "${source_text}" "${a5_pgoraias_factory}" a5_pgoraias_found)
+  if(a5_pgoraias_found LESS 0)
+   message(FATAL_ERROR "Garil Pgoraias factory dispatch boundary changed")
+  endif()
+  string(REPLACE "${a5_pgoraias_factory}" [=[    case 0x06058df8:
+        if (arg0 == 0xF)
+        {
+            if (!lagiCreatePgoraiasFormation(pParent, static_cast<s32>(arg0)))
+                PDS_Log("[GarilPgoraias] formation allocation failed argument=%u\n", unsigned(arg0));
+        }
+        break;]=] source_text "${source_text}")
+  set(source_text "#include \"lagi/garil_pgoraias_actor.h\"\n${source_text}")
   set(a5_environment_dispatch [=[    case 0x0605a71a:
         Create_BTL_A5_env_grid(pParent);
         break;]=])
