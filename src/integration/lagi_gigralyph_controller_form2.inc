@@ -1,12 +1,12 @@
 // 0605470A / AEF34: second large form. No substitute random selection.
-void moveControllerDragon(s_battleEngine& engine) {
+void moveControllerDragon(s_battleEngine& engine,s16 lateralDuration=45,s16 otherDuration=60) {
     auto old=shared.fd++;
     auto direction=readSaturnU8(g_BTL_A5_2->getSaturnPtr(0x060aef34+unsigned(old)));
     if(direction==6) {
         shared.fd=0;old=shared.fd++;
         direction=readSaturnU8(g_BTL_A5_2->getSaturnPtr(0x060aef34+unsigned(old)));
     }
-    const auto duration=direction==1 || direction==2?45:direction>=3 && direction<=5?60:3;
+    const auto duration=direction==1 || direction==2?lateralDuration:direction>=3 && direction<=5?otherDuration:3;
     battleEngine_initiateEnemyMoveDragon(static_cast<s8>(direction),static_cast<s16>(duration));
     ++shared.ff;shared.command=12;resetControllerTurnReady(engine);
 }
