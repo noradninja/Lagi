@@ -118,7 +118,8 @@ struct LagiPgoraiasActor : s_workAreaTemplateWithCopy<LagiPgoraiasActor> {
     void finishDefeat() {
         // Descriptor +2C is 3. 0607D9B0 substate 0 falls through to
         // substate 1/type 3 in the SAME update: retire targets, play
-        // descriptor +2E, release attack ownership, create debris, finish.
+        // descriptor +2E, clear attack ownership (controller in 2D.1E),
+        // create debris, finish.
         retireTargets();
         if(deathSound!=0xffu)playSystemSoundEffect(deathSound);
         // 0607DB48..0607DB86 -> 06062F14. R5 is NPC slot 24, not
@@ -126,7 +127,11 @@ struct LagiPgoraiasActor : s_workAreaTemplateWithCopy<LagiPgoraiasActor> {
         // No impact particle descriptor or extra lifetime is specified.
         createBoneDebrisExplosion(resources,&models[0],&world,&rotation,
             nullptr,nullptr,-44,nullptr,0,0x1fffff,0,0x10000,0);
-        link->alive=false;
+        // 0607DE28..0607DE3E publishes group activity BEFORE mode 6
+        // dispatch. Preserve this last heartbeat through Delete, so the
+        // controller consumes the final actor pass once before completion.
+        link->alive=true;
+        link->defeatPending=false;
         link->state=LagiPgoraiasActorLink::State::Defeated;
         getTask()->markFinished();
     }
@@ -287,10 +292,14 @@ struct LagiPgoraiasActor : s_workAreaTemplateWithCopy<LagiPgoraiasActor> {
         lagiRetireBattleEnemyMeter(self->meter);
         if(self->link && self->link->task==self){
             self->link->task=nullptr;
-            self->link->alive=false;
-            if(self->link->state!=LagiPgoraiasActorLink::State::Failed &&
-                self->link->state!=LagiPgoraiasActorLink::State::Defeated)
-                self->link->state=LagiPgoraiasActorLink::State::Retired;
+            self->link->defeatPending=false;
+            // A completed death has already published its last heartbeat.
+            // Non-defeat teardown must not masquerade as a live member.
+            if(self->link->state!=LagiPgoraiasActorLink::State::Defeated) {
+                self->link->alive=false;
+                if(self->link->state!=LagiPgoraiasActorLink::State::Failed)
+                    self->link->state=LagiPgoraiasActorLink::State::Retired;
+            }
         }
     }
     static TypedTaskDefinition* getTypedTaskDefinition() {
