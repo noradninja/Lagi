@@ -17,7 +17,8 @@ struct LagiPgoraiasFormation : s_workAreaTemplateWithCopy<LagiPgoraiasFormation>
     using Member=lagi::PgoraiasTurnMember;
     std::array<Link,6> actors{};
     npcFileDeleter* resources{};
-    bool failed{};
+    bool failed{},failureLogged{};
+    lagi::PgoraiasCompletion completion{};
     std::uint8_t orientation{2};
     std::uint8_t mode=0,loadPhase=0;
     std::int16_t loadDelay{};
@@ -35,6 +36,36 @@ struct LagiPgoraiasFormation : s_workAreaTemplateWithCopy<LagiPgoraiasFormation>
             resources->getTask()->markFinished();
             resources=nullptr;
         }
+    }
+    void holdFailed(s_battleEngine& engine) {
+        // Host-only error containment, not an authored victory or flee.
+        // Keep the running count published; engine's zero-count path
+        // creates a result screen. Do not fabricate HP loss or story bits.
+        if(!failureLogged) {
+            PDS_Log("[GarilPgoraias] initialization/runtime failure mode=%u loadPhase=%u; holding encounter without victory\n",
+                unsigned(mode),unsigned(loadPhase));
+            failureLogged=true;
+        }
+        if(engine.m188_flags.m80 && int(engine.m38C_battleMode)>6)
+            engine.m188_flags.m100_attackAnimationFinished=1;
+        if(engine.m3CC) {
+            engine.m3CC->m8=0;
+            engine.m3CC->m0=0;
+        }
+        abortActors();
+    }
+    void updateCompletion(s_battleEngine& engine) {
+        // 0607FC38 returns directly from controller Update. No ordinary
+        // quadrant/turn dispatch once mode 3 has been entered.
+        const auto events=lagi::pgoraiasCompletionStep(completion,
+            bool(engine.m188_flags.m80),unsigned(engine.m38C_battleMode),
+            unsigned(gBattleManager->m4_previousBattleOverlayId),
+            unsigned(engine.m3B0_subBattleId));
+        if(events.releaseAttack)engine.m188_flags.m100_attackAnimationFinished=1;
+        if(events.clearRunningCount)engine.m3B2_numBattleFormationRunning=0;
+        // Leave the NPC resource as our scheduled child. Parent retirement
+        // cascades to actors/debris before the owner releases its bundle.
+        if(events.finish)getTask()->markFinished();
     }
     static std::uint8_t byte(std::uint32_t ea) {
         return readSaturnU8(g_BTL_A5->getSaturnPtr(ea));
@@ -73,7 +104,8 @@ struct LagiPgoraiasFormation : s_workAreaTemplateWithCopy<LagiPgoraiasFormation>
         // descriptors have zero formation-position and facing-change bits.
         if(byte(0x060ADF14)!=2 || byte(data.actorDescriptor+2)!=0 ||
            lng(data.actorDescriptor+0x20) || lng(data.actorDescriptor+0x24) ||
-           lng(data.motionDescriptor+4) || byte(0x060ADF1C)!=0xff)return false;
+           lng(data.motionDescriptor+4) || byte(0x060ADF1C)!=0xff ||
+           lng(0x060ADF18))return false; // completion callback must be null
         orientation=byte(0x060ADF14);
         for(unsigned i=0;i<attackRows.size();++i)
             attackRows[i]=lagi::readPgoraiasAttackRow(data.attackTable,i,byte,word,lng);
@@ -196,15 +228,30 @@ struct LagiPgoraiasFormation : s_workAreaTemplateWithCopy<LagiPgoraiasFormation>
         for(const auto& actor:self->actors)
             if(actor.state==Link::State::Failed || actor.state==Link::State::Retired)
                 self->failed=true;
-        if(self->failed){self->abortActors();return;}
+        if(self->failed){self->holdFailed(*engine);return;}
         if(self->mode==0) {
             self->failed=!self->updateLoading(*engine);
-            if(self->failed)self->abortActors();
+            if(self->failed)self->holdFailed(*engine);
             return;
         }
-        bool groupAlive=false;
-        for(const auto& actor:self->actors)groupAlive|=actor.alive;
-        if(!groupAlive)return; // 0607EB50 completion is 2D.1F.
+        if(self->mode==3) {
+            self->updateCompletion(*engine);
+            return;
+        }
+        using G=lagi::PgoraiasGroupState;
+        const auto group=lagi::pgoraiasGroupState(self->actors);
+        if(group==G::Failed) {
+            self->failed=true;
+            self->holdFailed(*engine);
+            return;
+        }
+        if(group==G::Waiting)return;
+        if(group==G::Defeated) {
+            lagi::pgoraiasGroupActive(self->completion,false);
+            self->mode=3;
+            self->updateCompletion(*engine);
+            return;
+        }
         const auto battleMode=int(engine->m38C_battleMode);
         if(!engine->m188_flags.m80 || battleMode<7 || battleMode>11) {
             battleEngine_FlagQuadrantBitForSafety(0);
@@ -216,7 +263,7 @@ struct LagiPgoraiasFormation : s_workAreaTemplateWithCopy<LagiPgoraiasFormation>
         }
         self->failed=!(self->mode==1?self->updateIdle(*engine):
             self->updateCombat(*engine));
-        if(self->failed){self->abortActors();return;}
+        if(self->failed){self->holdFailed(*engine);return;}
         // 060800C6..060800EE consumes the previous actor heartbeat once.
         for(auto& actor:self->actors)actor.alive=false;
     }

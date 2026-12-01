@@ -1,6 +1,7 @@
 #pragma once
 #include <array>
 #include <cstdint>
+#include "lagi/garil_pgoraias_actor.h"
 
 namespace lagi {
 struct PgoraiasQuadrants { std::uint8_t safe{},danger{}; };
@@ -24,6 +25,25 @@ struct PgoraiasCompletion {
     std::int16_t remaining=60;
 };
 struct PgoraiasCompletionEvents { bool releaseAttack{},clearRunningCount{},finish{}; };
+// Host mailbox guard: an absent heartbeat alone cannot prove defeat if a
+// scheduled actor was paused or never initialized. The final defeated actor
+// still publishes its last native heartbeat before mode 6 retires it.
+enum class PgoraiasGroupState { Active, Waiting, Defeated, Failed };
+inline PgoraiasGroupState pgoraiasGroupState(const std::array<LagiPgoraiasActorLink,6>& actors) {
+    using Link=LagiPgoraiasActorLink;
+    bool heartbeat=false,allDefeated=true;
+    for(const auto& actor:actors) {
+        if(actor.state!=Link::State::Ready && actor.state!=Link::State::Defeated)
+            return PgoraiasGroupState::Failed;
+        if(actor.attackState==Link::AttackState::Failed ||
+           (actor.state==Link::State::Ready && !actor.task))
+            return PgoraiasGroupState::Failed;
+        heartbeat|=actor.alive;
+        allDefeated&=actor.state==Link::State::Defeated;
+    }
+    if(heartbeat)return PgoraiasGroupState::Active;
+    return allDefeated?PgoraiasGroupState::Defeated:PgoraiasGroupState::Waiting;
+}
 // 0607EB50: actor updates set the group liveness byte each scheduler pass.
 // Controller enters mode 3 only when no group published activity. Failure
 // to construct an actor must be handled before calling this path.
@@ -35,13 +55,15 @@ inline bool pgoraiasGroupActive(PgoraiasCompletion& state,bool anyGroupActive) {
 // 0607FC38, descriptor +1C == 0 (subbattle 15 only). The controller
 // remains scheduled until the authored signed count becomes negative.
 inline PgoraiasCompletionEvents pgoraiasCompletionStep(PgoraiasCompletion& state,
-    bool engineFrozen,unsigned battleMode,unsigned battleKind,unsigned enginePhase) {
+    bool engineFrozen,unsigned battleMode,unsigned previousOverlay,unsigned subBattle) {
     PgoraiasCompletionEvents events{};
     if(state.mode!=3)return events;
     if(state.phase==0){state.phase=10;return events;}
     if(state.phase!=10)return events;
     events.releaseAttack=engineFrozen&&battleMode>6;
-    if(battleKind==9&&enginePhase!=4){events.clearRunningCount=true;return events;}
+    // 0607FD56..0607FD7A: manager +4 == 9 AND engine +3B0 == 4.
+    // BF at 0607FD6A goes to the decrement, not the zero-count branch.
+    if(previousOverlay==9&&subBattle==4){events.clearRunningCount=true;return events;}
     state.remaining=state.remaining==-32768?32767:std::int16_t(state.remaining-1);
     events.finish=state.remaining<0;
     return events;
