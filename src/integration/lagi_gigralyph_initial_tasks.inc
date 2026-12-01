@@ -3,6 +3,7 @@
 // updates, draw paths, meter transitions and scripted result are integrated.
 #include "lagi/garil_gigralyph_initial_targets.h"
 #include "lagi/garil_gigralyph_pose_runtime.h"
+#include "lagi/garil_gigra_waypoints.h"
 #include "lagi/garil_gigralyph_initial_models.h"
 #include "lagi/native_task_disposal.h"
 #include "commonOverlay.h"
@@ -98,7 +99,7 @@ struct LagiGigralyphShared {
     // writes the controller's HP; the smaller actor has independent HP.
     s16 largeHP{};
     sVec3_FP focus{};
-    u8 introPhase{},command{},signal{},form{},quadrant{};
+    u8 introPhase{},command{},route{},signal{},form{},quadrant{};
     u8 fa=1,fb=2;
     bool constructionReady{},fault{};
 };
@@ -238,6 +239,7 @@ struct LagiGigraSmallActor : s_workAreaTemplateWithCopy<LagiGigraSmallActor> {
     sVec3_FP meterAnchor{};
     s16 health=600;
     lagi::GigraInitialMotion motion{};
+    lagi::GigraWaypointState waypoint{};
     sVec3_FP rotation{},desiredRotation{};
     lagi::GigralyphVec rotationVelocity{},desiredRotationVelocity{};
     u32 flags{},bobPhase{};
@@ -249,6 +251,13 @@ struct LagiGigraSmallActor : s_workAreaTemplateWithCopy<LagiGigraSmallActor> {
         meterAnchor=writeGigralyphVector(motion.world);
         rotation=desiredRotation=writeGigralyphVector(motion.rotation);
         mode=1;
+    }
+    // 060591EA: called from mode 1 after the signal/timed-hold gate.
+    void stepWaypoint() {
+        lagi::stepGigraWaypoint(waypoint,motion.local,shared->form,shared->command,shared->route,
+            [](u32 ea){return readSaturnU32(g_BTL_A5_2->getSaturnPtr(ea));},
+            [](u32 count){return performModulo2(count,randomNumber());},
+            [](u32 phase){return getCos(phase).asS32();});
     }
     // 06058920..060589E4. Caller invokes the command's actual local
     // motion first, then this common pose tail, then damage and frame tick.
