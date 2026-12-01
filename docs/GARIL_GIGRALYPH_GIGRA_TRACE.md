@@ -267,3 +267,17 @@ to grid84 and clamps each axis to +/-16C16C. Phase3/4 step groups only. Phase4
 holds90 updates then phase6. Phase6 updates camera without angular advance,
 clears command via CD20 and leaves engine-owned pointers for controller handoff.
 No animation completion or HP shortcut replaces these authored counters.
+
+### 06059CA8 and 06059AAC form state (Work 2026-12-01)
+
+All AFC54 groups/form1..4 retain 1/6/6/6 target count. Group bone counts remain
+1/2/2/6 with point layouts [1], [0,6], [0,6], [1,1,1,1,1,1]. Native59CA8
+rewrites flags50 from new hotpoint descriptors only: no initTargetable, RNG,
+radius update or target storage reallocation. Typed replacement validates the
+whole new set before swapping actor-owned deserializers and flags in reverse
+group order. Stable native target identities survive the engine traversal.
+Native59AAC publishes auto-scroll Z1A8, dragon Y108 and quadrant speeds45C,
+using `variantValue - mul(weight, variantValue-formValue)`; it does not round
+and sum endpoint products separately. Altitude rows are AFDDC/AFDFC/AFE0C/
+AFE1C for forms1..4. Constructor A994 adds signedA9 to3BF to address368 and
+writes10000: the morph weight is not initially zero.

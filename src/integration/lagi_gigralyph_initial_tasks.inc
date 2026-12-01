@@ -2,6 +2,8 @@
 // do not connect this entry to BTL_A5_2_data until the actor/controller
 // updates, draw paths, meter transitions and scripted result are integrated.
 #include "lagi/garil_gigralyph_initial_targets.h"
+#include "lagi/garil_gigralyph_form_targets.h"
+#include <memory>
 #include "lagi/native_two_model_morph.h"
 #include "lagi/lagi_render_bridge.h"
 #include "processModel.h"
@@ -132,12 +134,13 @@ struct LagiGigralyphLargeActor : s_workAreaTemplateWithCopy<LagiGigralyphLargeAc
     LagiGigralyphShared* shared{};
     std::vector<s_3dModel> models;
     std::array<LagiGigralyphTargetGroup,4> groups{};
+    std::array<std::unique_ptr<sHotpointBundle>,4> formHotpoints{};
     std::array<sVec3_FP,4> groupLocal{},groupScale{};
     lagi::GigralyphInitialMotion motion{};
     sVec3_FP world{};
     lagi::GigralyphVec rotation{},rotationVelocity{},rotationOffset{};
     u32 bobPhase{};
-    s32 morphWeight{};
+    s32 morphWeight=0x10000; // 0605A994/0605A996
     s16 tweenFrame{},tweenDuration{};
     sVec2FPInterpolator altitudeTween{};
     u32 flags{};
@@ -201,6 +204,7 @@ struct LagiGigralyphLargeActor : s_workAreaTemplateWithCopy<LagiGigralyphLargeAc
 #include "lagi_gigralyph_damage.inc"
 #include "lagi_gigralyph_animation.inc"
 #include "lagi_gigralyph_morph.inc"
+#include "lagi_gigralyph_form_state.inc"
 #include "lagi_gigralyph_command13.inc"
 #include "lagi_gigralyph_command14.inc"
 #include "lagi_gigralyph_command2.inc"

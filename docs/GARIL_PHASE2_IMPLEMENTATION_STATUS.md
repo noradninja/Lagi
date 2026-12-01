@@ -378,3 +378,22 @@ Update/factory remain unbound. No hardware test requested at this checkpoint.
   MSVC `/W4 /WX` passes. Integrated Vita compile/link/SELF/VPK pass.
 - Still not encounter-ready: remaining attacks, actual form setup/targets,
   controller and result/story tasks remain; public factory remains disabled.
+
+### Work follow-up — all-form target and motion ownership (2026-12-01)
+
+- Traced `06059CA8`: form changes replace hotpoint table pointers and rewrite
+  target flags in place. Audited all 16 group/form tables: counts stay 1/6/6/6
+  and bone/point order stays compatible. Stable six-entry buffers are sufficient
+  for these exact authored forms; targets are neither deleted nor re-registered.
+- Added transactional owned hotpoint replacements. Existing target addresses,
+  world-position buffers, randomized hit values and target radii survive. New
+  bundle storage remains actor-owned and cannot move with a model vector.
+- Ported `06059A1A/06059AAC`: native form altitude rows, auto-scroll Z,
+  dragon-position Y and four quadrant speeds use endpoint-minus-weight*delta
+  rounding. Form data remains original overlay data; no story state is changed.
+- Restored native constructor morphWeight=10000 (`0605A994/0605A996`) and
+  corrected initial `060620B8` stepping order to groups3,2,1,0 then core.
+- Original-data production-helper fixture passes MSVC `/W4 /WX`: every form's
+  target table, retained addresses/radii/hit values, failed replacement rollback,
+  all form/variant/quadrant combinations at three blend weights. Integrated
+  Vita compile/link/SELF/VPK passes. Form command/controller integration remains.
