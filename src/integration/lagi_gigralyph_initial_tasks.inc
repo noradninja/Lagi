@@ -143,6 +143,7 @@ struct LagiGigralyphLargeActor : s_workAreaTemplateWithCopy<LagiGigralyphLargeAc
     s32 morphWeight=0x10000; // 0605A994/0605A996
     s16 tweenFrame{},tweenDuration{};
     sVec2FPInterpolator altitudeTween{};
+    s32 turnRollPhase{},turnRollIncrement{},turnRollAmplitude{};
     u32 flags{};
     u8 mode{};
     sVec3_FP meterAnchor{};
@@ -210,6 +211,7 @@ struct LagiGigralyphLargeActor : s_workAreaTemplateWithCopy<LagiGigralyphLargeAc
 #include "lagi_gigralyph_command2.inc"
 #include "lagi_gigralyph_command3.inc"
 #include "lagi_gigralyph_command6.inc"
+#include "lagi_gigralyph_command12.inc"
 #include "lagi_gigralyph_form_transition1.inc"
 #include "lagi_gigralyph_form_transition2.inc"
 

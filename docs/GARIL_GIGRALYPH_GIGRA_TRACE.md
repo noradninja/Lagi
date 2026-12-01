@@ -320,3 +320,15 @@ AFE44 for4, AFE38 otherwise. On commit, variant4 creates meter27,safeE/danger1;
 return form sets safe4/danger1. Start gate2000, camera constants, phase1/2
 angular update, 28F decrement, scroll backup, 59AAC, hotpoint replacement and
 old settle counter >10 remain identical. No interpolated double step occurs.
+
+### 06060978 command12 turn roll (Work 2026-12-01)
+
+Engine350 supplies duration68; native phase4B4 and increment4B8 use8000000/
+duration. q0..3, direction1..5 select codes [0,1,6,2,3], [0,0,6,4,4],
+[1,0,6,3,2], [1,1,6,5,5]. Codes2/3 use half duration and two sine phases;
+0/1/4/5 start phase2 directly. Code6 zeros increment/amplitude and enters3
+for forms2..4. First amplitude positive for0/2/4, second positive for0/3/4,
+otherwise negative1555555. Phase1 completion does not write roll that pass;
+phase2 completion writes sine(0). Model rotationZ88 receives the native product.
+Command only clears when engine400000 clears, including phase3 waits. Duration
+zero fails closed rather than invoking host division by zero.

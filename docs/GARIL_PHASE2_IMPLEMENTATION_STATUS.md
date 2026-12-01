@@ -442,3 +442,15 @@ Update/factory remain unbound. No hardware test requested at this checkpoint.
   integrated Vita compile/link/SELF/VPK pass.
 - Dispatch remains off. Complete controller and intermediate meter ownership
   are still required before the currently isolated form adapters are live.
+
+### Work follow-up — native quadrant-change roll, command12 (2026-12-01)
+
+- Ported `06060978`: live engine movement duration and direction, original
+  quadrant-dependent roll codes, full/half-duration sine phases, opposite
+  second-half signs, zero-roll direction3 and engine400000 completion gate.
+  Integer division retains the extra endpoint update; no time-based smoothing.
+- Fixture checks all 60 form2..4/quadrant/direction branches using the production
+  callback, native constants and deterministic sine seam, plus zero-duration
+  failure. `/W4 /WX` and integrated Vita compile/link/SELF/VPK pass.
+- Remaining combat projectiles, controller/dispatch and result callbacks still
+  prevent encounter activation. No hardware acceptance is claimed.
