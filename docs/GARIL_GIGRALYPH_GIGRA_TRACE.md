@@ -251,3 +251,19 @@ Each group samples a target even above ground, emits type11 with Y=0 if Y<=0,
 without jitter, also on finishing pass. Phase2 requests engine sort bit2 then
 CD20 command completion. These details are covered by the production-callback
 host fixture; actual native service compilation and Vita packaging also pass.
+
+### 0605EC1C consumption command 6 (Work 2026-12-01)
+
+Phase0 waits2000, selects AFEB8 words0/2/4 for groups0..2, steps those then
+core, signal6, CD84 camera begin. Eye local=(0,0,-46000); target=(0,-A000,
+-28000); eye angles=(-E38E38,4000000,0), angular step=(1EF29,-452D4,0).
+Both camera transforms use engine battle center, unlike command13's dragon/
+meter anchors. 62182 adds angular velocities before phase1..4 camera updates.
+Phase1 reaches86 then route2/phase2; phase2 reaches86 then selects words8/A/C,
+phase3; both phases step groups0,1,2,core. Phase3 reaches86 then selects10/12/14,
+phase4. At counter65 (after transition check) signal5, sound73, text14 and
+three RNG modulo16C16C minusB60B6 angular impulses occur. 84C14 adds impulses
+to grid84 and clamps each axis to +/-16C16C. Phase3/4 step groups only. Phase4
+holds90 updates then phase6. Phase6 updates camera without angular advance,
+clears command via CD20 and leaves engine-owned pointers for controller handoff.
+No animation completion or HP shortcut replaces these authored counters.

@@ -361,3 +361,20 @@ Update/factory remain unbound. No hardware test requested at this checkpoint.
 - Production callback fixture passes `/W4 /WX`, with a controlled interpolator
   completion seam to test ordering (not a claim of device timing parity).
   Integrated Vita compile/link and SELF/VPK packaging pass. Factory stays off.
+
+### Work follow-up — authored consumption command 6 (2026-12-01)
+
+- Ported normal `0605EC1C`: three 86-update phases, authored AFEB8 animation
+  stages, center-anchored rotating camera, route2 handoff, frame65 signal5,
+  sound73/text14 and original bounded camera-rotation impulse, then 90-update
+  hold and command completion. Debug-key skip is not part of the shipping path.
+- Signal5 lets the existing small actor retire itself; no small-task pointer
+  is dereferenced after retirement. Command6 retains engine-owned camera
+  pointers for the controller's subsequent handoff rather than inserting an
+  invented camera restore or early victory.
+- Production-callback original-table fixture verifies every phase boundary,
+  all nine animation keys, 349 group/173 core animation steps, three midpoint
+  RNG calls, impulse clamp, 350 camera updates and final ownership retention.
+  MSVC `/W4 /WX` passes. Integrated Vita compile/link/SELF/VPK pass.
+- Still not encounter-ready: remaining attacks, actual form setup/targets,
+  controller and result/story tasks remain; public factory remains disabled.

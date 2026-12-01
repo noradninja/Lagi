@@ -205,6 +205,7 @@ struct LagiGigralyphLargeActor : s_workAreaTemplateWithCopy<LagiGigralyphLargeAc
 #include "lagi_gigralyph_command14.inc"
 #include "lagi_gigralyph_command2.inc"
 #include "lagi_gigralyph_command3.inc"
+#include "lagi_gigralyph_command6.inc"
 
     // 0605A2E0 uses world target positions from the previous engine pass.
     // The actual mode-1 Update must call this after its command handler.
