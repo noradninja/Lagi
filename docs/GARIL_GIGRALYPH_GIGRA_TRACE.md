@@ -152,3 +152,28 @@ animation reset order, side reactions, HP snapshot lifetime and form4 preparatio
 Actual Vita TU compile/link/SELF/VPK passed; no sanitizer or hardware test.
 The callback is ready for the ordered large Update tail, which remains unbound
 pending command/controller completion. Encounter factory stays disabled.
+
+## Work follow-up — command13 native camera binding
+
+Bound06061064 timing hooks to the existing native battle camera services:
+attack-camera enable, preset1, reference copy/delta clear, camera world transform
+06064DB0 (battleEngineSub1_UpdateSub2), engine-owned m418/m424 pointer binding,
+interpolation reset and060621DA default/preset0 restoration. The three original
+preset rows at060B4A98 are byte-identical to shared BTL_A3 data060AC478.
+The midpoint060739A0(1,1,11) is displayFormationName, not a guessed visual effect.
+Ground0605A1C0 argument0 emits native particle type11 through the existing emitter.
+
+Verified+DC is actor DESIRED Z (D4/D8/DC); current body position is290/294/298.
+Command13 now modifies the same motion.desired[2] consumed by the common body
+spring, not an independent cinematic counter/current-position override. Native
+68/6C counters are synchronized with named shared form timers. The actual
+CMP/PL at06061082 reloads sound on predecremented ZERO as well as negative;
+corrected the earlier helper boundary and added its original-opcode assertion.
+
+Existing original-data command fixture and a new fixture executing the actual
+camera.inc pass (MSVC C++17 /W4 /WX). The latter mocks native camera/particle
+services and checks preset bytes, pointer/reference lifetime, dragon/body anchors,
+181 desired-position increments, unchanged current position, midpoint, signed
+61-pass tail,242 ground emissions and native reset. Actual Vita TU compile/link/
+SELF/VPK passed. Controller and remaining commands are still pending; large
+Update/factory remain unbound. No hardware test requested at this checkpoint.

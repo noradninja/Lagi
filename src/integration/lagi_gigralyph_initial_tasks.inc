@@ -8,6 +8,10 @@
 #include "lagi/garil_gigralyph_hit_effect.h"
 #include "lagi/garil_gigra_damage_runtime.h"
 #include "lagi/garil_gigralyph_damage_runtime.h"
+#include "lagi/garil_gigralyph_commands.h"
+#include "battle/battleGrid.h"
+#include "battle/battleDragon.h"
+#include "battle/battleIntro.h"
 #include "battle/particleEffect.h"
 #include "battle/battleDamageDisplay.h"
 #include "audio/systemSounds.h"
@@ -135,6 +139,8 @@ struct LagiGigralyphLargeActor : s_workAreaTemplateWithCopy<LagiGigralyphLargeAc
     std::array<u32,4> groupFlags{};
     std::array<s16,4> formTimers{};
     sEnemyLifeMeterTask* auxiliaryMeter{};
+    lagi::GigralyphCommand13 command13{};
+    sVec3_FP cameraEyeRotation{},cameraTargetRotation{},cameraEyeVelocity{},cameraTargetVelocity{};
     sVec3_FP reactionPosition{};
 
     bool registerInitialTargets(s_battleEngine& engine,const lagi::GigralyphInitialTargets& data) {
@@ -182,6 +188,7 @@ struct LagiGigralyphLargeActor : s_workAreaTemplateWithCopy<LagiGigralyphLargeAc
             flags,displayGate,modelForm,threshold);
     }
 #include "lagi_gigralyph_damage.inc"
+#include "lagi_gigralyph_command13.inc"
 
     // 0605A2E0 uses world target positions from the previous engine pass.
     // The actual mode-1 Update must call this after its command handler.

@@ -27,7 +27,7 @@ template<class Hooks>
 void stepGigralyphCommand13(GigralyphCommand13& s,std::int32_t& displacement,
     std::uint8_t& command,bool ready,Hooks& hooks) {
     s.soundTimer=gigralyphSignedWord(s.soundTimer-1);
-    if(s.soundTimer<0){s.soundTimer=60;hooks.sound(0x69);}
+    if(s.soundTimer<=0){s.soundTimer=60;hooks.sound(0x69);}
     switch(s.phase) {
     case 0:
         if(!ready)return;

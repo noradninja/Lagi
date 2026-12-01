@@ -54,4 +54,10 @@ int main(int argc,char** argv) {
     assert(state.phase==3 && hooks.resets==1 && hooks.grounds==242 && hooks.updates==242);
     stepGigralyphCommand13(state,displacement,cmd,true,hooks);
     assert(!state.phase && !state.timer && !cmd && hooks.midpoints==1);
+    // 06061082 CMP/PL: zero after predecrement ALSO reloads the sound.
+    assert(w(0x06061082)==0x4315);
+    const auto soundsBefore=hooks.sounds.size();state.soundTimer=1;
+    stepGigralyphCommand13(state,displacement,cmd,false,hooks);
+    assert(state.soundTimer==60 && hooks.sounds.size()==soundsBefore+1);
+
 }
