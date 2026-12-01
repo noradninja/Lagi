@@ -397,3 +397,20 @@ Update/factory remain unbound. No hardware test requested at this checkpoint.
   target table, retained addresses/radii/hit values, failed replacement rollback,
   all form/variant/quadrant combinations at three blend weights. Integrated
   Vita compile/link/SELF/VPK passes. Form command/controller integration remains.
+
+### Work follow-up — first authored form transition (2026-12-01)
+
+- Ported command7/F9=1 `0605F370` through completion: source morph request,
+  rotating center camera, old-counter >10 startup/settle boundaries, original
+  transition/default animation tables, 28F weight decrement, scroll backup,
+  velocity and native battle-motion refresh, target-table replacement, live
+  form switch and dragon-owned meter entries25/26 with the same controller HP.
+- Preserved the native settle-stage double advancement (`06062140` followed
+  by `060620B8`), safety/danger masks and camera restore. No threshold-based
+  victory or controller-form shortcut was introduced.
+- Production callback fixture passes `/W4 /WX` against original tables,
+  covering 101 morph decrements, delayed animation reset, both 12-pass gates,
+  meter ordering and phase completion. Real geometry/target adapters are
+  separately fixture-tested; the callback test uses isolated service seams.
+  Integrated Vita compile/link/SELF/VPK pass. Other form transitions and
+  encounter/controller/result integration remain outstanding.

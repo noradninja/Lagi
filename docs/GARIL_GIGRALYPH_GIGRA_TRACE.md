@@ -281,3 +281,17 @@ using `variantValue - mul(weight, variantValue-formValue)`; it does not round
 and sum endpoint products separately. Altitude rows are AFDDC/AFDFC/AFE0C/
 AFE1C for forms1..4. Constructor A994 adds signedA9 to3BF to address368 and
 writes10000: the morph weight is not initially zero.
+
+### 0605F370 command7, controller F9=1 (Work 2026-12-01)
+
+Every pass sets morph10, advances62182 angles and projects both camera points
+around battle center, then620B8 at exit. Phase0 tests OLD timer68 >10; selects
+engine230=2,text3,variantFA,new dragon altitude row, reverse-group AF910
+animations,sound75. EyeZ=-3C000,targetYZ=0,eye anglesXY=1555555/2AAAAAA,
+velocitiesXY=-369D0/-6D3A0; reprojects/binds camera. Phase1 subtracts28F from
+weight368, clamps at0, saves auto-scrollZ to backup1B4 when complete; velocityX
+29C=mul(weight,-1C71C71), then59AAC. While weight positive, first group3
+completion selects reverse-group variant defaults and coreAFE38 once. Phase2
+OLD timer >10 commits new hotpoints/flags, weight10000, form=variant and meters
+25 then26 at the same live HP address; safe4/danger1, camera restore, clear
+fresh-hit flag. All phase2 passes run62140 then620B8. Phase3 sort bit2 +CD20.
