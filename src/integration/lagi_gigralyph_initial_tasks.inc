@@ -131,6 +131,9 @@ struct LagiGigralyphShared {
 
 bool spawnGigraParticle(s_workAreaCopy* owner,const lagi::GigraParticleSeed& seed);
 
+struct LagiGigralyphLargeActor;
+bool spawnGigralyphProjectile(LagiGigralyphLargeActor*,const sVec3_FP*,sBattleTargetable*,unsigned);
+
 struct LagiGigralyphLargeActor : s_workAreaTemplateWithCopy<LagiGigralyphLargeActor> {
     LagiGigralyphShared* shared{};
     std::vector<s_3dModel> models;
@@ -158,6 +161,7 @@ struct LagiGigralyphLargeActor : s_workAreaTemplateWithCopy<LagiGigralyphLargeAc
     lagi::GigralyphCommand13 command13{};
     sVec3_FP cameraEyeRotation{},cameraTargetRotation{},cameraEyeVelocity{},cameraTargetVelocity{};
     sVec3_FP reactionPosition{};
+    u8 completedProjectiles{}; // Native +3FD, shared by commands 8/11.
     s32 cameraEyeOffsetVelocity{}; // Native camera offset +428 Y velocity.
 
     bool registerInitialTargets(s_battleEngine& engine,const lagi::GigralyphInitialTargets& data) {
@@ -360,6 +364,8 @@ bool spawnGigraParticle(s_workAreaCopy* owner,const lagi::GigraParticleSeed& see
     particleInitSub(&task->quad,owner->m4_vd1Allocation->m4_vdp1Memory,quad);
     return true;
 }
+
+#include "lagi_gigralyph_projectile.inc"
 
 struct LagiGigraSmallActor : s_workAreaTemplateWithCopy<LagiGigraSmallActor> {
     LagiGigralyphShared* shared{};

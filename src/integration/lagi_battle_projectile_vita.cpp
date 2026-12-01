@@ -50,6 +50,12 @@ bool lagiBattleContactPoint(const sVec3_FP& source,std::int32_t sourceRadius,
     return lagiBattleSphereImpact(sourceView,targetView,worldContact);
 }
 
+bool lagiBattleViewContactPoint(const sVec3_FP& sourceView,std::int32_t sourceRadius,
+    const sVec3_FP& targetView,std::int32_t targetRadius,sVec3_FP& worldContact)
+{
+    return lagiBattleSphereImpact({sourceView,sourceRadius},{targetView,targetRadius},worldContact);
+}
+
 struct sLagiBattleProjectile: s_workAreaTemplateWithCopy<sLagiBattleProjectile>
 {
     sVec3_FP position{},velocity{},acceleration{};

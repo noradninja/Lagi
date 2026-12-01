@@ -58,13 +58,14 @@ template<class T>struct s_workAreaTemplateWithCopy:Owner{
     struct TypedTaskDefinition{void* init;void(*update)(T*);void(*draw)(T*);void(*remove)(T*);};
     void(*m_UpdateMethod)(T*){};void(*m_DrawMethod)(T*){};
 };
-struct Entry{Owner* mC_fileBundle=&owner;};Entry dramAllocatorEnd[16];
+struct Entry{Owner* mC_fileBundle=&owner;};std::array<Entry,16> dramAllocatorEnd;
 struct Dragon:Owner{sVec3_FP m8_position{};int m8C{};}dragon;
 struct Engine{sVec3_FP m1A0_battleAutoScrollDelta{};}engine;
 struct Overlay{Dragon* m18_dragon=&dragon;Engine* m4_battleEngine=&engine;}overlay;
 struct Manager{Overlay* m10_battleOverlay=&overlay;}manager;
 auto* gBattleManager=&manager;
 using s_workAreaCopy=Owner;
+using npcFileDeleter=Owner; // Same-slot resource lease type used by native ballistic tasks.
 template<class T>T* createSubTaskWithCopy(s_workAreaCopy* p,const typename T::TypedTaskDefinition* d){assert(p==&dragon);auto* t=new T;t->m_UpdateMethod=d->update;t->m_DrawMethod=d->draw;return t;}
 struct s_3dModel{void(*m18_drawFunction)(s_3dModel*){};~s_3dModel(){++deletedModels;}};
 bool modelOK=true;
@@ -102,6 +103,11 @@ int main(){
     b.radius=5000;assert(!lagiBattleSpheresOverlap(a,b));
     b.position[0]=1005000;assert(lagiBattleSpheresOverlap(a,b));
     b.position[0]=1005010;assert(!lagiBattleSpheresOverlap(a,b));
+    sVec3_FP viewA{},viewB{},worldContact{};
+    viewA[0]=-3;viewB[0]=0;cameraProperties2.m28[0].translation[0]=100;
+    assert(lagiBattleViewContactPoint(viewA,0x1000,viewB,0x1000,worldContact));
+    assert(worldContact[0].m_value==99); // negative odd midpoint truncates toward zero
+    cameraProperties2.m28[0].translation={};
     sLagiBattleProjectileDescriptor d;d.travel=4;d.verticalAcceleration=-3;
     sVec3_FP source{},target{},scroll{},velocity{},acceleration{};
     target[0]=40;target[1]=80;target[2]=120;scroll[0]=1;
