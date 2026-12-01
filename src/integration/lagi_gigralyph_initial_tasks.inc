@@ -4,6 +4,12 @@
 #include "lagi/garil_gigralyph_initial_targets.h"
 #include "lagi/garil_gigralyph_pose_runtime.h"
 #include "lagi/garil_gigra_waypoints.h"
+#include "lagi/garil_gigra_particles.h"
+#include "lagi/garil_gigra_damage_runtime.h"
+#include "battle/particleEffect.h"
+#include "battle/battleDamageDisplay.h"
+#include "audio/systemSounds.h"
+#include "kernel/vdp1Allocator.h"
 #include "lagi/garil_gigralyph_initial_models.h"
 #include "lagi/native_task_disposal.h"
 #include "commonOverlay.h"
@@ -99,9 +105,9 @@ struct LagiGigralyphShared {
     // writes the controller's HP; the smaller actor has independent HP.
     s16 largeHP{};
     sVec3_FP focus{};
-    u8 introPhase{},command{},route{},signal{},form{},quadrant{};
+    u8 introPhase{},command{},route{},signal{},holdSignal{},form{},quadrant{};
     u8 fa=1,fb=2;
-    bool constructionReady{},fault{};
+    bool constructionReady{},fault{},smallRetired{};
 };
 
 struct LagiGigralyphLargeActor : s_workAreaTemplateWithCopy<LagiGigralyphLargeActor> {
@@ -232,14 +238,48 @@ struct LagiGigralyphLargeActor : s_workAreaTemplateWithCopy<LagiGigralyphLargeAc
     }
 };
 
+// 06055F18 types 6..8: actor-sibling ballistic particle, using slot 8.
+// The other types in this factory are not used by these three callers.
+struct LagiGigraParticle : s_workAreaTemplateWithCopy<LagiGigraParticle> {
+    lagi::GigraParticleMotion motion{};
+    sAnimatedQuad quad{};
+    static void Update(LagiGigraParticle* self) {
+        if(lagi::stepGigraParticle(self->motion))self->getTask()->markFinished();
+    }
+    static void Draw(LagiGigraParticle* self) {
+        auto pos=writeGigralyphVector(self->motion.position);
+        vdp1DrawQuadScaled(&self->quad,&pos,0x10000);
+    }
+    static TypedTaskDefinition* getTypedTaskDefinition() {
+        static TypedTaskDefinition definition={nullptr,&Update,&Draw,nullptr};
+        return &definition;
+    }
+};
+// Return false only for missing required resource/descriptor. Original task
+// allocation failure skips the particle and its factory RNG, not the hit.
+bool spawnGigraParticle(s_workAreaCopy* owner,const lagi::GigraParticleSeed& seed) {
+    const auto ea=lagi::gigraParticleQuad(seed.type);
+    if(!ea || !owner || !owner->m4_vd1Allocation || !g_BTL_A5_2)return false;
+    auto* quad=lagiNativeBattleParticleQuad(g_BTL_A5_2->getSaturnPtr(ea));
+    if(!quad || quad->size()!=1)return false;
+    auto* task=createSiblingTaskWithCopy<LagiGigraParticle>(owner);
+    if(!task)return true;
+    lagi::tasks::register_work_area_disposer(task,[](void* p){delete static_cast<LagiGigraParticle*>(p);});
+    task->motion={seed.position,seed.velocity,s32(70+performModulo2(40,randomNumber()))};
+    particleInitSub(&task->quad,owner->m4_vd1Allocation->m4_vdp1Memory,quad);
+    return true;
+}
+
 struct LagiGigraSmallActor : s_workAreaTemplateWithCopy<LagiGigraSmallActor> {
     LagiGigralyphShared* shared{};
     s_3dModel model{};
     LagiGigralyphTargetGroup targets{};
     sVec3_FP meterAnchor{};
-    s16 health=600;
+    lagi::GigraDamageState damage{};
     lagi::GigraInitialMotion motion{};
     lagi::GigraWaypointState waypoint{};
+    s16 effectTimer{},holdTimer{};
+    sVec3_FP flashPosition{};
     sVec3_FP rotation{},desiredRotation{};
     lagi::GigralyphVec rotationVelocity{},desiredRotationVelocity{};
     u32 flags{},bobPhase{};
@@ -258,6 +298,26 @@ struct LagiGigraSmallActor : s_workAreaTemplateWithCopy<LagiGigraSmallActor> {
             [](u32 ea){return readSaturnU32(g_BTL_A5_2->getSaturnPtr(ea));},
             [](u32 count){return performModulo2(count,randomNumber());},
             [](u32 phase){return getCos(phase).asS32();});
+    }
+    bool emitParticles(s_battleEngine& engine,const sVec3_FP& position,bool command,bool burst,unsigned count) {
+        for(unsigned i=0;i<count;++i) {
+            const auto seed=lagi::sampleGigraParticle(readGigralyphVector(position),
+                readGigralyphVector(engine.m1A0_battleAutoScrollDelta),command,burst,
+                [](){return randomNumber();},[](u32 n,u32 r){return performModulo2(n,r);});
+            if(!spawnGigraParticle(this,seed))return false;
+        }
+        return true;
+    }
+    // 0605921A: two command-2 effects each pass, or one ambient
+    // effect when OLD signed counter >2. Both use the prior world pose.
+    bool stepEffects(s_battleEngine& engine) {
+        if(shared->form>1)return true;
+        if(shared->command==2)return emitParticles(engine,meterAnchor,true,false,2);
+        const auto old=effectTimer;
+        effectTimer=lagi::gigraSignedWord(effectTimer+1);
+        if(old<=2)return true;
+        effectTimer=0;
+        return emitParticles(engine,meterAnchor,false,false,1);
     }
     // 06058920..060589E4. Caller invokes the command's actual local
     // motion first, then this common pose tail, then damage and frame tick.
@@ -305,15 +365,106 @@ struct LagiGigraSmallActor : s_workAreaTemplateWithCopy<LagiGigraSmallActor> {
         if(!shared)return false;
         if(shared->form!=1)return true;
         if(meter)return false;
-        meter=createEnemyLifeMeterTask(&meterAnchor,0,&health,23);
+        meter=createEnemyLifeMeterTask(&meterAnchor,0,&damage.hp,23);
         return meter!=nullptr;
+    }
+    // 06058BDA: preserve target traversal, effect RNG, impact, sound,
+    // signed HP accounting and the controller/meter handoff in that order.
+    bool updateDamage(s_battleEngine& engine) {
+        using A=lagi::GigraDamageAction;
+        if(lagi::gigraDamageBlocked(flags))return true;
+        bool hit=false;
+        for(unsigned i=0;i<targets.registered;++i) {
+            auto& target=targets.records[i];
+            if(!lagi::gigraAcceptHit(flags,target.m50_flags))continue;
+            hit=true;
+            const auto e=lagi::beginGigraHit(damage,target.m50_flags,u8(target.m5E_impactForce),shared->form);
+            if(e.burst && !emitParticles(engine,target.m28,false,true,30))return false;
+            if(e.particle) {
+                // 0607B7DC type 1, overlay !=1 -> table index 4 in
+                // 060B4514. The generic hit effect belongs to slot 0.
+                if(dramAllocatorEnd.empty())return false;
+                auto* resource=dramAllocatorEnd[0].mC_fileBundle;
+                auto* quad=lagiNativeBattleParticleQuad(readSaturnEA(g_BTL_A5_2->getSaturnPtr(0x060B4514+16)));
+                if(!resource || !resource->m4_vd1Allocation || !quad || quad->empty())return false;
+                createParticleEffect(resource,quad,&target.m28,nullptr,nullptr,0x10000,nullptr,0);
+            }
+            if(e.flash) {flags|=0x800000u;flashPosition=*target.m4_pPosition;}
+            for(unsigned axis=0;axis<3;++axis)desiredRotation[axis].m_value=lagi::formationAdd(
+                desiredRotation[axis].asS32(),lagi::gigraImpactAngle(target.m34_impactVector[axis].asS32()));
+            playSystemSoundEffect(0x6f);
+            lagi::accountGigraHit(damage,target.m58);
+            if(e.hitNumber)createHitSparkEffect(this,target,0);
+        }
+        if(hit && shared->form==1) {
+            if(!meter)return false;
+            meter->m31|=2;
+        }
+        const auto action=lagi::gigraPendingDamage(damage,flags,bool(engine.m188_flags.m1000),shared->form);
+        if(action==A::RecreateMeter) {
+            // 06058EAE: this is an actor/controller transition, not defeat.
+            if(meter || !gCommonFile)return false;
+            shared->signal=7;
+            damage.hp=readSaturnS16(gCommonFile->getSaturnPtr(0x00201852));
+            meter=createEnemyLifeMeterTask(&meterAnchor,0,&damage.hp,23);
+            if(!meter)return false;
+            playSystemSoundEffect(0x6d);
+        } else if(action==A::Display || action==A::DisplayAndSignal) {
+            createDamageDisplayTask(this,damage.pending,&meterAnchor,1);
+            if(action==A::DisplayAndSignal) {
+                if(!meter)return false;
+                shared->signal=1;flags|=0x80000000u;
+                // Dragon-owned meter retires independently after awarding
+                // the native reward. Do not retain a stale task pointer.
+                static s16 defeatedHP=0;
+                meter->m24=&defeatedHP;meter->m10=meterAnchor;meter->m0=nullptr;
+                meter->m31|=9;meter=nullptr;
+            }
+        }
+        lagi::finishGigraPendingDamage(damage,action);
+        return true;
+    }
+    static void Update(LagiGigraSmallActor* self) {
+        if(!self->shared || !self->shared->constructionReady || self->shared->fault)return;
+        auto* overlay=gBattleManager->m10_battleOverlay;
+        auto* engine=overlay->m4_battleEngine;
+        if(!overlay->mC_targetSystem){self->shared->fault=true;return;}
+        if(self->mode==1) {
+            if(self->shared->signal==5) {
+                self->mode=5;
+                for(unsigned i=0;i<self->targets.registered;++i)
+                    if(!self->emitParticles(*engine,*getBattleTargetablePosition(self->targets.records[i]),false,true,30)) {
+                        self->shared->fault=true;return;
+                    }
+            } else {
+                bool hold=false;
+                if(self->flags&0x20000000u) {
+                    const auto old=self->holdTimer;
+                    self->holdTimer=lagi::gigraSignedWord(old-1);
+                    hold=old>=0;
+                    if(!hold){self->flags&=~0x20000000u;self->shared->holdSignal=0;}
+                }
+                if(!hold) {
+                    self->stepWaypoint();
+                    if(!self->stepEffects(*engine)){self->shared->fault=true;return;}
+                }
+            }
+        } else if(self->mode==5) {
+            self->getTask()->markFinished();
+        } else if(self->mode!=0 && self->mode!=3 && self->mode!=4) {
+            self->shared->fault=true;return;
+        }
+        if(!self->stepBodyPose(*engine,overlay->mC_targetSystem->m204_cameraMaxAltitude) ||
+           !self->updateDamage(*engine)) {self->shared->fault=true;return;}
+        self->advanceMeshFrame();
     }
     static void Delete(LagiGigraSmallActor* self) {
         self->targets.retire();
+        if(self->shared)self->shared->smallRetired=true;
         if(self->meter){self->meter->getTask()->markFinished();self->meter=nullptr;}
     }
     static TypedTaskDefinition* getTypedTaskDefinition() {
-        static TypedTaskDefinition definition={nullptr,nullptr,&Draw,&Delete};
+        static TypedTaskDefinition definition={nullptr,&Update,&Draw,&Delete};
         return &definition;
     }
 };
