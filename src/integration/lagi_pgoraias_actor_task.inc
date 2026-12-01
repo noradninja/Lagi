@@ -6,6 +6,7 @@
 #include "battle/battleDamageDisplay.h"
 #include "battle/battleDebris.h"
 #include "audio/systemSounds.h"
+#include "lagi_pgoraias_auxiliary_task.inc"
 
 void CreateDamageSpriteForCurrentBattleOverlay(sVec3_FP*,sVec3_FP*,s32,s8);
 void setupConditionalLightColor(int);
@@ -18,6 +19,7 @@ struct LagiPgoraiasActor : s_workAreaTemplateWithCopy<LagiPgoraiasActor> {
     std::vector<s_3dModel> models;
     LagiBattleModelTargetState targets;
     sEnemyLifeMeterTask* meter{};
+    LagiPgoraiasAuxiliary* auxiliary{};
     // Native +14/+20/+2C and +38/+44/+50 are independent current,
     // desired and delta vectors. The controller will supply new desired
     // values when its combat modes are connected (2D.1E).
@@ -193,6 +195,20 @@ struct LagiPgoraiasActor : s_workAreaTemplateWithCopy<LagiPgoraiasActor> {
         }
     }
 
+    // 0607C464 invokes the row's first callback after meter creation.
+    // 0607C550 replaces this child on row changes, even when the callback
+    // EA is unchanged. 2D.1E will call this adapter from the live row path.
+    bool replaceAuxiliary(sSaturnPtr row) {
+        if(auxiliary) {
+            auxiliary->getTask()->markFinished();
+            auxiliary=nullptr;
+        }
+        const auto callback=readSaturnU32(row);
+        if(!callback)return true;
+        if(callback!=0x06058B68 || models.size()!=1)return false;
+        return lagiCreatePgoraiasAuxiliary(this,resources,world,models[0],auxiliary);
+    }
+
     bool initialize() {
         if (!resources || !resources->m0_fileBundle || !g_BTL_A5)return false;
         m0_fileBundle=resources->m0_fileBundle;
@@ -231,7 +247,8 @@ struct LagiPgoraiasActor : s_workAreaTemplateWithCopy<LagiPgoraiasActor> {
         // as a dragon child, so Delete must detach it explicitly.
         meter=createEnemyLifeMeterTask(&world,0,&health,
             readSaturnU8(descriptor));
-        return meter!=nullptr;
+        if(!meter)return false;
+        return replaceAuxiliary(row);
     }
     static void Update(LagiPgoraiasActor* self) {
         if(!self->link || self->link->task!=self ||
