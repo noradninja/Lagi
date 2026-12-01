@@ -11,6 +11,12 @@ s_workArea* lagiCreateNativeHomingBattleProjectile(s_workAreaCopy* parent,
     const sVec3_FP& source,const sVec3_FP& velocity,sSaturnPtr quad,
     std::uint8_t slot,std::int16_t damage,std::uint8_t damageType);
 
+// BTL_A5 060AB65C sprite branch. The original overlay supplies the
+// ballistic descriptor; the native service owns the dragon-child projectile.
+// Restricted to same-slot sprite/trail/impact resources for safe retirement.
+bool lagiCreateNativeBallisticQuadProjectile(const sVec3_FP& source,
+    const sVec3_FP& target,sSaturnPtr descriptor);
+
 // Parent owns the live world-space hotpoint and state for this child task.
 // Charge quads have private mutable frame dimensions, never shared-cache writes.
 s_workArea* lagiCreateNativeBattleChargeQuad(s_workAreaCopy* parent,

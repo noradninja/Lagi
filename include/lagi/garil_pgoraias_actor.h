@@ -14,6 +14,11 @@ struct LagiPgoraiasActorLink {
     bool alive{};
     // Native slot +18: bit 8 signals lethal damage before retirement.
     bool defeatPending{};
+    // Controller publishes the selected OLD-row descriptor and Requested.
+    // Actor acknowledges the authored slot's attack-active transition.
+    enum class AttackState : std::uint8_t { Idle, Requested, Running, Complete, Failed };
+    AttackState attackState=AttackState::Idle;
+    std::uint32_t attackDescriptor{};
 };
 
 // BTL_A5 0607E6C8 creates the actor under the NPC resource task. The caller

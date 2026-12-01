@@ -7,6 +7,7 @@
 #include "battle/battleDebris.h"
 #include "audio/systemSounds.h"
 #include "lagi_pgoraias_auxiliary_task.inc"
+#include "lagi_pgoraias_attack_task.inc"
 
 void CreateDamageSpriteForCurrentBattleOverlay(sVec3_FP*,sVec3_FP*,s32,s8);
 void setupConditionalLightColor(int);
@@ -20,6 +21,9 @@ struct LagiPgoraiasActor : s_workAreaTemplateWithCopy<LagiPgoraiasActor> {
     LagiBattleModelTargetState targets;
     sEnemyLifeMeterTask* meter{};
     LagiPgoraiasAuxiliary* auxiliary{};
+    LagiPgoraiasAttackEmitter* emitter{};
+    lagi::PgoraiasAttackCommand attackCommand{};
+    bool spawnEmitter{},emitterFailed{},attackExitPending{};
     // Native +14/+20/+2C and +38/+44/+50 are independent current,
     // desired and delta vectors. The controller will supply new desired
     // values when its combat modes are connected (2D.1E).
@@ -118,6 +122,10 @@ struct LagiPgoraiasActor : s_workAreaTemplateWithCopy<LagiPgoraiasActor> {
     }
 
     void finishDefeat() {
+        // 0607D9B0 clears slot attack ownership before retirement.
+        if(link->attackState==LagiPgoraiasActorLink::AttackState::Requested ||
+           link->attackState==LagiPgoraiasActorLink::AttackState::Running)
+            link->attackState=LagiPgoraiasActorLink::AttackState::Complete;
         // Descriptor +2C is 3. 0607D9B0 substate 0 falls through to
         // substate 1/type 3 in the SAME update: retire targets, play
         // descriptor +2E, clear attack ownership (controller in 2D.1E),
@@ -195,6 +203,50 @@ struct LagiPgoraiasActor : s_workAreaTemplateWithCopy<LagiPgoraiasActor> {
         }
     }
 
+    // 0607CB5A is actor mode 2 (type 3). Its substate 0 waits for
+    // engine flag 2000; substate 1 invokes the selected factory after
+    // the OLD zero delay, then waits for the child task to finish.
+    // Type 0 (0607C700) clears the slot's active bit without firing.
+    bool updateAttack(bool engineReady) {
+        using State=LagiPgoraiasActorLink::AttackState;
+        if(attackExitPending) {
+            attackExitPending=false;
+            return true; // substate 2 returns to idle, no idle tick yet
+        }
+        if(link->attackState==State::Requested) {
+            const auto byte=[](std::uint32_t ea){return readSaturnU8(g_BTL_A5->getSaturnPtr(ea));};
+            const auto word=[](std::uint32_t ea){return readSaturnU16(g_BTL_A5->getSaturnPtr(ea));};
+            const auto lng=[](std::uint32_t ea){return readSaturnU32(g_BTL_A5->getSaturnPtr(ea));};
+            if(!lagi::readPgoraiasAttackCommand(link->attackDescriptor,byte,word,lng,attackCommand)) {
+                link->attackState=State::Failed;
+                return true;
+            }
+            if(!attackCommand.type) {
+                link->attackState=State::Complete;
+                return false;
+            }
+            if(!engineReady)return true;
+            emitterFailed=false;
+            spawnEmitter=true;
+            link->attackState=State::Running;
+            return true;
+        }
+        if(link->attackState==State::Running) {
+            if(spawnEmitter) {
+                spawnEmitter=false;
+                if(!lagiCreatePgoraiasAttackEmitter(this,models[0],attackCommand,emitter,emitterFailed))
+                    link->attackState=State::Failed;
+            } else if(emitterFailed) {
+                link->attackState=State::Failed;
+            } else if(!emitter) {
+                link->attackState=State::Complete;
+                attackExitPending=true;
+            }
+            return true;
+        }
+        return link->attackState==State::Failed;
+    }
+
     // 0607C464 invokes the row's first callback after meter creation.
     // 0607C550 replaces this child on row changes, even when the callback
     // EA is unchanged. 2D.1E will call this adapter from the live row path.
@@ -267,7 +319,13 @@ struct LagiPgoraiasActor : s_workAreaTemplateWithCopy<LagiPgoraiasActor> {
             self->finishDefeat();
             return;
         }
-        self->updateIdleMotion();
+        if(!self->updateAttack(bool(engine->m188_flags.m2000)))
+            self->updateIdleMotion();
+        if(self->link->attackState==LagiPgoraiasActorLink::AttackState::Failed) {
+            self->link->state=LagiPgoraiasActorLink::State::Failed;
+            self->getTask()->markFinished();
+            return;
+        }
         if(!lagiGarilMultiRefreshTargets(self->models)){
             self->link->state=LagiPgoraiasActorLink::State::Failed;
             self->getTask()->markFinished();
@@ -314,6 +372,9 @@ struct LagiPgoraiasActor : s_workAreaTemplateWithCopy<LagiPgoraiasActor> {
             // Non-defeat teardown must not masquerade as a live member.
             if(self->link->state!=LagiPgoraiasActorLink::State::Defeated) {
                 self->link->alive=false;
+                if(self->link->attackState==LagiPgoraiasActorLink::AttackState::Running ||
+                   self->link->attackState==LagiPgoraiasActorLink::AttackState::Requested)
+                    self->link->attackState=LagiPgoraiasActorLink::AttackState::Failed;
                 if(self->link->state!=LagiPgoraiasActorLink::State::Failed)
                     self->link->state=LagiPgoraiasActorLink::State::Retired;
             }

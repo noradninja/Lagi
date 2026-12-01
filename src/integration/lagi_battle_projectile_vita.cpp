@@ -61,6 +61,9 @@ struct sLagiBattleProjectile: s_workAreaTemplateWithCopy<sLagiBattleProjectile>
     u8 trailSlot{},hitSlot{};
     const std::vector<sVdp1Quad>* trail{};
     const std::vector<sVdp1Quad>* hit{};
+    // Only the new guarded same-slot adapter opts into this lease check.
+    int checkedSlot=-1;
+    npcFileDeleter* checkedOwner{};
 };
 
 static void lagiProjectileParticle(u8 slot,const std::vector<sVdp1Quad>* quad,
@@ -70,8 +73,19 @@ static void lagiProjectileParticle(u8 slot,const std::vector<sVdp1Quad>* quad,
         &position,nullptr,nullptr,0x10000,nullptr,0);
 }
 
+static bool lagiBallisticResourceAlive(const sLagiBattleProjectile* task)
+{
+    return task->checkedSlot<0 ||
+        (std::size_t(task->checkedSlot)<dramAllocatorEnd.size() &&
+         dramAllocatorEnd[task->checkedSlot].mC_fileBundle==task->checkedOwner);
+}
+
 static void lagiBattleProjectileUpdate(sLagiBattleProjectile* task)
 {
+    if(!lagiBallisticResourceAlive(task)) {
+        task->getTask()->markFinished();
+        return;
+    }
     // 060A44DE..060A4688, including the two separate impact/expiry emissions.
     task->position+=task->velocity;
     task->velocity+=task->acceleration;
@@ -99,7 +113,7 @@ static void lagiBattleProjectileUpdate(sLagiBattleProjectile* task)
 
 static void lagiBattleProjectileDraw(sLagiBattleProjectile* task)
 {
-    if(task->timer<0)return;
+    if(task->timer<0 || !lagiBallisticResourceAlive(task))return;
     if(!task->model){drawProjectedParticle(&task->quad,&task->position);return;}
     sVec2_FP angles;computeLookAt(task->velocity,angles);
     sVec3_FP rotation;
@@ -159,6 +173,28 @@ p_workArea lagiCreateBattleProjectile(const sVec3_FP& source,const sVec3_FP& tar
         task->hit=lagiProjectileQuad(d.hit);task->hitSlot=d.hitSlot;
     }
     return task;
+}
+
+// BTL_A5 060AB65C uses the same sprite projectile descriptor and
+// native 060AB2CE ballistic update as the previously recovered A3 family.
+// Its task belongs to the dragon; do not parent it to the emitter.
+bool lagiCreateNativeBallisticQuadProjectile(const sVec3_FP& source,
+    const sVec3_FP& target,sSaturnPtr descriptor)
+{
+    if(descriptor.isNull())return false;
+    const auto d=lagiReadBattleProjectileDescriptor(descriptor);
+    if(d.hierarchy || d.quad.isNull() || d.travel<=0 || d.lifetime<0 ||
+       d.slot>=dramAllocatorEnd.size() ||
+       (!d.muzzle.isNull() && d.muzzleSlot!=d.slot) ||
+       (!d.trail.isNull() && d.trailSlot!=d.slot) ||
+       (!d.hit.isNull() && d.hitSlot!=d.slot))return false;
+    auto* resource=dramAllocatorEnd[d.slot].mC_fileBundle;
+    if(!resource || !resource->m0_fileBundle || !resource->m4_vd1Allocation)return false;
+    auto* task=static_cast<sLagiBattleProjectile*>(lagiCreateBattleProjectile(source,target,d));
+    if(!task)return false;
+    task->checkedSlot=d.slot;
+    task->checkedOwner=resource;
+    return true;
 }
 
 // Native homing shots use the same immutable quad cache, task ownership,
