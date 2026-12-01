@@ -127,7 +127,7 @@ struct LagiGigralyphShared {
     s_workAreaCopy* controller{};
     sVec3_FP focus{};
     u8 introPhase{},command{},route{},signal{},holdSignal{},form{},quadrant{};
-    u8 fa=1,fb=2,fc{},fd{};
+    u8 fa=1,fb=2,fc{},fd{},fe{},ff{},f5{},f6{},f7{},f8{};
     bool constructionReady{},fault{},smallRetired{};
 };
 
@@ -586,6 +586,8 @@ struct LagiGigralyphConstruction : s_workAreaTemplateWithCopy<LagiGigralyphConst
     LagiGigralyphLargeActor* large{};
     LagiGigraSmallActor* small{};
     bool failed{};
+    u8 mode{}; // native controller +70
+#include "lagi_gigralyph_controller_completion.inc"
 
     bool initialize(s_battleEngine& engine) {
         if(!gCommonFile || unsigned(engine.m22C_dragonCurrentQuadrant)>=4)return false;
