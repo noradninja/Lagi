@@ -298,3 +298,20 @@ Update/factory remain unbound. No hardware test requested at this checkpoint.
   or conversion warnings. No sanitizer or hardware acceptance is claimed.
 - Large actor Update and encounter factory remain disabled until remaining
   commands, form construction/morphing and controller integration are ready.
+
+### Work follow-up — original two-source hierarchy morph (2026-12-01)
+
+- Added owned adaptation of MAIN `0601507A/06014FF4/060135C8/06013638/0601503C`.
+  It blends radius and typed vertex/normal/color streams with native signed
+  short weights and one accumulated long shift; polygon attributes stay native.
+- Large actor `0605B7A8` now resolves original form/variant hierarchy and pose
+  tables, retains destination row 0, leaves root pose untouched, and blends
+  authored group translations. Full topology is checked before mutation.
+  Cached immutable renderer snapshots retire before native model writes.
+- Preserved the callback's no-morph tail: model flag bit 1, form-2 sound timer,
+  and morph-request clearing. Debug keyboard morph adjustments are omitted.
+- RAHAB original-data fixture validates all 64 group/form/variant combinations,
+  both exact endpoints, intermediate blending, retirement count and alias/
+  topology rejection. MSVC `/W4 /WX` passes. Integrated Vita Release compile,
+  link and SELF/VPK packaging pass. This does not establish live form changes:
+  command setup, hotpoint changes, meters and controller remain outstanding.

@@ -2,6 +2,9 @@
 // do not connect this entry to BTL_A5_2_data until the actor/controller
 // updates, draw paths, meter transitions and scripted result are integrated.
 #include "lagi/garil_gigralyph_initial_targets.h"
+#include "lagi/native_two_model_morph.h"
+#include "lagi/lagi_render_bridge.h"
+#include "processModel.h"
 #include "lagi/garil_gigralyph_pose_runtime.h"
 #include "lagi/garil_gigra_waypoints.h"
 #include "lagi/garil_gigralyph_ambient.h"
@@ -129,6 +132,7 @@ struct LagiGigralyphLargeActor : s_workAreaTemplateWithCopy<LagiGigralyphLargeAc
     sVec3_FP world{};
     lagi::GigralyphVec rotation{},rotationVelocity{},rotationOffset{};
     u32 bobPhase{};
+    s32 morphWeight{};
     u32 flags{};
     u8 mode{};
     sVec3_FP meterAnchor{};
@@ -189,6 +193,7 @@ struct LagiGigralyphLargeActor : s_workAreaTemplateWithCopy<LagiGigralyphLargeAc
     }
 #include "lagi_gigralyph_damage.inc"
 #include "lagi_gigralyph_animation.inc"
+#include "lagi_gigralyph_morph.inc"
 #include "lagi_gigralyph_command13.inc"
 
     // 0605A2E0 uses world target positions from the previous engine pass.

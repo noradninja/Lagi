@@ -192,3 +192,21 @@ Form 4 normal looping tests group 0 independently. Death flag `80000000` plus
 fresh-hit flag selects reverse-group `AF960` animations and core `AFE5C` once,
 then continues stepping. `AF9E4` points to group default tables, indexed by
 actor model form, not controller F9.
+
+### 0605B7A8 two-source model morph (Work 2026-12-01)
+
+Destination group hierarchy remains model row 0. Native model form `3BE`
+selects source A and variant `3BF` source B. `368` weights A; `10000-368`
+weights B. MAIN `06013638` reduces signed weights by arithmetic shift two,
+accumulates signed short products, shifts left two/right sixteen and stores
+low word. MAIN `06013676` accumulates long products before one XTRCT; rounding
+individual products separately changes the result. Pose blending skips root
+bone. Group translation is `form + mul(complement, variant-form)`, using the
+original `AFBAC` table, not a sum of separately rounded endpoint products.
+Models/poses come from `AF8B8/AFA44`. The unrolled native loop is represented
+by reverse group traversal. Type-1 extra streams contain one normal triplet
+plus padding; type 2 contains four normal/color pairs; type 3 four normals.
+After morph work (or no morph request), flag `80` clears model bit 1 and allows
+form-2 sound 69 on timer `6C <= 0`; otherwise model bit 1 is set. Request bit
+10 clears at exit. No hotpoint/form-construction or encounter completion is
+implied by this service.
