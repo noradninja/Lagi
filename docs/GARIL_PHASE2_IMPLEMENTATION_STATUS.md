@@ -1,6 +1,6 @@
 # Garil phase 2 — implementation checkpoint and remaining work
 
-Updated 2026-12-01 against source HEAD `0ae38f303ee3d165216498cade29f8f5ddbc1e83` on `feature/field-geometry-cache`. The status table and latest follow-ups supersede older status statements below; retain the earlier trace paragraphs as historical records. Phase 2D is not complete.
+Updated 2026-12-01 against source HEAD `7f95d0645740096fb79b05ec8e7e426fc924d6a1` on `feature/field-geometry-cache`. The status table and latest follow-ups supersede older status statements below; retain the earlier trace paragraphs as historical records. Phase 2D is not complete.
 
 ## Scope and acceptance
 
@@ -12,7 +12,7 @@ Azel decides, Lagi implements. Continue native gameplay integration using the or
 | 2A–B Pludger variants 11–13 | Native dispatch implemented; subbattle 12 startup and battle/field return previously observed; full attack and variant parity open |
 | 2C Hopper debris | Source fixes and Release compilation previously reported; visual acceptance open |
 | 2D.1 Pgoraias | Source-level native dispatch connected; Vita build and gameplay validation outstanding |
-| 2D.2 Gigralyph/Gigra | Initial resource/model construction services implemented; scheduled boss actors/controller and scripted sequence outstanding |
+| 2D.2 Gigralyph/Gigra | Internal scheduled construction, resource/model/target initialization and initial life-meter ownership implemented; active update/draw, controller modes and scripted sequence outstanding |
 | 2D.3 Lathum | Existing native implementation; source audit performed, behavioral audit outstanding |
 | 2D.4 Victory/progression | Missing boss result callback identified; implementation outstanding |
 | 2E.1 Tornado cutscene BGM | Pending |
@@ -113,7 +113,7 @@ Next implementation checkpoint: **2D.2**, Gigralyph/Gigra.
 
 See [boss trace](GARIL_GIGRALYPH_GIGRA_TRACE.md), commit d0e6147. BTL_A5_2.PRG, overlay 11 hex. Arena/intro loading previously observed, but factory 06054078 was identified as unimplemented. Both actors are created by the same controller (update 06054122), NPC slot 8. Factories 060584BC and 0605A948. The first HP transition publishes F3=7; controller sets F1=13 decimal and enters its scripted mode. Trace the actual consumers before implementing Gigra consuming Gigralyph. Preserve on-screen names, authored form transitions, original camera/animation sequence, HP/target/reward ownership and single encounter count. Final F3=FF is cinematic-gated, not immediate HP defeat.
 
-- [ ] Shared scheduled controller and resource allocation (typed resource/model construction services implemented; controller not scheduled yet).
+- [ ] Shared controller and resource allocation (construction-only scheduled task tree implemented; active controller modes remain outstanding).
 - [ ] Gigralyph model, combat, targeting, animation and damage.
 - [ ] Gigra actor, authored forms and combat callbacks.
 - [ ] Original consumption cinematic and ownership handoff.
@@ -125,6 +125,14 @@ See [boss trace](GARIL_GIGRALYPH_GIGRA_TRACE.md), commit d0e6147. BTL_A5_2.PRG, 
 Commits c58ca27 and 0ae38f3. Reopened the original BTL_A5_2.PRG (SHA256 4b08807b7fdd8ebf1ab06c593b6c19e6756d8b333e15a5ffa1e1e9114ef48578) and RAHAB.MCB (SHA256 57215fbff63f891ebaa8929c412c9ae7e40c694e83f1236be1cc804be4aff2fd) and traced both actor factories with Azel's SH-2 disassembler. The initial resource/model construction services use native NPC 8, the original 32-byte palette upload at CRAM 240 hex, and six real model hierarchies. The larger actor has a core and four independently positioned model groups (19 authored hotpoints across its groups); the smaller actor has four. The model helpers use native init3DModelRawData and per-model hotpoint caches. See the updated boss trace for exact addresses and table mapping. They do not register custom boss targets, schedule an actor, grant rewards, or activate encounter dispatch.
 
 The isolated initial-rig fixture compiled with C++17, ASan/UBSan, and ran against the real PRG and MCB. The two committed fixture/helper blobs match the local tested versions. The isolated model adapter passed C++20 syntax-only compilation using the supplied Azel headers with a minimal host prelude. This is not a full runtime build or link; the Vita toolchain is unavailable here. Continue with controller/actor task ownership, custom target arrays and hit values, exact HP/animation/reaction/attack behavior, F1=13 consumption handshake and F3=FF death gate. Do not enable 06054078 yet.
+
+### 2D.2A/B construction follow-up — scheduled ownership and initial targets
+
+Commits 903577e, c0ac4de and 7f95d06. Reused the supplied BTL_A5_2.PRG, COMMON.DAT and RAHAB.MCB, with SHA256 matching the earlier archive trace (COMMON SHA256 c709b5cf2a23fe2969caca4b412885db52d13f4c27bcab4c89d7d7cd3c18c0e3). Traced 0605AEA4..0605AF68, 060585EC..0605866C, 06059D60, 06059DEC, 06058B1E, 060620B8 and original factory ordering. Native construction creates two typed actors beneath the dedicated NPC resource child; shared controller state remains alive until both are deleted. The 23 target records preserve original flags/radii and entity IDs; 19 large hit values consume exactly one RNG word each via native performModulo2. One target begins disabled and consumes a registry slot but not the active target count. Native target registry insertion is checked, with explicit capacity preflight and once-only retirement of registered records on partial failure.
+
+Initial construction now steps the four large group models then the core, registers their targets, performs the original F9=0 spring/anchor initialization, applies the per-quadrant movement-speed table, creates meter entry 24 with controller-owned HP, then publishes danger/altitude data before constructing the small actor. Small initial HP is 600, world position is battle center plus Y 17000 hex, rotation Y 08000000 hex. Form zero does not create its meter. The original COMMON words confirm controller seed at 0020185A=0, large meter HP entry 24=1000, small meter HP entry 23=800 when created. See updated boss trace for details.
+
+Actual checks: C++17 -Wall -Wextra -Werror -fsanitize=address,undefined -no-pie fixtures garil_gigralyph_initial_targets_test.cpp and garil_gigralyph_initial_motion_test.cpp compiled and passed against actual Disc 1 inputs. Isolated model/task adapters passed C++20 syntax-only compilation against supplied Azel headers with the prior minimal host prelude and disposer declaration. Committed fixture/helper/task blobs matched tested local blobs before branch updates. No full runtime compilation or Vita execution. The internal construction seam is not called by any encounter dispatch; actor Update/Draw remain null and the controller only publishes running count/contains initialization failure. Do not interpret this as a playable boss or completed 2D.2A/B. Complete the actor motion/rendering, target/damage and controller state callbacks next, including the actual F1/F3/F9 command consumers; then original consumption/form/death sequence. Target storage sizes are for the initial rig, not a guarantee for subsequent forms. Audit target retirement and meter handoff before enabling dispatch.
 
 ## 2D.3 — Lathum
 
