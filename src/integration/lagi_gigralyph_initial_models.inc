@@ -64,6 +64,9 @@ bool lagiInitGigralyphLargeModels(s_workAreaCopy* actor, npcFileDeleter* resourc
     if (!initGigralyphModel(actor,resource,rig.core,models[0])) return false;
     for (unsigned i=0;i<rig.groups.size();++i)
         if (!initGigralyphModel(actor,resource,rig.groups[i],models[1+i])) return false;
+    // 060620B8 steps groups in index order, then the core, before targets.
+    for (unsigned i=1;i<models.size();++i)stepAnimation(&models[i]);
+    stepAnimation(&models[0]);
     // Custom per-group targetable arrays and their RNG-derived hit values
     // belong to the subsequent actor initialization, not this model helper.
     return true;

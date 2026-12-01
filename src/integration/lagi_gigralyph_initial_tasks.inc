@@ -2,6 +2,7 @@
 // do not connect this entry to BTL_A5_2_data until the actor/controller
 // updates, draw paths, meter transitions and scripted result are integrated.
 #include "lagi/garil_gigralyph_initial_targets.h"
+#include "lagi/garil_gigralyph_initial_motion.h"
 #include "lagi/garil_gigralyph_initial_models.h"
 #include "lagi/native_task_disposal.h"
 #include "commonOverlay.h"
@@ -78,10 +79,18 @@ struct LagiGigralyphTargetGroup {
     }
 };
 
+lagi::GigralyphVec readGigralyphVector(const sVec3_FP& v) {
+    return {v[0].asS32(),v[1].asS32(),v[2].asS32()};
+}
+sVec3_FP writeGigralyphVector(const lagi::GigralyphVec& v) {
+    return {v[0],v[1],v[2]};
+}
+
 struct LagiGigralyphShared {
     // Named, typed equivalents of controller +EE/F0..FB. Large meter
     // writes the controller's HP; the smaller actor has independent HP.
     s16 largeHP{};
+    sVec3_FP focus{};
     u8 introPhase{},command{},signal{},form{},quadrant{};
     u8 fa=1,fb=2;
 };
@@ -90,7 +99,11 @@ struct LagiGigralyphLargeActor : s_workAreaTemplateWithCopy<LagiGigralyphLargeAc
     LagiGigralyphShared* shared{};
     std::vector<s_3dModel> models;
     std::array<LagiGigralyphTargetGroup,4> groups{};
-    std::array<sVec3_FP,4> groupLocal{};
+    std::array<sVec3_FP,4> groupLocal{},groupScale{};
+    lagi::GigralyphInitialMotion motion{};
+    sVec3_FP world{};
+    u32 flags{};
+    u8 mode{};
     sVec3_FP meterAnchor{};
     sEnemyLifeMeterTask* meter{};
     u8 modelForm=1,modelVariant=2;
@@ -109,8 +122,21 @@ struct LagiGigralyphLargeActor : s_workAreaTemplateWithCopy<LagiGigralyphLargeAc
         }
         return true;
     }
-    // 0605B068 passes +74 (meter anchor) and controller +EE. Call only
-    // after 06059DEC/06059A1A initial motion and anchor setup are integrated.
+    // Initial branch of 06059DEC with F9=0: no bob amplitude or phase step.
+    bool initializeMotion(s_battleEngine& engine) {
+        if(!shared || models.empty() || models[0].m2C_poseData.empty())return false;
+        flags|=0x80;
+        lagi::stepGigralyphInitialMotion(motion,readGigralyphVector(engine.mC_battleCenter),
+            readGigralyphVector(models[0].m2C_poseData[0].m0_translation));
+        world=writeGigralyphVector(motion.world);
+        meterAnchor=writeGigralyphVector(motion.anchor);
+        shared->focus=meterAnchor;
+        mode=1;
+        for(unsigned q=0;q<4;++q)engine.m45C_perQuadrantDragonSpeed[q]=
+            readSaturnS32(g_BTL_A5_2->getSaturnPtr(0x060B08A4+16*modelForm+4*q));
+        return true;
+    }
+    // 0605B068 passes +74 (meter anchor) and controller +EE.
     bool attachInitialMeter() {
         if(!shared || meter)return false;
         meter=createEnemyLifeMeterTask(&meterAnchor,0,&shared->largeHP,24);
@@ -132,7 +158,16 @@ struct LagiGigraSmallActor : s_workAreaTemplateWithCopy<LagiGigraSmallActor> {
     LagiGigralyphTargetGroup targets{};
     sVec3_FP meterAnchor{};
     s16 health=600;
+    lagi::GigraInitialMotion motion{};
+    sVec3_FP rotation{},desiredRotation{};
+    u8 mode{};
     sEnemyLifeMeterTask* meter{};
+    void initializeMotion(s_battleEngine& engine) {
+        motion=lagi::initialGigraMotion(readGigralyphVector(engine.mC_battleCenter));
+        meterAnchor=writeGigralyphVector(motion.world);
+        rotation=desiredRotation=writeGigralyphVector(motion.rotation);
+        mode=1;
+    }
     // 060586E4..06058702: no initial meter in controller form 0.
     // This adapter retains the conditional for the later authored activation.
     bool attachInitialMeter() {
@@ -184,19 +219,26 @@ struct LagiGigralyphConstruction : s_workAreaTemplateWithCopy<LagiGigralyphConst
         lagi::tasks::register_work_area_disposer(large,[](void* p){delete static_cast<LagiGigralyphLargeActor*>(p);});
         large->shared=&shared;
         if(!lagiInitGigralyphLargeModels(large,resource,rig,large->models))return false;
-        for(unsigned i=0;i<large->groupLocal.size();++i)
+        for(unsigned i=0;i<large->groupLocal.size();++i) {
             for(unsigned axis=0;axis<3;++axis)
-                large->groupLocal[i][axis].m_value=s32(s64(rig.groups[i].localPositionBits[axis])-(rig.groups[i].localPositionBits[axis]&0x80000000u?0x100000000LL:0));
-        if(!large->registerInitialTargets(engine,targetData))return false;
-        // Initial large motion and meter must be inserted here before the
-        // small factory when the full 0605A948 path is ready.
+                large->groupLocal[i][axis].m_value=lagi::formationSignedBits(rig.groups[i].localPositionBits[axis]);
+            large->groupScale[i]={0x10000,0x10000,0x10000};
+        }
+        if(!large->registerInitialTargets(engine,targetData) ||
+           !large->initializeMotion(engine) || !large->attachInitialMeter())return false;
+        // 0605B078 -> 06064B12 sets all danger quadrants, then 06059A1A
+        // copies the initial form altitude table before the small factory.
+        battleEngine_FlagQuadrantBitForDanger(0xf);
+        for(unsigned q=0;q<4;++q)engine.m364_perQuadrantDragonAltitude[q]=
+            readSaturnS32(g_BTL_A5_2->getSaturnPtr(0x060AFDDC+4*q));
         small=createSubTaskWithCopy<LagiGigraSmallActor>(resource);
         if(!small)return false;
         lagi::tasks::register_work_area_disposer(small,[](void* p){delete static_cast<LagiGigraSmallActor*>(p);});
         small->shared=&shared;
         if(!lagiInitGigraInitialModel(small,resource,rig,small->model) ||
-           !small->targets.registerTargets(small,engine,small->model,targetData.small,false) ||
-           !small->targets.refresh(small->model))return false;
+           !small->targets.registerTargets(small,engine,small->model,targetData.small,false))return false;
+        small->initializeMotion(engine);
+        if(!small->targets.refresh(small->model))return false;
         return small->attachInitialMeter();
     }
     static void Update(LagiGigralyphConstruction* self) {
