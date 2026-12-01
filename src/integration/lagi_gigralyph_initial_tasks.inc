@@ -218,6 +218,7 @@ struct LagiGigralyphLargeActor : s_workAreaTemplateWithCopy<LagiGigralyphLargeAc
 #include "lagi_gigralyph_command2.inc"
 #include "lagi_gigralyph_command3.inc"
 #include "lagi_gigralyph_command5.inc"
+#include "lagi_gigralyph_command4.inc"
 #include "lagi_gigralyph_command6.inc"
 #include "lagi_gigralyph_command12.inc"
 #include "lagi_gigralyph_command15.inc"
