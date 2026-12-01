@@ -28,7 +28,17 @@ struct LagiPgoraiasActor : s_workAreaTemplateWithCopy<LagiPgoraiasActor> {
     bool targetsRegistered{};
     bool damageDisplayPending{},damageFlash{},defeatPending{};
     std::int32_t linearImpact{},angularImpact{};
-    std::uint8_t hitSound{};
+    std::uint8_t hitSound{},orientation{};
+    std::array<std::uint8_t,4> quadrantStrength{};
+
+    std::uint8_t currentQuadrantStrength() const {
+        const auto* engine=gBattleManager->m10_battleOverlay->m4_battleEngine;
+        const unsigned quadrant=unsigned(engine->m22C_dragonCurrentQuadrant);
+        if(quadrant>=4 || orientation>=4)return 0;
+        const auto relative=readSaturnU8(g_BTL_A5->getSaturnPtr(
+            0x060B4420+orientation*4+quadrant));
+        return relative<quadrantStrength.size()?quadrantStrength[relative]:0;
+    }
 
     static std::int32_t signedAngle(std::int32_t value) {
         const auto bits=std::uint32_t(value)&0x0fffffffu;
@@ -146,14 +156,15 @@ struct LagiPgoraiasActor : s_workAreaTemplateWithCopy<LagiPgoraiasActor> {
         // model, then 060719BC to register its hotpoint targetables.
         auto descriptor=g_BTL_A5->getSaturnPtr(0x060ADEC0);
         // This is the authored Pgoraias descriptor, not a generic Urchin
-        // actor. Its hit-animation, gun/laser dodge and target-strength
-        // quadrant entries are all zero. Reject changed descriptors until
-        // those branches have corresponding native implementations.
+        // actor. Its hit-animation and gun/laser dodge entries are zero.
+        // The target-strength bytes at +28 are NOT zero (01,01,32,01).
+        // Reject changed descriptors for the unsupported branches.
         if(readSaturnU16(descriptor+2)!=0 || readSaturnU16(descriptor+4)!=0 ||
             readSaturnU32(descriptor+0x10)!=0 ||
             readSaturnU32(descriptor+0x14)!=0 ||
-            readSaturnU32(descriptor+0x28)!=0 ||
             readSaturnU8(descriptor+0x38)!=0)return false;
+        for(unsigned i=0;i<quadrantStrength.size();++i)
+            quadrantStrength[i]=readSaturnU8(descriptor+0x28+i);
         linearImpact=readSaturnS32(descriptor+0x30);
         angularImpact=readSaturnS32(descriptor+0x34);
         hitSound=readSaturnU8(descriptor+0x2d);
@@ -196,12 +207,14 @@ struct LagiPgoraiasActor : s_workAreaTemplateWithCopy<LagiPgoraiasActor> {
             return;
         }
         self->updateDamage(bool(engine->m188_flags.m1000));
-        // 0607E04C copies the relative quadrant's descriptor byte to
-        // target +60; all four bytes are zero for this actor.
+        // 0607E04C: group facing and the engine's current quadrant
+        // select one of four authored strength bytes using 060B4420.
+        // 2D.1E will publish changes to group facing.
         if(!self->defeatPending) {
             auto& model=self->models[0];
+            const auto strength=self->currentQuadrantStrength();
             for(unsigned i=0;i<model.m52_targetableCount;++i)
-                model.m54_targetables[i].m60=0;
+                model.m54_targetables[i].m60=static_cast<s8>(strength);
         }
         // 0607DC5A publishes the actor's group activity each scheduler pass;
         // the controller consumes and clears this heartbeat after its mode.
@@ -210,9 +223,10 @@ struct LagiPgoraiasActor : s_workAreaTemplateWithCopy<LagiPgoraiasActor> {
     static void Draw(LagiPgoraiasActor* self) {
         if(self->link && self->link->task==self &&
             self->link->state==LagiPgoraiasActorLink::State::Ready) {
-            // 0607E5A0: one draw-pass conditional light flash; Pgoraias'
-            // authored quadrant light values are zero (the lowest preset).
-            if(self->damageFlash)setupConditionalLightColor(0);
+            // 0607E5A0 uses the same relative-quadrant strength for the
+            // one-draw conditional damage light flash.
+            if(self->damageFlash)
+                setupConditionalLightColor(self->currentQuadrantStrength());
             lagiDrawBattleEnemyModels(self->flags,self->lightColor,
                 self->world,self->rotation,self->models);
             if(self->damageFlash) {
@@ -253,6 +267,7 @@ bool lagiCreatePgoraiasActor(s_workAreaCopy* formation,
     actor->link=&link;actor->resources=resources;
     for(unsigned axis=0;axis<3;++axis)actor->local[axis].m_value=position[axis];
     actor->rotation[1].m_value=facing;
+    actor->orientation=static_cast<std::uint8_t>((std::uint32_t(facing)>>26)&3u);
     actor->desiredLocal=actor->local;
     actor->desiredRotation=actor->rotation;
     if(!actor->initialize()){
