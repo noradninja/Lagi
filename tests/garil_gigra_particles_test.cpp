@@ -34,6 +34,17 @@ int main(int argc,char** argv) {
         lagi::integrateGigraParticle(motion);
         assert((motion.position==lagi::GigralyphVec{5,7,9}));
     }
+    assert(l(0x060560d4)==lagi::gigraParticleQuad(0));
+    assert(l(0x060560f8)==lagi::gigraParticleQuad(5));
+    assert(lagi::gigraParticleConfig(0).animated && !lagi::gigraParticleConfig(0).timed);
+    assert(lagi::gigraParticleConfig(5).timed && !lagi::gigraParticleConfig(5).animated && lagi::gigraParticleConfig(5).gravity==0);
+    unsigned trailDraw=0;
+    const auto trail=lagi::sampleGigralyphProjectileTrail({100,200,300},{10,20,30},{1,2,3},
+        [&](){return trailDraw++;},[](unsigned n,unsigned r){return r%n;});
+    assert((trail.velocity==lagi::GigralyphVec{11-0x111,22,34-0x111}));
+    assert((trail.position==lagi::GigralyphVec{102-0x2000,200,303-0x2000}) && trail.type==5 && trailDraw==4);
+    const auto trailInit=lagi::initGigraParticle(trail,[&](){return trailDraw++;},[](unsigned n,unsigned r){return r%n;});
+    assert(trailDraw==5 && trailInit.motion.lifetime==74 && trailInit.scale==0x10000);
     using V=lagi::GigralyphVec;
     unsigned calls=0;
     auto rng=[&](){++calls;return 0u;};

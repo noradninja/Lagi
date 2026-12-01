@@ -348,3 +348,7 @@ Ported 06061886 using native altitude interpolation (200 updates), camera center
 ## 2026-12-01: native altitude return command 5
 
 Ported 0605E196: original AFDEC quadrant target plus floor, 30-update native interpolation, variant-specific X velocity, dragon/actor camera anchors and camera offset Y velocity via native FP_Div. Preserved positive-altitude flag clearing, OLD altitude publication to all quadrants before tween output, safe/danger masks for variants 1/2, camera restoration and no-jitter type-11 selected ground emissions including the completion pass. Added typed native +428 camera offset velocity. Production-callback fixture with controlled interpolation/camera services checks both variants, per-pass RNG and completion ordering (/W4 /WX); actual integrated Vita Release compile/link/SELF/VPK passed. Encounter activation and hardware acceptance remain pending.
+
+## 2026-12-01: native projectile trail dependency
+
+Recovered 060595B4: passed velocity plus native scroll, X/Z modulo-222 minus 111 velocity jitter, then masked X/Z position jitter; immediate type-5 factory preserves lifetime RNG ordering. Added original type 0 (AFF8C animation-owned, fixed scale) and type 5 (AFF1C timer-owned, zero gravity) to the existing sibling particle factory. Original-data host fixture checks pointers, modes and ordered RNG; actual Vita Release compile/link/SELF/VPK passed. Shared model projectile 06056308 (Update 0605652E, Draw 06056FA0) remains to be integrated before commands 8/11 and factory activation.

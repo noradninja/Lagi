@@ -18,6 +18,17 @@ GigraParticleSeed sampleGigraParticle(GigralyphVec position,GigralyphVec scroll,
     position[2]=formationAdd(position[2],std::int32_t(random()&0x3fffu)-0x2000);
     return {position,scroll,6u+mod(3,random())};
 }
+// 060595B4: projectile trail; passed velocity plus native auto-scroll,
+// independent X/Z velocity jitter, then X/Z position jitter. Its type-5
+// sibling factory consumes a lifetime draw immediately after this seed.
+template<class Random,class Modulo>
+GigraParticleSeed sampleGigralyphProjectileTrail(GigralyphVec position,
+    GigralyphVec velocity,const GigralyphVec& scroll,Random random,Modulo mod) {
+    for(unsigned axis=0;axis<3;++axis)velocity[axis]=formationAdd(velocity[axis],scroll[axis]);
+    for(unsigned axis:{0u,2u})velocity[axis]=formationAdd(velocity[axis],std::int32_t(mod(0x222,random()))-0x111);
+    for(unsigned axis:{0u,2u})position[axis]=formationAdd(position[axis],std::int32_t(random()&0x3fffu)-0x2000);
+    return {position,velocity,5};
+}
 // 06055F18 has different Update callbacks, RNG and gravity by type.
 struct GigraParticleConfig {
     std::uint32_t quad{};
@@ -27,8 +38,10 @@ struct GigraParticleConfig {
 };
 inline GigraParticleConfig gigraParticleConfig(unsigned type) {
     switch(type) {
+    case 0: return {0x060aff8c,0,0x10000,0,false,true};
     case 1: return {0x060b014c,0,0x8000,0x9999,false,true};
     case 2: return {0x060b0248,0,0x9999,0x6666,false,true};
+    case 5: return {0x060aff1c,0,0x10000,0,true,false};
     case 6: case 7: return {0x060aff38u+28u*(type-6),-44,0x10000,0,true,false};
     case 8: return {0x060aff70,-44,0x10000,0,true,false};
     case 11: return {0x060b03d0,0,0x9999,0x6666,false,true};
