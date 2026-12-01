@@ -2,6 +2,8 @@
 
 Updated 2026-12-01 against source HEAD `a657e0998d5a28e5215b1f2cd00c5fd2bb445366` on `feature/field-geometry-cache`. The status table and latest follow-ups supersede older status statements below; retain the earlier trace paragraphs as historical records. Phase 2D is not complete.
 
+For the current resumable Work checkpoint, implementation order, known limitations and build/test expectations, see [GARIL_PHASE2_WORK_HANDOFF.md](GARIL_PHASE2_WORK_HANDOFF.md). The handoff is documentation only and does not change the acceptance state.
+
 ## Scope and acceptance
 
 Azel decides, Lagi implements. Continue native gameplay integration using the original Disc 1 SH-2 code and upstream Azel, with typed host work areas, native resource ownership and existing battle services. Make atomic functional commits on this branch; do not stop for hardware tests at every commit. The next requested hardware-validation boundary is completion of 2D.4. The two 2E fixes are separately scoped and should follow that checkpoint. Do not activate incomplete encounters, fabricate attack behavior, bypass cinematics, or manually award story flags.
