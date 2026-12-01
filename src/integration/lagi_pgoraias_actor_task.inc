@@ -51,6 +51,10 @@ struct LagiPgoraiasActor : s_workAreaTemplateWithCopy<LagiPgoraiasActor> {
         // The remaining 0607DC5A state machine and authored attack callbacks
         // are not dispatched until translated. Keep the loaded pose current.
         stepAnimation(&self->models[0]);
+        if(!lagiGarilMultiRefreshTargets(self->models)){
+            self->link->state=LagiPgoraiasActorLink::State::Failed;
+            self->getTask()->markFinished();
+        }
     }
     static void Draw(LagiPgoraiasActor* self) {
         if(self->link && self->link->task==self &&
@@ -82,7 +86,8 @@ bool lagiCreatePgoraiasActor(s_workAreaCopy* formation,
     std::int32_t facing) {
     if(!formation || !resources || actorIndex>=6 || link.task ||
         link.state!=LagiPgoraiasActorLink::State::Empty)return false;
-    auto* actor=createSubTaskWithCopy<LagiPgoraiasActor>(formation);
+    // 0607E6F0 allocates the scheduled actor beneath the NPC resource task.
+    auto* actor=createSubTaskWithCopy<LagiPgoraiasActor>(resources);
     if(!actor){link.state=LagiPgoraiasActorLink::State::Failed;return false;}
     lagi::tasks::register_work_area_disposer(actor,
         [](void* p){delete static_cast<LagiPgoraiasActor*>(p);});
