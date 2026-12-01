@@ -70,6 +70,7 @@ unsigned char* getVdp1Pointer(unsigned int EA);
 #include <cctype>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <unordered_set>
 #include <unordered_map>
 #include <atomic>
