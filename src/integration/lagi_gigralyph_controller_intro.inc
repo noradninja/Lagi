@@ -1,4 +1,13 @@
 // 06055774: authored intro camera/dialogue, not a skipped battle intro.
+// Parent Update precedes child Update/Delete in the Vita task scheduler.
+// Observe the finished child while still linked, never dereference a stale
+// borrowed work area after the scheduler unlinks its task.
+s_task* findIntroDialogueTask() {
+    if(!introDialogue)return nullptr;
+    for(auto* child=getTask()->m4_pSubTask;child;child=child->m0_pNextTask)
+        if(child->getWorkArea()==introDialogue)return child;
+    return nullptr;
+}
 void resetControllerCameraReferences(s_battleGrid& grid) {
     grid.mE4_currentCameraReferenceCenter=grid.m134_desiredCameraPosition;
     grid.mF0_currentCameraReferenceForward=grid.m140_desiredCameraTarget;
@@ -48,24 +57,29 @@ bool stepControllerIntro(s_battleEngine& engine) {
             if(!engine.m188_flags.m2000)return true;
             introDialogue=createSubTaskWithArg<sFormationIntroEffectTask>(this,g_BTL_A5_2->getSaturnPtr(0x060aefc8));
             if(!introDialogue)return false;
+            lagi::tasks::register_work_area_disposer(introDialogue,[](void* p){delete static_cast<sFormationIntroEffectTask*>(p);});
             ++shared.introPhase;return true;
         }
-        if(!introDialogue || introDialogue->m3_entryIndex<1)return true;
+        if(!findIntroDialogueTask())return false;
+        if(introDialogue->m3_entryIndex<1)return true;
         introEyeOffset[2]=0x14000;
         introEyeRotation[0]=0;introEyeRotation[1]=0x71c71c7;
         introEyeAngularVelocity[0]=-0x2468a;introEyeAngularVelocity[1]=0xb60b6;
         introTargetOffset.zeroize();introTargetRotation.zeroize();introTargetAngularVelocity.zeroize();
         targetSmall();battleEngine_setCurrentCameraPositionPointer(&engine.m418);
         battleEngine_resetCameraInterpolation();shared.introPhase=5;return true;
-    case 5:
+    case 5: {
         advanceControllerAngles(introEyeRotation,introEyeAngularVelocity);
         if(introEyeRotation[0].asS32()<-0x2000000)introEyeAngularVelocity[0]=0;
         if(introEyeOffset[2].asS32()<0x3c000)
             introEyeOffset[2]=lagi::formationAdd(introEyeOffset[2].asS32(),0x199);
         targetSmall();
-        if(introDialogue && !introDialogue->getTask()->isFinished())return true;
+        auto* task=findIntroDialogueTask();
+        if(!task)return false; // missed/aborted dialogue is not a completed intro
+        if(!task->isFinished())return true;
         introDialogue=nullptr;battleEngine_restoreCameraDefault();
         engine.m188_flags.m100_attackAnimationFinished=1;++shared.introPhase;return true;
+    }
     case 6:displayFormationName(0,1,11);++shared.introPhase;return true;
     case 7:mode=1;shared.introPhase=0;return true;
     default:return true;
