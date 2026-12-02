@@ -27,6 +27,7 @@
 #include "lagi/garil_gigralyph_initial_models.h"
 #include "lagi/native_task_disposal.h"
 #include "lagi/native_linked_task_lookup.h"
+#include "lagi/native_gigralyph_fault_cleanup.h"
 #include "lagi/native_battle_target_storage.h"
 #include "heap.h"
 #include "commonOverlay.h"
@@ -600,7 +601,7 @@ struct LagiGigralyphConstruction : s_workAreaTemplateWithCopy<LagiGigralyphConst
     npcFileDeleter* resource{};
     LagiGigralyphLargeActor* large{};
     LagiGigraSmallActor* small{};
-    bool failed{};
+    bool failed{},failureContained{};
     sVec3_FP introEyeOffset{},introEyeVelocity{},introEyeRotation{},introEyeAngularVelocity{};
     sVec3_FP introTargetOffset{},introTargetVelocity{},introTargetRotation{},introTargetAngularVelocity{};
     s16 introTimers[2]{};
@@ -669,13 +670,19 @@ struct LagiGigralyphConstruction : s_workAreaTemplateWithCopy<LagiGigralyphConst
         if(self->failed)self->shared.fault=true;
         if(!self->stepControllerNativeFrame(*engine)) {
             self->failed=self->shared.fault=true;
-            // Intro dialogue is a controller child, not a slot-8 child.
-            // Do not leave it updating during resource-only fault cleanup.
-            lagi::tasks::cancelLinkedWorkArea(self->introDialogue,lagi::tasks::find_linked_work_area_task);
-            if(self->resource) {
-                self->resource->getTask()->markFinished();
-                self->resource=nullptr;
-            }
+            lagi::containGigralyphFault(self->failureContained,
+                [&] {
+                    if(overlay->m8_gridTask && overlay->m10_inBattleDebug &&
+                       lagi::gigralyphOwnsFaultCamera(*engine,self->mode,self->shared.introPhase)) {
+                        battleEngine_restoreCameraDefault();
+                        battleEngine_resetBattleCameraPreset();
+                        self->resetControllerCameraReferences(*overlay->m8_gridTask);
+                    }
+                },
+                [&] {lagi::tasks::cancelLinkedWorkArea(self->introDialogue,lagi::tasks::find_linked_work_area_task);},
+                [&] {lagi::tasks::cancelLinkedWorkArea(self->resource,lagi::tasks::find_linked_work_area_task);},
+                [&] {PDS_Log("[GarilGigralyph] initialization/runtime failure mode=%u form=%u command=%u intro=%u; holding encounter without victory\n",
+                    unsigned(self->mode),unsigned(self->shared.form),unsigned(self->shared.command),unsigned(self->shared.introPhase));});
         }
     }
     static TypedTaskDefinition* getTypedTaskDefinition() {
@@ -693,10 +700,8 @@ struct LagiGigralyphConstruction : s_workAreaTemplateWithCopy<LagiGigralyphConst
     if(!task)return nullptr;
     lagi::tasks::register_work_area_disposer(task,[](void* p){delete static_cast<LagiGigralyphConstruction*>(p);});
     task->failed=!task->initialize(*gBattleManager->m10_battleOverlay->m4_battleEngine);
-    if(task->failed && task->resource) {
-        task->resource->getTask()->markFinished();
-        task->resource=nullptr;
-    }
+    if(task->failed)
+        lagi::tasks::cancelLinkedWorkArea(task->resource,lagi::tasks::find_linked_work_area_task);
     return task;
 }
 }
