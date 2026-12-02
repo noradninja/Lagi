@@ -1,6 +1,6 @@
 # Garil phase 2 — implementation checkpoint and remaining work
 
-Updated 2026-12-02 at source checkpoint `0323f8d` on `feature/field-geometry-cache`. The current table and latest follow-ups supersede historical statements below. Phase 2D is not complete.
+Updated 2026-12-02 at source checkpoint `49886ff` on `feature/field-geometry-cache`. The current table and latest follow-ups supersede historical statements below. Phase 2D is not complete.
 
 For the current resumable Work checkpoint, implementation order, known limitations and build/test expectations, see [GARIL_PHASE2_WORK_HANDOFF.md](GARIL_PHASE2_WORK_HANDOFF.md). The handoff records current implementation boundaries, validation and exact resume/build instructions.
 
@@ -16,7 +16,7 @@ Azel decides, Lagi implements. Continue native gameplay integration using the or
 | 2D.1 Pgoraias | Native dispatch connected; actual Release Vita compile/link/package passed; hardware gameplay validation outstanding |
 | 2D.2 Gigralyph/Gigra | Live actors, commands and scheduled controller implemented; target lifetime, gun/laser selection guards and camera fault containment connected; original factory enabled at 077532d in native builds; full integration build/regression and gameplay acceptance outstanding |
 | 2D.3 Lathum | Original death mode/target layout audited; meter lifetime correction and original-data death fixture passed; retain existing phase2 host activity guard pending hardware parity |
-| 2D.4 Victory/progression | Original growth-route predicate, staged level and award table decoded/tested; growth task and dispatcher/return integration outstanding |
+| 2D.4 Victory/progression | Original route, staged level, award table, eleven-subphase growth timeline and 349-frame camera tracks decoded/tested; live resource/morph/camera hooks and dispatcher/return integration outstanding |
 | 2E.1 Tornado cutscene BGM | Pending |
 | 2E.2 Shared field debris gravity | Pending |
 | 2F Full hardware validation | Pending; first 2D hardware gate follows 2D.4 |
@@ -572,3 +572,8 @@ Activation is a source milestone, not 2D.2 gameplay acceptance. Before the final
 09e88a3: native death routine06055A4C and update06055EF8 traced against original BTL_A5_3.PRG. Normal death gates/timers retained (240 signed counter expires after241 decrements; camera restore and engine100, then15 hide). All 13 damageable group targets retired; core11 hotpoints disabled. Host phase2 activity-until-hide guard differs from original phase2 no-count behavior; intentionally retained pending real scheduler/engine and hardware acceptance. Detached dragon-owned defeated meter safely, preserving reward bits9; missing/finished meter fails closed with running activity. Actual production death callback fixture passed ASan/UBSan with original PRG and controlled services. Other init/camera/dialogue/ring and teardown checks remain.
 
 0323f8d: original BTL_A3 06061318 selects five exact growth encounters including Gigralyph11/0, not Lathum12/0 or Pgoraias1/15. Special branch stages next level capped7 and unlocks original item table060A96CC; helper and original-data fixture passed, but live result task still missing. Ordinary return remains unchanged. See GARIL_BOSS_VICTORY_AUDIT.md latest follow-up for exact callbacks and next implementation order. Next primary work2D.4 native 06060D7C growth task, then dispatcher and actual field/story return. No new full Vita build or hardware execution; no intermediate hardware test requested.
+
+
+### 2026-12-02: original growth timeline and camera resources
+
+404bf73 implements original 06060D7C timeline in a hook-based helper: phase0/1/2 resource gates, phase3 shared counter and eleven subphases, pulses at3/46/91/136, 40/80-update morph weights, growth effect at180, replacement and commit gated separately, followup340, camera restore346, phase4 old counter>90 exit (92 passes). Late host load that misses exact followup fails closed; no live task hooks yet. 49886ff decodes actual MDLCHG.MCB key4, 349 authored eye/target/roll samples with signed scaling and bounds checks. Both tested exact blobs passed C++17 ASan/UBSan using original PRG/MCB. See GARIL_BOSS_VICTORY_AUDIT.md latest section for 1ST_READ temporary resource allocation, readiness latch, morph and commit trace. Next connect typed temporary model/pose/texture ownership and native camera/visual/stat hooks; original result dispatcher remains unchanged. No full Vita build or hardware test.
