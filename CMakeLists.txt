@@ -2603,6 +2603,10 @@ p_workArea lagiAzelCreateNativeMenuCover(p_workArea parent,
   endif()
 
  elseif(relative_path STREQUAL "battle/gunShotRootTask.cpp")
+  if(LAGI_BATTLE_NATIVE_BUILD)
+   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_gun_target_snapshot.cmake")
+   include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_gun_target_snapshot.cmake")
+  endif()
   # Gunshot draw tasks provide the moving segment head and weapon-specific
   # native VDP1 Gouraud table. Avoid weapon-based hardcoded RGB choices.
   set(source_text "#include \"lagi/lagi_render_bridge.h\"\n#include <cstdint>\n${source_text}")
@@ -5197,6 +5201,10 @@ ${source_text}")
     source_text "${source_text}")
   endforeach()
  elseif(relative_path STREQUAL "battle/battleEngine.cpp" AND LAGI_BATTLE_NATIVE_BUILD)
+  if(LAGI_BATTLE_NATIVE_BUILD)
+   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_gun_target_snapshot.cmake")
+   include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_gun_target_snapshot.cmake")
+  endif()
   # Report transition edges only, not each battle frame.
   # The generated Azel source has already rewritten PDS.h to the Vita
   # prelude, so the original include is no longer a reliable anchor.
