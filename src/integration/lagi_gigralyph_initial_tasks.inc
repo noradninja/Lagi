@@ -26,6 +26,8 @@
 #include "kernel/vdp1Allocator.h"
 #include "lagi/garil_gigralyph_initial_models.h"
 #include "lagi/native_task_disposal.h"
+#include "lagi/native_battle_target_storage.h"
+#include "heap.h"
 #include "commonOverlay.h"
 #include "battle/battleEngine.h"
 #include "battle/battleEnemyLifeMeter.h"
@@ -44,18 +46,27 @@ void playAnimationGenericSub1(s_3dModel*);
 u32 updateAndInterpolateAnimation(s_3dModel*);
 
 namespace {
+template<std::size_t Count>
+using GigralyphBattleTargets=lagi::BattleTargetStorage<sBattleTargetable,sVec3_FP,Count>;
+template<std::size_t Count>
+GigralyphBattleTargets<Count>* allocateGigralyphBattleTargets() {
+    auto* overlay=gBattleManager?gBattleManager->m10_battleOverlay:nullptr;
+    return lagi::allocateBattleTargetStorage<GigralyphBattleTargets<Count>>(overlay,
+        [](s_workArea* owner,std::size_t bytes){return allocateHeapForTask(owner,static_cast<u32>(bytes));});
+}
 struct LagiGigralyphTargetGroup {
-    // Stable storage: never move a registered group, or resize its arrays.
+    // Gun/laser/cursor tasks borrow these addresses outside the actor tree.
+    // Retain both records and positions until the overlay task heap drains.
     // Native +2F0/+300/+310 are separate buffers; +320 holds their count.
-    std::array<sBattleTargetable,6> records{};
-    std::array<sVec3_FP,6> positions{};
+    sBattleTargetable* records{};
+    sVec3_FP* positions{};
     std::array<s16,6> hitValues{};
     lagi::GigralyphInitialTargetGroup data{};
     unsigned registered{};
     bool retired{};
 
     bool validate(const s_3dModel& model,const lagi::GigralyphInitialTargetGroup& group) const {
-        if(registered || retired || group.count>records.size() || !model.m40)return false;
+        if(registered || records || retired || group.count>6 || !model.m40)return false;
         for(unsigned i=0;i<group.count;++i) {
             const auto& t=group.entries[i];
             if(t.bone>=model.m40->size() || t.bone>=model.m44_hotpointData.size())return false;
@@ -70,6 +81,9 @@ struct LagiGigralyphTargetGroup {
     bool registerTargets(s_workAreaCopy* actor,s_battleEngine& engine,s_3dModel& model,
                          const lagi::GigralyphInitialTargetGroup& group,bool large) {
         if(!validate(model,group))return false;
+        auto* storage=allocateGigralyphBattleTargets<6>();
+        if(!storage)return false;
+        records=storage->records.data();positions=storage->positions.data();
         data=group;
         for(unsigned i=0;i<data.count;++i) {
             const auto& t=data.entries[i];
@@ -86,8 +100,8 @@ struct LagiGigralyphTargetGroup {
         }
         model.m50_targetBoneCount=model.m12_numBones;
         model.m52_targetableCount=static_cast<u16>(registered);
-        model.m54_targetables=records.data();
-        model.m58_targetablePositions=positions.data();
+        model.m54_targetables=records;
+        model.m58_targetablePositions=positions;
         return true;
     }
     bool refresh(const s_3dModel& model) {
