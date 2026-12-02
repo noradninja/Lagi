@@ -1,7 +1,7 @@
-// 06054078 owns the two actor tasks and NPC slot 8. Partial runtime:
-// do not connect this entry to BTL_A5_2_data until the actor/controller
-// updates, draw paths, meter transitions and scripted result are integrated.
+// 06054078 owns the two actor tasks and NPC slot 8. Native dispatch
+// uses the authored row only; source activation is not hardware acceptance.
 #include "lagi/garil_gigralyph_initial_targets.h"
+#include "lagi/garil_gigralyph_factory.h"
 #include "lagi/garil_gigralyph_form_targets.h"
 #include <memory>
 #include "lagi/native_two_model_morph.h"
@@ -606,6 +606,8 @@ struct LagiGigralyphConstruction : s_workAreaTemplateWithCopy<LagiGigralyphConst
     sVec3_FP introTargetOffset{},introTargetVelocity{},introTargetRotation{},introTargetAngularVelocity{};
     s16 introTimers[2]{};
     sFormationIntroEffectTask* introDialogue{};
+    u32 formationArgument{}; // native +64
+    u8 formationIndex{}; // native +18
     u8 mode{}; // native controller +70
 #include "lagi_gigralyph_controller_completion.inc"
 #include "lagi_gigralyph_controller_form1.inc"
@@ -691,17 +693,23 @@ struct LagiGigralyphConstruction : s_workAreaTemplateWithCopy<LagiGigralyphConst
     }
 };
 
-// Internal scheduled encounter seam. Do not expose public overlay dispatch
-// until the remaining task/resource lifetime audit and integration checks pass.
-[[maybe_unused]] LagiGigralyphConstruction* createGigralyphConstructionTasks(s_workAreaCopy* owner) {
+} // internal task types
+
+s_workAreaCopy* lagiCreateGigralyphFormation(s_workAreaCopy* owner,u32 argument,u32 rowIndex) {
     if(!owner || !gBattleManager || !gBattleManager->m10_battleOverlay ||
        !gBattleManager->m10_battleOverlay->m4_battleEngine)return nullptr;
     auto* task=createSubTaskWithCopy<LagiGigralyphConstruction>(owner);
     if(!task)return nullptr;
     lagi::tasks::register_work_area_disposer(task,[](void* p){delete static_cast<LagiGigralyphConstruction*>(p);});
-    task->failed=!task->initialize(*gBattleManager->m10_battleOverlay->m4_battleEngine);
+    task->formationArgument=argument;
+    task->formationIndex=static_cast<u8>(rowIndex);
+    auto& engine=*gBattleManager->m10_battleOverlay->m4_battleEngine;
+    // Failure still creates a scheduled controller to retain activity.
+    const bool valid=g_BTL_A5_2 && engine.m3B0_subBattleId==0 && engine.m3CC &&
+        lagi::gigralyphFactoryArgumentsValid(argument,rowIndex,
+            [](u32 ea){return readSaturnU32(g_BTL_A5_2->getSaturnPtr(ea));});
+    task->failed=!valid || !task->initialize(engine);
     if(task->failed)
         lagi::tasks::cancelLinkedWorkArea(task->resource,lagi::tasks::find_linked_work_area_task);
     return task;
-}
 }
