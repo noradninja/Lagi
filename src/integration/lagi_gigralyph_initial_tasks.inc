@@ -586,12 +586,17 @@ struct LagiGigralyphConstruction : s_workAreaTemplateWithCopy<LagiGigralyphConst
     LagiGigralyphLargeActor* large{};
     LagiGigraSmallActor* small{};
     bool failed{};
+    sVec3_FP introEyeOffset{},introEyeVelocity{},introEyeRotation{},introEyeAngularVelocity{};
+    sVec3_FP introTargetOffset{},introTargetVelocity{},introTargetRotation{},introTargetAngularVelocity{};
+    s16 introTimers[2]{};
+    sFormationIntroEffectTask* introDialogue{};
     u8 mode{}; // native controller +70
 #include "lagi_gigralyph_controller_completion.inc"
 #include "lagi_gigralyph_controller_form1.inc"
 #include "lagi_gigralyph_controller_form2.inc"
 #include "lagi_gigralyph_controller_form3.inc"
 #include "lagi_gigralyph_controller_form4.inc"
+#include "lagi_gigralyph_controller_intro.inc"
 
     bool initialize(s_battleEngine& engine) {
         if(!gCommonFile || unsigned(engine.m22C_dragonCurrentQuadrant)>=4)return false;

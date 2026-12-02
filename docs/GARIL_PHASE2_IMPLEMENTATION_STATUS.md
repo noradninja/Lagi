@@ -1,8 +1,8 @@
 # Garil phase 2 — implementation checkpoint and remaining work
 
-Updated 2026-12-01 against source HEAD `a657e0998d5a28e5215b1f2cd00c5fd2bb445366` on `feature/field-geometry-cache`. The status table and latest follow-ups supersede older status statements below; retain the earlier trace paragraphs as historical records. Phase 2D is not complete.
+Updated 2026-12-02 at the intro checkpoint following `931880b` on `feature/field-geometry-cache`. The current table and latest follow-ups supersede historical statements below. Phase 2D is not complete.
 
-For the current resumable Work checkpoint, implementation order, known limitations and build/test expectations, see [GARIL_PHASE2_WORK_HANDOFF.md](GARIL_PHASE2_WORK_HANDOFF.md). The handoff is documentation only and does not change the acceptance state.
+For the current resumable Work checkpoint, implementation order, known limitations and build/test expectations, see [GARIL_PHASE2_WORK_HANDOFF.md](GARIL_PHASE2_WORK_HANDOFF.md). The handoff records current implementation boundaries, validation and exact resume/build instructions.
 
 ## Scope and acceptance
 
@@ -13,8 +13,8 @@ Azel decides, Lagi implements. Continue native gameplay integration using the or
 | 1A–D field geometry, ruin switches, tornado | Previously accepted on hardware |
 | 2A–B Pludger variants 11–13 | Native dispatch implemented; subbattle 12 startup and battle/field return previously observed; full attack and variant parity open |
 | 2C Hopper debris | Source fixes and Release compilation previously reported; visual acceptance open |
-| 2D.1 Pgoraias | Source-level native dispatch connected; Vita build and gameplay validation outstanding |
-| 2D.2 Gigralyph/Gigra | Internal construction, initial-form Draw and small actor Update connected; large ambient effects, damage accounting and command-13 timing implemented in partial adapters; live large Update, controller modes and scripted sequence outstanding |
+| 2D.1 Pgoraias | Native dispatch connected; actual Release Vita compile/link/package passed; hardware gameplay validation outstanding |
+| 2D.2 Gigralyph/Gigra | Live large/small actor paths and native commands implemented; intro and all controller decision methods compiled/tested; scheduled controller integration and lifetime audit outstanding; public factory disabled |
 | 2D.3 Lathum | Existing native implementation; source audit performed, behavioral audit outstanding |
 | 2D.4 Victory/progression | Missing boss result callback identified; implementation outstanding |
 | 2E.1 Tornado cutscene BGM | Pending |
@@ -524,3 +524,7 @@ Ported 06054A84 including side-animation command14 priority before the intro gat
 ### 2026-12-01: final-form controller attack and death selection
 
 Ported 06054ED2: signal4 schedules authored command15 in engine mode2/controller mode5; it does not retire actors or claim victory. Early phase uses original AEF34 movement with 60/90 durations and FF cadence, then native command11/8 quadrant choice. Later FB-controlled phase retains signed F8 dwell, exact random threshold ranges, native forced-movement service and ready-counter writes. Strict original-PRG-backed fixture covers all movement-table entries/sentinel, cadence/quadrants, random boundary values, dwell escape and death-signal priority. Shared movement form2 regression passes after duration parameterization. Release Vita compile/link/SELF/VPK passes. All four active-form decision methods now exist; authored intro and scheduled controller integration/lifetime audit remain before public activation.
+
+### 2026-12-02: authored intro checkpoint and current handoff
+
+Ported controller intro06055774: original camera-task cancellation, engine mode2 readiness gates, target rotation, native formation dialogue at060AEFC8, entry-index handoff to the small actor, pitch/zoom progression, native restore and formation-name display. Camera references use engine-owned418/424 storage. Strict original-PRG-backed controlled-service fixture and actual Release Vita compile/link/VELF/SELF/VPK passed. This intro method is not yet called by the controller's scheduled Update; public factory stays disabled. Current handoff now replaces the obsolete starting snapshot and lists scheduling/lifetime audit, Lathum audit and boss results/progression as remaining. No hardware acceptance or completed2D claim.
