@@ -81,10 +81,13 @@ bool createGigralyphVolleyProjectile(LagiGigralyphVolley* monitor,unsigned index
         task->getTask()->markFinished();return false;
     }
     stepAnimation(&task->model);
-    initTargetable(&task->target,task,&task->targetPosition,0x1000,0xf0000000u,0,0,10);
+    auto* storage=allocateGigralyphBattleTargets<1>();
+    if(!storage){task->getTask()->markFinished();return false;}
+    task->target=storage->records.data();task->targetPosition=storage->positions.data();
+    initTargetable(task->target,task,task->targetPosition,0x1000,0xf0000000u,0,0,10);
     auto* engine=gBattleManager->m10_battleOverlay->m4_battleEngine;
     for(const auto& e:engine->m49C_enemies)
-        if(e.m0_isActive!=-1 && e.m4_targetable==&task->target){task->registered=true;break;}
+        if(e.m0_isActive!=-1 && e.m4_targetable==task->target){task->registered=true;break;}
     if(!task->registered){task->getTask()->markFinished();return false;}
     return true;
 }

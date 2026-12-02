@@ -4,11 +4,12 @@ struct LagiGigralyphVolleyProjectile : s_workAreaTemplateWithCopy<LagiGigralyphV
     LagiGigralyphVolleyProjectile** handle{};
     s16* completed{};
     s_3dModel model{};
-    sBattleTargetable target{};
+    sBattleTargetable* target{}; // backing storage belongs to the battle overlay
     sBattleTargetable* dragonTarget{};
     const sVec3_FP* source{};
     const sVec3_FP* dragonPosition{};
-    sVec3_FP position{},rotation{},offset{},velocity{},acceleration{},angularVelocity{},targetPosition{};
+    sVec3_FP position{},rotation{},offset{},velocity{},acceleration{},angularVelocity{};
+    sVec3_FP* targetPosition{};
     sVec2_FP desiredAngles{};
     s32 spread{},flags{};s16 timer{},meshFrame{};u8 phase{};bool registered{};
     void advanceMesh() {meshFrame=lagi::gigralyphSignedWord(meshFrame+1);if(meshFrame>=20)meshFrame=0;}
@@ -16,7 +17,7 @@ struct LagiGigralyphVolleyProjectile : s_workAreaTemplateWithCopy<LagiGigralyphV
         for(unsigned i=0;i<3;++i)position[i]=lagi::formationAdd((*source)[i].asS32(),
             interpolate?lagi::formationMultiply(spread,offset[i].asS32()):offset[i].asS32());
     }
-    void retireTarget(){if(registered && !(target.m50_flags&0x40000u))deleteTargetable(&target); }
+    void retireTarget(){if(registered && target && !(target->m50_flags&0x40000u))deleteTargetable(target); }
     void enterBurst() {phase=3;retireTarget();m_DrawMethod=nullptr;}
     bool burst() {
         playSystemSoundEffect(0x67);
@@ -33,7 +34,7 @@ struct LagiGigralyphVolleyProjectile : s_workAreaTemplateWithCopy<LagiGigralyphV
         *completed=lagi::gigralyphSignedWord(*completed+1);phase=4;return true;
     }
     bool step() {
-        if(!actor || !actor->shared || !completed || !source || !dragonPosition || !dragonTarget)return false;
+        if(!actor || !actor->shared || !completed || !source || !dragonPosition || !dragonTarget || !target || !targetPosition)return false;
         auto* overlay=gBattleManager->m10_battleOverlay;
         advanceMesh();
         switch(phase) {
@@ -50,7 +51,7 @@ struct LagiGigralyphVolleyProjectile : s_workAreaTemplateWithCopy<LagiGigralyphV
                 for(unsigned i=0;i<3;++i)acceleration[i]=lagi::formationSubtract(
                     lagi::formationSubtract((*dragonPosition)[i].asS32(),position[i].asS32())>>13,velocity[i].asS32()>>6);
                 timer=128;
-            } else if(target.m50_flags&0x80000) {target.m50_flags&=~0x80000u;enterBurst();}
+            } else if(target->m50_flags&0x80000) {target->m50_flags&=~0x80000u;enterBurst();}
             else if(actor->shared->form==2 || actor->shared->form==4)enterBurst();
             break;
         case 2: {
@@ -64,7 +65,7 @@ struct LagiGigralyphVolleyProjectile : s_workAreaTemplateWithCopy<LagiGigralyphV
             }
             sVec3_FP contact;
             // Original consumes the target system's previous-pass view spheres.
-            if(lagiBattleViewContactPoint(target.m40,target.m4C,dragonTarget->m40,dragonTarget->m4C,contact)) {
+            if(lagiBattleViewContactPoint(target->m40,target->m4C,dragonTarget->m40,dragonTarget->m4C,contact)) {
                 applyDamageToDragon(*dragonTarget,9+performModulo2(3,randomNumber()),contact,1,velocity,0);
                 retireTarget();
                 if(overlay->m18_dragon->m1C0_statusModifiers&0x400){enterBurst();break;}
@@ -92,7 +93,7 @@ struct LagiGigralyphVolleyProjectile : s_workAreaTemplateWithCopy<LagiGigralyphV
         }
         default:break;
         }
-        transformAndAddVecByCurrentMatrix(&position,&targetPosition);return true;
+        transformAndAddVecByCurrentMatrix(&position,targetPosition);return true;
     }
     static void Update(LagiGigralyphVolleyProjectile* self) {
         if(!self->step()){self->actor->shared->fault=true;self->getTask()->markFinished();}

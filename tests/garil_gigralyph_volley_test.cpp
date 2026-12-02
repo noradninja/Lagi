@@ -1,6 +1,7 @@
 #include "lagi/garil_gigralyph_ambient.h"
 #include "lagi/garil_gigralyph_commands.h"
 #include "lagi/garil_gigralyph_volley_motion.h"
+#include "lagi/native_battle_target_storage.h"
 #include <cassert>
 #include <vector>
 #include <fstream>
@@ -24,6 +25,9 @@ struct s_3dModel{struct Point{};std::vector<sHotpointBundle> m_hotpointBundles;s
 static lagi::GigralyphVec readGigralyphVector(const sVec3_FP& v){return {v[0].v,v[1].v,v[2].v};}
 static sVec3_FP writeGigralyphVector(const lagi::GigralyphVec& v){return {v[0],v[1],v[2]};}
 struct sBattleTargetable{sVec3_FP m40,m10_position;s32 m4C=0x1000;u32 m50_flags{};bool retired{};};
+template<std::size_t Count>
+using GigralyphBattleTargets=lagi::BattleTargetStorage<sBattleTargetable,sVec3_FP,Count>;
+template<std::size_t Count>static GigralyphBattleTargets<Count>* allocateGigralyphBattleTargets(){return nullptr;}
 struct Entry{int m0_isActive=-1;sBattleTargetable* m4_targetable{};};
 struct Engine{sVec3_FP m1A0_battleAutoScrollDelta;unsigned m22C_dragonCurrentQuadrant{};std::array<Entry,128> m49C_enemies;struct{bool m100_attackAnimationFinished{};}m188_flags;};struct Dragon{sVec3_FP m8_position;sBattleTargetable m8C;u32 m1C0_statusModifiers{};};
 struct Overlay{Engine* m4_battleEngine;Dragon* m18_dragon;};struct Manager{Overlay* m10_battleOverlay;}manager;static auto* gBattleManager=&manager;
@@ -99,18 +103,19 @@ int main(int argc,char** argv){
  assert((acceleration==V{0,0,0}));
  Engine engine;Dragon dragon;Overlay overlay{&engine,&dragon};manager.m10_battleOverlay=&overlay;
  LagiGigralyphLargeActor actor;sVec3_FP source;dragon.m8C.m10_position={0x40000,0,0};dragon.m8_position={0x80000,0,0};s16 completed=0;
- auto init=[&](LagiGigralyphVolleyProjectile& p){p.actor=&actor;p.completed=&completed;p.source=&source;p.dragonTarget=&dragon.m8C;p.dragonPosition=&dragon.m8C.m10_position;p.registered=true;};
+ std::array<GigralyphBattleTargets<1>,3> storage{};unsigned storageIndex=0;
+ auto init=[&](LagiGigralyphVolleyProjectile& p){auto& backing=storage.at(storageIndex++);p.target=backing.records.data();p.targetPosition=backing.positions.data();p.actor=&actor;p.completed=&completed;p.source=&source;p.dragonTarget=&dragon.m8C;p.dragonPosition=&dragon.m8C.m10_position;p.registered=true;};
  LagiGigralyphVolleyProjectile p;init(p);p.offset={1000,0,0};
  for(unsigned i=0;i<51;++i){assert(p.step());assert(p.phase==0);}
  assert(p.spread>0x10000);assert(p.step()&&p.phase==1&&p.spread==0x10000&&p.timer==240&&p.meshFrame==3);
  assert(p.step()&&p.phase==1&&p.position[0].v==1000);
  p.flags=0x8000000;assert(p.step()&&p.phase==2&&p.timer==128&&p.velocity[0].v==0);
  assert(p.step()&&p.phase==2&&p.timer==127);
- LagiGigralyphVolleyProjectile killed;init(killed);killed.phase=1;killed.target.m50_flags=0x80000;
- assert(killed.step()&&killed.phase==3&&killed.target.retired&&!(killed.target.m50_flags&0x80000));
+ LagiGigralyphVolleyProjectile killed;init(killed);killed.phase=1;killed.target->m50_flags=0x80000;
+ assert(killed.step()&&killed.phase==3&&killed.target->retired&&!(killed.target->m50_flags&0x80000));
  const auto draws=rngCalls;assert(killed.step()&&killed.phase==4&&completed==1&&particles.size()==10&&rngCalls==draws+30);
  assert(killed.step()&&killed.getTask()->done);
- LagiGigralyphVolleyProjectile* handle=&killed;killed.handle=&handle;LagiGigralyphVolleyProjectile::Delete(&killed);assert(!handle);
+ LagiGigralyphVolleyProjectile* handle=&killed;killed.handle=&handle;LagiGigralyphVolleyProjectile::Delete(&killed);assert(!handle && storage[1].records[0].retired && killed.target==storage[1].records.data());
  LagiGigralyphVolleyProjectile attached;init(attached);attached.phase=2;attached.timer=100;collide=true;
  assert(attached.step()&&attached.phase==5&&hits==1&&attached.position[0].v==0x80000);
  attached.timer=-1;assert(attached.step()&&attached.phase==3&&hits==2&&attached.position[0].v==0x80000);
