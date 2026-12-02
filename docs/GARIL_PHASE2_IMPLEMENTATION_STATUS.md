@@ -1,6 +1,6 @@
 # Garil phase 2 — implementation checkpoint and remaining work
 
-Updated 2026-12-02 at the intro checkpoint following `931880b` on `feature/field-geometry-cache`. The current table and latest follow-ups supersede historical statements below. Phase 2D is not complete.
+Updated 2026-12-02 at source checkpoint `04093f2` on `feature/field-geometry-cache`. The current table and latest follow-ups supersede historical statements below. Phase 2D is not complete.
 
 For the current resumable Work checkpoint, implementation order, known limitations and build/test expectations, see [GARIL_PHASE2_WORK_HANDOFF.md](GARIL_PHASE2_WORK_HANDOFF.md). The handoff records current implementation boundaries, validation and exact resume/build instructions.
 
@@ -14,7 +14,7 @@ Azel decides, Lagi implements. Continue native gameplay integration using the or
 | 2A–B Pludger variants 11–13 | Native dispatch implemented; subbattle 12 startup and battle/field return previously observed; full attack and variant parity open |
 | 2C Hopper debris | Source fixes and Release compilation previously reported; visual acceptance open |
 | 2D.1 Pgoraias | Native dispatch connected; actual Release Vita compile/link/package passed; hardware gameplay validation outstanding |
-| 2D.2 Gigralyph/Gigra | Live large/small actor paths and native commands implemented; intro and all controller decision methods compiled/tested; scheduled controller integration and lifetime audit outstanding; public factory disabled |
+| 2D.2 Gigralyph/Gigra | Live actor paths, native commands and scheduled controller dispatch implemented; intro and volley lifetime corrections committed; remaining lifetime audit and regression/build checks outstanding; public factory disabled |
 | 2D.3 Lathum | Existing native implementation; source audit performed, behavioral audit outstanding |
 | 2D.4 Victory/progression | Missing boss result callback identified; implementation outstanding |
 | 2E.1 Tornado cutscene BGM | Pending |
@@ -528,3 +528,14 @@ Ported 06054ED2: signal4 schedules authored command15 in engine mode2/controller
 ### 2026-12-02: authored intro checkpoint and current handoff
 
 Ported controller intro06055774: original camera-task cancellation, engine mode2 readiness gates, target rotation, native formation dialogue at060AEFC8, entry-index handoff to the small actor, pitch/zoom progression, native restore and formation-name display. Camera references use engine-owned418/424 storage. Strict original-PRG-backed controlled-service fixture and actual Release Vita compile/link/VELF/SELF/VPK passed. This intro method is not yet called by the controller's scheduled Update; public factory stays disabled. Current handoff now replaces the obsolete starting snapshot and lists scheduling/lifetime audit, Lathum audit and boss results/progression as remaining. No hardware acceptance or completed2D claim.
+
+
+### 2026-12-02: scheduled controller and first lifetime corrections
+
+Source commits 4a3c49c, 1f17e50, 04093f2. Verified the original BTL_A5_2.PRG SHA256 4b08807b7fdd8ebf1ab06c593b6c19e6756d8b333e15a5ffa1e1e9114ef48578. Controller 06054122 now publishes one formation count before dispatch, calls existing intro/mode1 form0..4/mode3/mode5 callbacks, and mode4 waits for engine flag20 clear (06064A42). Native F7 initial quadrant seeded alongside the mirror. Failure retains activity rather than falsely completing battle. Original debug tail omitted, unmatched mode/form no-op preserved. Public factory remains disabled.
+
+Vita task scheduler calls parent Update before children and uses two-pass deletion. Intro now locates its borrowed dialogue task in the live child list before dereferencing; missing/unlinked dialogue fails closed, and exact typed work area is registered for disposal. Volley monitor previously lived under controller while its actor/VRAM borrowers lived under NPC8; on resource-only fault cleanup the monitor could remain scheduled after resource deletion. Moved monitor to actor sibling under NPC8 (native projectile children stay under monitor; emitted sibling effects stay under resource). Existing allocation failure and RNG order retained.
+
+Validation: actual newly added controller dispatcher fixture (all 65,536 mode/form combinations and PRG branch/literal checks), updated intro fixture (original PRG and controlled service/child list stubs, including deliberately expired work area), and new volley owner factory fixture (controlled allocation success, failure, partial child failure) compiled with C++17 -Wall -Wextra -Werror -fsanitize=address,undefined -no-pie and passed. Verified exact tested helper/fixture Git blobs before advancing. Existing broad volley fixture updated for new sibling factory but not rerun. No new full Vita compile/link/package here; prior Release result applies to d48694e, not these commits. No actual scheduler/encounter execution or hardware acceptance.
+
+Remaining before dispatch: audit target registry and cursor/laser borrowers through actor/volley two-pass teardown, target flag transitions, meter pointers/rewards, camera/dialogue cancellation on faults, resource cleanup and child ordering. Ensure failure containment cannot leave other borrowers live. Then public 06054078 factory bridge, full build/regressions, 2D.3 Lathum and 2D.4 result/return integration. No intermediate user hardware test.
