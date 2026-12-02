@@ -597,13 +597,14 @@ struct LagiGigralyphConstruction : s_workAreaTemplateWithCopy<LagiGigralyphConst
 #include "lagi_gigralyph_controller_form3.inc"
 #include "lagi_gigralyph_controller_form4.inc"
 #include "lagi_gigralyph_controller_intro.inc"
+#include "lagi_gigralyph_controller_update.inc"
 
     bool initialize(s_battleEngine& engine) {
         if(!gCommonFile || unsigned(engine.m22C_dragonCurrentQuadrant)>=4)return false;
         if(!lagiAcquireGigralyphResources(this,rig,resource) ||
            !lagi::readGigralyphInitialTargets(rig,[](u32 ea){return readSaturnU32(g_BTL_A5_2->getSaturnPtr(ea));},targetData))return false;
         shared.controller=this;
-        shared.quadrant=engine.m22C_dragonCurrentQuadrant;
+        shared.f7=shared.quadrant=engine.m22C_dragonCurrentQuadrant; // native +F7 at 060540EE
         // 060540FC loads word at 00201858+2; the large meter later sets
         // this to COMMON enemy 24's HP. Do not invent a starting HP here.
         shared.largeHP=readSaturnS16(gCommonFile->getSaturnPtr(0x0020185A));
@@ -647,14 +648,16 @@ struct LagiGigralyphConstruction : s_workAreaTemplateWithCopy<LagiGigralyphConst
         return true;
     }
     static void Update(LagiGigralyphConstruction* self) {
-        // Incomplete construction path is never dispatched. Hold the
-        // formation count if exercised by a diagnostic; no fake victory.
-        auto* engine=gBattleManager->m10_battleOverlay->m4_battleEngine;
-        ++engine->m3B2_numBattleFormationRunning;
-        if(self->shared.fault)self->failed=true;
-        if(self->failed && self->resource) {
-            self->resource->getTask()->markFinished();
-            self->resource=nullptr;
+        auto* overlay=gBattleManager?gBattleManager->m10_battleOverlay:nullptr;
+        auto* engine=overlay?overlay->m4_battleEngine:nullptr;
+        if(!engine)return; // overlay teardown owns this task tree
+        if(self->failed)self->shared.fault=true;
+        if(!self->stepControllerNativeFrame(*engine)) {
+            self->failed=self->shared.fault=true;
+            if(self->resource) {
+                self->resource->getTask()->markFinished();
+                self->resource=nullptr;
+            }
         }
     }
     static TypedTaskDefinition* getTypedTaskDefinition() {
@@ -663,8 +666,8 @@ struct LagiGigralyphConstruction : s_workAreaTemplateWithCopy<LagiGigralyphConst
     }
 };
 
-// Internal construction seam, not the public overlay factory. Do not call
-// until both complete actor update/draw paths and controller modes exist.
+// Internal scheduled encounter seam. Do not expose public overlay dispatch
+// until the remaining task/resource lifetime audit and integration checks pass.
 [[maybe_unused]] LagiGigralyphConstruction* createGigralyphConstructionTasks(s_workAreaCopy* owner) {
     if(!owner || !gBattleManager || !gBattleManager->m10_battleOverlay ||
        !gBattleManager->m10_battleOverlay->m4_battleEngine)return nullptr;
