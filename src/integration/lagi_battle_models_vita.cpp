@@ -46,5 +46,6 @@ void createExplosionAtPosition(sVec3_FP*,sVec3_FP*,int,u8);
 #include "lagi_boss_growth_resources.inc"
 #include "lagi_boss_growth_mesh.inc"
 #include "lagi_boss_growth_pose.inc"
+#include "lagi_boss_growth_texture.inc"
 
 
