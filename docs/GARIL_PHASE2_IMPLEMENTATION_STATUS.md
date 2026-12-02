@@ -1,6 +1,6 @@
 # Garil phase 2 — implementation checkpoint and remaining work
 
-Updated 2026-12-02 at source checkpoint `077532d` on `feature/field-geometry-cache`. The current table and latest follow-ups supersede historical statements below. Phase 2D is not complete.
+Updated 2026-12-02 at source checkpoint `0323f8d` on `feature/field-geometry-cache`. The current table and latest follow-ups supersede historical statements below. Phase 2D is not complete.
 
 For the current resumable Work checkpoint, implementation order, known limitations and build/test expectations, see [GARIL_PHASE2_WORK_HANDOFF.md](GARIL_PHASE2_WORK_HANDOFF.md). The handoff records current implementation boundaries, validation and exact resume/build instructions.
 
@@ -15,8 +15,8 @@ Azel decides, Lagi implements. Continue native gameplay integration using the or
 | 2C Hopper debris | Source fixes and Release compilation previously reported; visual acceptance open |
 | 2D.1 Pgoraias | Native dispatch connected; actual Release Vita compile/link/package passed; hardware gameplay validation outstanding |
 | 2D.2 Gigralyph/Gigra | Live actors, commands and scheduled controller implemented; target lifetime, gun/laser selection guards and camera fault containment connected; original factory enabled at 077532d in native builds; full integration build/regression and gameplay acceptance outstanding |
-| 2D.3 Lathum | Existing native implementation; source audit performed, behavioral audit outstanding |
-| 2D.4 Victory/progression | Missing boss result callback identified; implementation outstanding |
+| 2D.3 Lathum | Original death mode/target layout audited; meter lifetime correction and original-data death fixture passed; retain existing phase2 host activity guard pending hardware parity |
+| 2D.4 Victory/progression | Original growth-route predicate, staged level and award table decoded/tested; growth task and dispatcher/return integration outstanding |
 | 2E.1 Tornado cutscene BGM | Pending |
 | 2E.2 Shared field debris gravity | Pending |
 | 2F Full hardware validation | Pending; first 2D hardware gate follows 2D.4 |
@@ -565,3 +565,10 @@ ab2176f contains controller failure once: logs, restores an active boss cinemati
 077532d connects original 06054078 to the native scheduled Gigralyph/Gigra formation via generated BTL_A5_2_data.cpp only in LAGI_BATTLE_NATIVE_BUILD. Original 060AEEC4 points to formation row 060AEDC8: factory06054078, argument0, mask1, next factory pointer0. Azel battleEngine_UpdateSub1 passes the long argument and row index (0), not the mask. Original factory stores R5 at controller+64 (060540AC), low R6 at+18 (060540B4); host stores both and checks the sole authored row, subbattle0, live turn task and overlay data before initialization. Invalid metadata/arguments enter existing fail-closed scheduled controller rather than produce victory. Factory allocation failure logs and is not a validated recoverable path. Arena dispatch060629FC remains unchanged. PRG SHA256 verified; garil_gigralyph_factory_test passed ASan/UBSan against actual BTL_A5_2.PRG including corrupt row rejection; exact CMake transformation tested with cmake -P on supplied Azel BTL_A5_2_data.cpp and inspected. All new fixture/helper/script blob hashes verified. No full compile/link/package, actual scheduler encounter run or complete regression rerun for these three commits.
 
 Activation is a source milestone, not 2D.2 gameplay acceptance. Before the final 2D.4 hardware gate, run full native build and all available regression fixtures (including revised volley fixture), verify actual scheduler/overlay heap cleanup, peak retained target memory, meter reward behavior, and remaining cached-target consumers during Berserks (notably direct snapshot accesses in berserk_laserStorm.cpp and berserk_berserkerRage.cpp, separate audit). No assertion that those unreviewed paths are safe; no hardware test requested here. Next primary implementation: 2D.3 Lathum original death/formation activity audit, then 2D.4 boss results and story return. Keep activation and source fixes distinct from actual hardware parity.
+
+
+### 2026-12-02: Lathum death audit and first boss-result checkpoint
+
+09e88a3: native death routine06055A4C and update06055EF8 traced against original BTL_A5_3.PRG. Normal death gates/timers retained (240 signed counter expires after241 decrements; camera restore and engine100, then15 hide). All 13 damageable group targets retired; core11 hotpoints disabled. Host phase2 activity-until-hide guard differs from original phase2 no-count behavior; intentionally retained pending real scheduler/engine and hardware acceptance. Detached dragon-owned defeated meter safely, preserving reward bits9; missing/finished meter fails closed with running activity. Actual production death callback fixture passed ASan/UBSan with original PRG and controlled services. Other init/camera/dialogue/ring and teardown checks remain.
+
+0323f8d: original BTL_A3 06061318 selects five exact growth encounters including Gigralyph11/0, not Lathum12/0 or Pgoraias1/15. Special branch stages next level capped7 and unlocks original item table060A96CC; helper and original-data fixture passed, but live result task still missing. Ordinary return remains unchanged. See GARIL_BOSS_VICTORY_AUDIT.md latest follow-up for exact callbacks and next implementation order. Next primary work2D.4 native 06060D7C growth task, then dispatcher and actual field/story return. No new full Vita build or hardware execution; no intermediate hardware test requested.
