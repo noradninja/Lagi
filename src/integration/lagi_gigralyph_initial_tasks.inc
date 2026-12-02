@@ -26,6 +26,7 @@
 #include "kernel/vdp1Allocator.h"
 #include "lagi/garil_gigralyph_initial_models.h"
 #include "lagi/native_task_disposal.h"
+#include "lagi/native_linked_task_lookup.h"
 #include "lagi/native_battle_target_storage.h"
 #include "heap.h"
 #include "commonOverlay.h"
@@ -332,8 +333,8 @@ struct LagiGigralyphLargeActor : s_workAreaTemplateWithCopy<LagiGigralyphLargeAc
     }
     static void Delete(LagiGigralyphLargeActor* self) {
         for(auto& group:self->groups)group.retire();
-        if(self->meter){self->meter->getTask()->markFinished();self->meter=nullptr;}
-        if(self->auxiliaryMeter){self->auxiliaryMeter->getTask()->markFinished();self->auxiliaryMeter=nullptr;}
+        lagi::tasks::cancelLinkedWorkArea(self->meter,lagi::tasks::find_linked_work_area_task);
+        lagi::tasks::cancelLinkedWorkArea(self->auxiliaryMeter,lagi::tasks::find_linked_work_area_task);
     }
     static TypedTaskDefinition* getTypedTaskDefinition() {
         static TypedTaskDefinition definition={nullptr,&Update,&Draw,&Delete};
@@ -584,7 +585,7 @@ struct LagiGigraSmallActor : s_workAreaTemplateWithCopy<LagiGigraSmallActor> {
     static void Delete(LagiGigraSmallActor* self) {
         self->targets.retire();
         if(self->shared)self->shared->smallRetired=true;
-        if(self->meter){self->meter->getTask()->markFinished();self->meter=nullptr;}
+        lagi::tasks::cancelLinkedWorkArea(self->meter,lagi::tasks::find_linked_work_area_task);
     }
     static TypedTaskDefinition* getTypedTaskDefinition() {
         static TypedTaskDefinition definition={nullptr,&Update,&Draw,&Delete};
@@ -668,6 +669,9 @@ struct LagiGigralyphConstruction : s_workAreaTemplateWithCopy<LagiGigralyphConst
         if(self->failed)self->shared.fault=true;
         if(!self->stepControllerNativeFrame(*engine)) {
             self->failed=self->shared.fault=true;
+            // Intro dialogue is a controller child, not a slot-8 child.
+            // Do not leave it updating during resource-only fault cleanup.
+            lagi::tasks::cancelLinkedWorkArea(self->introDialogue,lagi::tasks::find_linked_work_area_task);
             if(self->resource) {
                 self->resource->getTask()->markFinished();
                 self->resource=nullptr;

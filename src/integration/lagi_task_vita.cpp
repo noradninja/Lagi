@@ -5,12 +5,17 @@
 #include "VDP2.h"
 #include "common.h"
 #include "lagi/native_task_disposal.h"
+#include "lagi/native_linked_task_lookup.h"
 #include <unordered_map>
 
 s_task* taskListHead = nullptr;
 int numActiveTask = 0;
 
 namespace lagi::tasks {
+s_task* find_linked_work_area_task(const void* area)
+{
+    return findLinkedWorkArea(taskListHead,area);
+}
 static std::unordered_map<void*,WorkAreaDisposer> workAreaDisposers;
 void register_work_area_disposer(void* area,WorkAreaDisposer disposer)
 {
