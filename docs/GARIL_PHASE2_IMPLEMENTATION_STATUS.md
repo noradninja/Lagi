@@ -1,6 +1,6 @@
 # Garil phase 2 — implementation checkpoint and remaining work
 
-Updated 2026-12-02 at source checkpoint `49886ff` on `feature/field-geometry-cache`. The current table and latest follow-ups supersede historical statements below. Phase 2D is not complete.
+Updated 2026-12-02 at source checkpoint `c5b6b64` on `feature/field-geometry-cache`. The current table and latest follow-ups supersede historical statements below. Phase 2D is not complete.
 
 For the current resumable Work checkpoint, implementation order, known limitations and build/test expectations, see [GARIL_PHASE2_WORK_HANDOFF.md](GARIL_PHASE2_WORK_HANDOFF.md). The handoff records current implementation boundaries, validation and exact resume/build instructions.
 
@@ -16,7 +16,7 @@ Azel decides, Lagi implements. Continue native gameplay integration using the or
 | 2D.1 Pgoraias | Native dispatch connected; actual Release Vita compile/link/package passed; hardware gameplay validation outstanding |
 | 2D.2 Gigralyph/Gigra | Live actors, commands and scheduled controller implemented; target lifetime, gun/laser selection guards and camera fault containment connected; original factory enabled at 077532d in native builds; full integration build/regression and gameplay acceptance outstanding |
 | 2D.3 Lathum | Original death mode/target layout audited; meter lifetime correction and original-data death fixture passed; retain existing phase2 host activity guard pending hardware parity |
-| 2D.4 Victory/progression | Original route, staged level, award table, eleven-subphase growth timeline and 349-frame camera tracks decoded/tested; live resource/morph/camera hooks and dispatcher/return integration outstanding |
+| 2D.4 Victory/progression | Original route, awards, growth timeline and camera tracks decoded/tested; native resource staging, body/shadow morph and pose/hotpoint adapters implemented; temporary bundle/VRAM owner, live hooks, growth task and return integration outstanding |
 | 2E.1 Tornado cutscene BGM | Pending |
 | 2E.2 Shared field debris gravity | Pending |
 | 2F Full hardware validation | Pending; first 2D hardware gate follows 2D.4 |
@@ -577,3 +577,7 @@ Activation is a source milestone, not 2D.2 gameplay acceptance. Before the final
 ### 2026-12-02: original growth timeline and camera resources
 
 404bf73 implements original 06060D7C timeline in a hook-based helper: phase0/1/2 resource gates, phase3 shared counter and eleven subphases, pulses at3/46/91/136, 40/80-update morph weights, growth effect at180, replacement and commit gated separately, followup340, camera restore346, phase4 old counter>90 exit (92 passes). Late host load that misses exact followup fails closed; no live task hooks yet. 49886ff decodes actual MDLCHG.MCB key4, 349 authored eye/target/roll samples with signed scaling and bounds checks. Both tested exact blobs passed C++17 ASan/UBSan using original PRG/MCB. See GARIL_BOSS_VICTORY_AUDIT.md latest section for 1ST_READ temporary resource allocation, readiness latch, morph and commit trace. Next connect typed temporary model/pose/texture ownership and native camera/visual/stat hooks; original result dispatcher remains unchanged. No full Vita build or hardware test.
+
+### 2026-12-02: staged resources, native mesh and pose operations
+
+18d0aba stages all current/optional transition/next base files independently with original source/replacement readiness latches and bounded native mounted-disc adapter. 320b02e connects typed body/shadow two-source mesh operations to existing model cache retirement, including original asymmetric vertex capacity and preserving destination indices. c5b6b64 captures live pose translations and private hotpoint snapshots, blends only nonroot translation and hotpoint coordinates with original single-accumulator arithmetic. Three new original-data C++17 sanitizer fixtures passed; exact tested helper/test blobs and native inc blobs verified. Actual native adapters included in battle-model TU but not compiled by fixtures or called by a scheduled growth task. Need temporary decoded bundle/VRAM ownership, palette/texture and active model rebind, actual camera/effect/replacement/level hooks and result/field return. See latest GARIL_BOSS_VICTORY_AUDIT.md. No new full build or hardware test.

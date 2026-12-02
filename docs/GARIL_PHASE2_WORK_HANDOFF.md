@@ -1,7 +1,7 @@
 # Garil Phase 2D — current work handoff
 
 Updated 2026-12-02, repository `noradninja/Lagi`, branch `feature/field-geometry-cache`.
-This document accompanies source checkpoint `49886ff` (growth timeline and original camera decoder); use `git rev-parse HEAD` for exact resulting commit. Phase 2D is **not complete**. Native encounter activation is source-level only; full integration validation remains outstanding.
+This document accompanies source checkpoint `c5b6b64` (growth resource staging and native mesh/pose adapters); use `git rev-parse HEAD` for exact resulting commit. Phase 2D is **not complete**. Native encounter activation is source-level only; full integration validation remains outstanding.
 
 ## Working agreement
 
@@ -15,7 +15,7 @@ Read `GARIL_PHASE2_IMPLEMENTATION_STATUS.md`, `GARIL_GIGRALYPH_GIGRA_TRACE.md`, 
 - **2D.2 Gigralyph/Gigra:** internal construction/resource ownership, small actor scheduled Update/Draw, large actor scheduled Update and all-form Draw, live damage, hit effects, animation/morph, form target changes, camera hooks and all authored command callbacks are implemented. Shared projectile, targetable volley, falling-object and particle tasks use original data and native services. Public encounter dispatch06054078 connected in native builds at 077532d; arena dispatch060629FC unchanged.
 - Controller scheduled Update now calls authored intro, form0–4 decisions, command completion and final-signal wait, including native mode4 readiness. F7 initial quadrant is seeded. Dialogue and volley ownership corrected; actor and volley target backing now retained in overlay heap; linked meter/dialogue cancellation and laser snapshot guard added. Gun/laser selection guards and fault camera restoration now connected. Actual teardown/peak-memory and remaining Berserk consumer audit, full build/regression and gameplay acceptance remain.
 - **2D.3 Lathum:** original death sequencing and group/core target layout traced, meter detachment corrected and fixture passed. Existing phase2 activity-until-hide guard intentionally retained, not exact original activity parity. Other lifecycle and actual gameplay checks outstanding.
-- **2D.4 victory/progression:** original growth branch predicate, staged level, award IDs, timeline06060D7C and camera data decoded/tested; actual resource/morph/camera hooks, scheduled task and dispatcher/return integration outstanding. No new live awards or progression flags added.
+- **2D.4 victory/progression:** original growth route, staged level, award IDs, timeline06060D7C and camera data decoded/tested; native resource staging, body/shadow mesh and pose/hotpoint adapters implemented. Temporary bundle/VRAM ownership, live camera/effect/morph binding, replacement commit and scheduled task/return integration outstanding. No new live awards or progression flags added.
 
 ## Latest preserved commits
 
@@ -42,6 +42,9 @@ Read `GARIL_PHASE2_IMPLEMENTATION_STATUS.md`, `GARIL_GIGRALYPH_GIGRA_TRACE.md`, 
 - `0323f8d`: original result route and award table fixture, not live.
 - `404bf73`: authored growth timeline and resource readiness hooks (unbound).
 - `49886ff`: MDLCHG.MCB signed camera track decoder, 349 samples verified.
+- `18d0aba`: independently owned current/transition/replacement byte staging and native disc adapter.
+- `320b02e`: growth-specific body/shadow mesh pair plan, native cache invalidation adapter.
+- `c5b6b64`: live translation/hotpoint snapshot and private-table application.
 
 Earlier commits preserve actual hit-effect0606558E, damage0605C4E4, commands1–8/11–15, transitions, native shared model projectiles06056308, falling objects06057ED4, targetable volleys0605701C/0605731E/06057618 and their dependencies. Commands0/9/10 preserve original no-op semantics.
 
@@ -105,3 +108,5 @@ Latest validation (077532d): user reports successful Vita build after 94d73f9; n
 Latest validation (0323f8d): original-data death and result-route fixtures passed C++17 ASan/UBSan; exact tested blobs verified. No post-activation full build or real scheduler run. Latest primary checkpoint is 2D.4 actual growth task integration; preserve remaining 2D.3 validation and final 2D.4 hardware gate.
 
 Latest validation (49886ff): timeline and camera fixtures passed C++17 ASan/UBSan on actual BTL_A3.PRG/MDLCHG.MCB; exact committed blobs matched. Next primary checkpoint: bind 0600B5A8/0600B698/0600B748 temporary-resource and morph operations, camera0605F046/0605F6EC adapter, growth effect060609E8, replacement0600B956/0600B990 and commit0600BA00, overlay11 followup06070E9C, then actual result/return dispatch. Latest audit describes readiness latch and current-vs-next resource ownership; do not use fake scale morph or immediate level increment. No full build or runtime execution of latest source. No intermediate hardware validation.
+
+Latest validation (c5b6b64): three new original-data C++17 ASan/UBSan fixtures passed using supplied COMMON, 1ST_READ and all applicable dragon resources. Exact helper/native adapter/test blobs verified. Native adapters now included in src/integration/lagi_battle_models_vita.cpp, not yet full-built or invoked by scheduled growth task. Next actual temporary decoded bundle/VRAM owner, palette/texture copy and model/animation/private hotpoint rebind, then camera/effects/replacement/stat commit/normal BattleEnd and field return. See latest GARIL_BOSS_VICTORY_AUDIT.md for actual source identities, level0 extra vertices and destination topology preservation, and no-transition levels. Keep canonical source immutable, retain all bundles and private table through last borrower; audit fileBundle cache destruction and renderer snapshots before release. No intermediate hardware test.
