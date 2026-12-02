@@ -53,6 +53,8 @@ static void transformAndAddVecByCurrentMatrix(const sVec3_FP* a,sVec3_FP* b){*b=
 static void transformAndAddVec(const sVec3_FP& a,sVec3_FP& b,int){b=a;}
 static bool lagiBattleViewContactPoint(const sVec3_FP&,s32 radius,const sVec3_FP&,s32,sVec3_FP&){assert(radius==0x1000);++collisions;return collide;}
 template<class T>T* createSubTaskWithCopy(s_workAreaCopy*){return nullptr;}
+static s_workAreaCopy* siblingAnchor{};
+template<class T>T* createSiblingTaskWithCopy(s_workAreaCopy* owner){siblingAnchor=owner;return nullptr;}
 namespace lagi::tasks{template<class T,class F>void register_work_area_disposer(T*,F){}}
 static bool init3DModelRawData(void*,s_3dModel*,int,Bundle*,u16,Animation*,Pose*,void*,sHotpointBundle*){return true;}
 static bool playerTurn{};static unsigned battleMode{},attackMask{},safety{};
@@ -112,6 +114,9 @@ int main(int argc,char** argv){
  LagiGigralyphVolleyProjectile attached;init(attached);attached.phase=2;attached.timer=100;collide=true;
  assert(attached.step()&&attached.phase==5&&hits==1&&attached.position[0].v==0x80000);
  attached.timer=-1;assert(attached.step()&&attached.phase==3&&hits==2&&attached.position[0].v==0x80000);
+ s_workAreaCopy controller;Bundle bundle;Alloc alloc;actor.shared->controller=&controller;actor.m0_fileBundle=&bundle;actor.m4_vd1Allocation=&alloc;
+ const auto beforeFailedAllocation=rngCalls;
+ assert(spawnGigralyphVolley(&actor,1)&&siblingAnchor==&actor&&rngCalls==beforeFailedAllocation);
  LagiGigralyphVolley monitor;monitor.actor=&actor;monitor.shots[0]=&p;
  LagiGigralyphVolley::Update(&monitor);assert(monitor.phase==1);
  playerTurn=true;LagiGigralyphVolley::Update(&monitor);assert(monitor.timeout==180);
