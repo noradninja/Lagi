@@ -2596,6 +2596,12 @@ p_workArea lagiAzelCreateNativeMenuCover(p_workArea parent,
     }
     for (int i = 9; i >= 0; i--)]=] source_text "${source_text}")
 
+  if(LAGI_BATTLE_NATIVE_BUILD)
+   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_laser_target_snapshot.cmake")
+   include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_laser_target_snapshot.cmake")
+  endif()
+
  elseif(relative_path STREQUAL "battle/gunShotRootTask.cpp")
   # Gunshot draw tasks provide the moving segment head and weapon-specific
   # native VDP1 Gouraud table. Avoid weapon-based hardcoded RGB choices.
