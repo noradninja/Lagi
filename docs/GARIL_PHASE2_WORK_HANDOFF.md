@@ -1,7 +1,7 @@
 # Garil Phase 2D — current work handoff
 
 Updated 2026-12-02, repository `noradninja/Lagi`, branch `feature/field-geometry-cache`.
-This document accompanies source checkpoint `9f6639e` (target backing and cross-task retirement fixes); use `git rev-parse HEAD` for exact resulting commit. Phase 2D is **not complete**. Do not enable the Gigralyph factory yet.
+This document accompanies source checkpoint `077532d` (native Gigralyph/Gigra dispatch connected); use `git rev-parse HEAD` for exact resulting commit. Phase 2D is **not complete**. Native encounter activation is source-level only; full integration validation remains outstanding.
 
 ## Working agreement
 
@@ -12,8 +12,8 @@ Read `GARIL_PHASE2_IMPLEMENTATION_STATUS.md`, `GARIL_GIGRALYPH_GIGRA_TRACE.md`, 
 ## Current implementation
 
 - **2D.1 Pgoraias:** source dispatch connected. Actual Release Vita compilation/link/package has passed during this work; gameplay/hardware acceptance remains open.
-- **2D.2 Gigralyph/Gigra:** internal construction/resource ownership, small actor scheduled Update/Draw, large actor scheduled Update and all-form Draw, live damage, hit effects, animation/morph, form target changes, camera hooks and all authored command callbacks are implemented. Shared projectile, targetable volley, falling-object and particle tasks use original data and native services. Public encounter dispatch remains disabled.
-- Controller scheduled Update now calls authored intro, form0–4 decisions, command completion and final-signal wait, including native mode4 readiness. F7 initial quadrant is seeded. Dialogue and volley ownership corrected; actor and volley target backing now retained in overlay heap; linked meter/dialogue cancellation and laser snapshot guard added. Gun selection/camera fault restore, actual teardown and build/regression audit remain before public factory bridge.
+- **2D.2 Gigralyph/Gigra:** internal construction/resource ownership, small actor scheduled Update/Draw, large actor scheduled Update and all-form Draw, live damage, hit effects, animation/morph, form target changes, camera hooks and all authored command callbacks are implemented. Shared projectile, targetable volley, falling-object and particle tasks use original data and native services. Public encounter dispatch06054078 connected in native builds at 077532d; arena dispatch060629FC unchanged.
+- Controller scheduled Update now calls authored intro, form0–4 decisions, command completion and final-signal wait, including native mode4 readiness. F7 initial quadrant is seeded. Dialogue and volley ownership corrected; actor and volley target backing now retained in overlay heap; linked meter/dialogue cancellation and laser snapshot guard added. Gun/laser selection guards and fault camera restoration now connected. Actual teardown/peak-memory and remaining Berserk consumer audit, full build/regression and gameplay acceptance remain.
 - **2D.3 Lathum:** existing native runtime remains; full original-behavior audit is outstanding.
 - **2D.4 victory/progression:** boss-specific result callback and original return/story routing still outstanding. No new progression flags or success shortcuts were added.
 
@@ -34,14 +34,18 @@ Read `GARIL_PHASE2_IMPLEMENTATION_STATUS.md`, `GARIL_GIGRALYPH_GIGRA_TRACE.md`, 
 - `81c7049`: overlay-owned volley target records/positions; revised volley fixture (not rerun).
 - `b4f4703`: linked-task lookup for safe borrowed meter and intro cancellation.
 - `9f6639e`: native laser snapshot null/retired slot guard.
+- `7086f2c`: user LiveArea artwork/launch-gate changes preserved.
+- `176109b`: native gun/engine target snapshot and Tri-Burst guards.
+- `ab2176f`: once-only fault containment and conditional camera restoration.
+- `077532d`: original formation argument/row preflight and native factory activation.
 
 Earlier commits preserve actual hit-effect0606558E, damage0605C4E4, commands1–8/11–15, transitions, native shared model projectiles06056308, falling objects06057ED4, targetable volleys0605701C/0605731E/06057618 and their dependencies. Commands0/9/10 preserve original no-op semantics.
 
 ## Exact next implementation steps
 
-1. Controller scheduling is connected at 4a3c49c; review original06054122 ordering and recompile with the full Vita toolchain. F7 seeded; mode0 intro, mode1 form0..4, mode3 command completion, mode4 engine flag20 clear, mode5 final signalFF only. No extra count or invented timer.
-2. Finish lifetime and consumer audit. Target records/positions for both actors and volleys now live on overlay task heap; verify actual two-pass scheduler cleanup and peak retained memory. Original 06066C90 retirement precedes frozen-selection gate 06066CF0; preserve native count and registry behavior. 9f6639e guards laser launch without compacting or retargeting. Audit gun selection/aim/delay and other cached entry consumers for null/retired slots. The same disabled bit1 and group counts persist across all four authored form tables. Linked meter/intro cancellation now avoids stale handle dereference. Audit normal meter reward/detachment, fault camera restore, dialogue cancellation and resource teardown; preserve failure activity rather than false victory. Small actor must not be dereferenced after smallRetired. Native controller Delete06054356 decreases NPC8 reference; reconcile with existing resource-child cleanup rather than double-freeing it.
-3. Only after that, connect original factory06054078 through the generated `BTL_A5_2_data.cpp` bridge. Preserve arena dispatch060629FC. Verify actual scheduler execution and run applicable regressions; internal fixtures alone do not establish full encounter parity.
+1. Controller scheduling and native factory are now connected. Original 060AEEC4->060AEDC8 row has factory06054078, arg0=0, mask1, rowIndex=0; do not pass mask as index. Preflight checks original row and subbattle0/turn task. NPC8 teardown owns its subtree, no double decrement. Separate environment060629FC unchanged.
+2. User reported successful Vita build after pulling 94d73f9; exact local HEAD/log not supplied, remote 7086f2c contains only artwork changes. Latest three functional commits passed isolated ASan/UBSan fixtures and generated CMake source checks on supplied Azel, but need full compile/link/package. Activation is not gameplay acceptance.
+3. Before final 2D.4 test gate rerun actual scheduler/lifetime checks, updated volley fixture, remaining cached target consumer audit (including raw snapshot accesses in berserk_laserStorm.cpp and berserk_berserkerRage.cpp), retained-record memory and meter rewards. Preserve fail-closed behavior and camera/selection ordering; recoverable manager abort remains open. Do not request an intermediate hardware run.
 4. Audit Lathum against `BTL_A5_3.PRG`, especially phase2 activity count, death mode11's 240-update camera hold, 15-update body hide, target retirement and reward ownership. Current files `lagi_lathum_update.inc` and `lagi_lathum_death.inc` already contain those paths; change only evidenced discrepancies.
 5. Trace `BTL_A3.PRG`06061318 and callees; implement missing boss-specific result branch in `battleResultScreen_updateSub17`. Preserve native rewards, rating, growth, berserk, dismissal and BattleEnd routing. Overlay11/12 hex bookkeeping byte12 masks40/80 are not permission to invent story progression. Trace actual FLD_A5 return/cinematic paths.
 6. Broad regression pass, final documentation/build instructions, then stop at completed2D.4 hardware-validation boundary. 2E tornado BGM/debris and later GPU work remain out of scope.
@@ -52,14 +56,14 @@ Earlier commits preserve actual hit-effect0606558E, damage0605C4E4, commands1–
 - Controller F0 intro phase; F1 command; F2 route; F3 signal; F4 hold; F5 command sequence; F7 initial quadrant; F8 dwell; F9 current controller form; FA next form; FB..FF decision state. `shared.quadrant` currently mirrors the initial quadrant; typed f7 is now seeded alongside it at construction.
 - Final signalFF originates only from command15's authored death sequence after desiredZ reaches280000 hex. HP thresholds trigger transitions, not victory.
 - Original movement table060AEF34:4,1,1,3,5,2,2,3,6 (6 restarts). Forms2/4 use different native durations. Third/final form random thresholds and RNG ordering are preserved in their typed methods.
-- New intro06055774 replaces initial camera task safely, uses engine-owned418/424 camera storage, original dialogue table060AEFC8 via `sFormationIntroEffectTask`, entry-index gate, small actor anchor, native camera restore and formation-name display. Its method is now scheduled; exact intro fixture with live child-list checks passed, latest full Vita build pending.
+- New intro06055774 replaces initial camera task safely, uses engine-owned418/424 camera storage, original dialogue table060AEFC8 via `sFormationIntroEffectTask`, entry-index gate, small actor anchor, native camera restore and formation-name display. Its method is now scheduled; exact intro fixture with live child-list checks passed, user subsequently reported successful build of the post-lifetime checkpoint.
 - Large Update0605B0A2 order: frame/target weights, mode1 command then ambient, common body/rotation, live damage, animation, morph. Hidden models still update hotpoints without submissions. No renderer/field behavior changes intended.
 
 ## Validation completed and limitations
 
 Each functional checkpoint in the above list passed actual Windows VitaSDK Release compile, link, VELF, SELF and VPK packaging using `build/phase2d-20261201`. Latest intro fixture passed MSVC C++17 `/W4 /WX` against original BTL_A5_2.PRG with controlled native-service stubs. Other new fixtures cover commands, particles/projectiles, form selection, large Update order, hidden hierarchy hotpoints, all four controller decisions and completion gates. Original-data fixtures and controlled-service tests are isolated checks; they are not scheduled encounter execution or hardware acceptance. No sanitizer claim. A full latest regression sweep remains outstanding.
 
-The prior Work session stopped on an automatic approval-service usage-limit failure, not a source/data blocker. The rejected inspection did not execute. Subsequent ChatGPT integration commits 4a3c49c/1f17e50/04093f2 have isolated C++17 ASan/UBSan checks as recorded in status, but no new full Vita compile/package or full regression rerun. Public activation remains intentionally deferred.
+The prior Work session stopped on an automatic approval-service usage-limit failure, not a source/data blocker. The rejected inspection did not execute. Subsequent ChatGPT integration commits 4a3c49c/1f17e50/04093f2 have isolated C++17 ASan/UBSan checks as recorded in status, but no new full Vita compile/package or full regression rerun. Public activation was subsequently connected in 077532d; see latest validation below.
 
 ## Reproducible build
 
@@ -91,3 +95,5 @@ Disc sectors2352, payload2048 at+16. BTL_A5_2 base06054000/LBA258728; BTL_A5_3 L
 User Library also contains full original Disc1 and upstream source archives. Preserve original-data evidence and delay-slot/literal-pool semantics when tracing.
 
 Latest validation (9f6639e): three new standalone ASan/UBSan fixtures passed and CMake laser transformation applied to supplied Azel source with inspected diff. No full Vita compile/package, actual scheduler execution or full volley rerun for post-d48694e changes. See status follow-up. Source checkpoint is not hardware acceptance.
+
+Latest validation (077532d): user reports successful Vita build after 94d73f9; new gun/engine guards, fault containment and factory row fixtures passed ASan/UBSan, and both generated-source CMake transformations applied cleanly to supplied Azel. New commits not yet full-build tested; no real scheduler/encounter test. Prior validation paragraphs describe historical checkpoints, not current dispatch state. Next primary work 2D.3 Lathum audit and 2D.4 boss result/progression integration.
