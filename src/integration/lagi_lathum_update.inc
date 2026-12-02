@@ -14,11 +14,12 @@ static void lagiUpdateLathumRig(s_workAreaCopy* owner,LagiLathumRig& rig,
     for(unsigned axis=0;axis<3;++axis)
         rig.position[axis]=lagi::formationAdd(rig.localPosition[axis].asS32(),engine.mC_battleCenter[axis].asS32());
     // Keep Azel's completion check blocked until the death sequence hides the body.
-    if (rig.modelPhase == 0 || rig.modelPhase == 1 ||
+    if (rig.fault || rig.modelPhase == 0 || rig.modelPhase == 1 ||
         (rig.modelPhase == 2 && !rig.hideBody)) {
         const auto count=(unsigned(u8(engine.m3B2_numBattleFormationRunning))+1)&255u;
         engine.m3B2_numBattleFormationRunning=s8(count<128?int(count):int(count)-256);
     }
+    if(rig.fault)return; // retain activity, never turn a missing meter into victory
     switch(rig.modelPhase) {
     case 0:stepAnimation(&rig.emergenceModel);break;
     case 1:stepAnimation(&rig.models[0]);lagiLathumAmbientParticle(rig,false);break;
@@ -32,6 +33,10 @@ static void lagiUpdateLathumRig(s_workAreaCopy* owner,LagiLathumRig& rig,
     case 4:lagiUpdateLathumEmergence(owner,rig,engine,grid,dragon.m8_position);break;
     case 5:lagiUpdateLathumReaction(owner,rig,engine,dragon.m8_position);break;
     case 11:lagiUpdateLathumDeath(rig,engine,dragon.m8_position);break;
+    }
+    if(rig.fault) {
+        PDS_Log("[GarilLathum] missing death meter; holding encounter without victory\n");
+        return;
     }
     if(rig.modelPhase==1)lagiUpdateLathumDamage(owner,rig,engine);
 }

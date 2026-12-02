@@ -8,11 +8,22 @@ static void lagiUpdateLathumDeath(LagiLathumRig& rig,s_battleEngine& engine,
     auto& model=rig.models[0];
     if(model.m16_previousAnimationFrame!=33)stepAnimation(&model);
     switch(rig.substate) {
-    case 0:
-        rig.modelPhase=2;setAnimationFrame(&model,0);rig.lifeMeter->m31|=1;rig.lifeMeter->m31|=8;
+    case 0: {
+        auto* meterTask=lagi::tasks::find_linked_work_area_task(rig.lifeMeter);
+        if(!meterTask || meterTask->isFinished()) {
+            // Missing reward owner is a host fault, not a successful kill.
+            rig.fault=true;return;
+        }
+        rig.modelPhase=2;setAnimationFrame(&model,0);
+        // The dragon-owned fade may outlive the actor; preserve the native
+        // reward bits while detaching both borrowed pointers. Death HP is 0.
+        static s16 defeatedHP=0;
+        rig.lifeMeter->m24=&defeatedHP;rig.lifeMeter->m10=rig.position;
+        rig.lifeMeter->m0=nullptr;rig.lifeMeter->m31|=9;rig.lifeMeter=nullptr;
         playSystemSoundEffect(0x6E);
         for(auto& group:rig.groups)for(auto& target:group.targets)deleteTargetable(&target);
         rig.substate=1;return;
+    }
     case 1:
         if(!battleEngine_isBattleIntroFinished())return;
         battleEngine_SetBattleMode(m2);rig.substate=2;return;
