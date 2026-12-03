@@ -28,6 +28,7 @@
 #include "lagi/native_task_disposal.h"
 #include "lagi/native_linked_task_lookup.h"
 #include "lagi/native_gigralyph_fault_cleanup.h"
+#include "lagi/native_gigralyph_meter_transition.h"
 #include "lagi/native_battle_target_storage.h"
 #include "heap.h"
 #include "commonOverlay.h"

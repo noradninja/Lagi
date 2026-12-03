@@ -40,6 +40,7 @@ struct Actor{
  bool updateFormBattleMotion(s_battleEngine& e){++battleMotion;e.m1A0_battleAutoScrollDelta[2]=morphWeight;return true;}
  bool animationComplete(unsigned index){assert(index==4);return complete;}
  bool replaceFormHotpoints(unsigned form){assert(form==2);++hotpointChanges;events.push_back("hotpoints");return !failHotpoints;}
+ bool retireSupersededFormMeter(Meter*& value){if(value){events.push_back("retire:"+std::to_string(value->index));value=nullptr;}return true;}
  void resetCameraReferences(Grid&){}
  void finishCommand(){command=0;command13.phase=0;formTimers[0]=0;}
  void stepAllFormAnimations(){for(auto& m:models)stepAnimation(&m);}
@@ -47,7 +48,7 @@ struct Actor{
 };
 int main(int argc,char** argv){
  assert(argc==2);std::ifstream f(argv[1],std::ios::binary);prg.assign(std::istreambuf_iterator<char>(f),{});
- Grid grid;Overlay overlay{&grid};manager.m10_battleOverlay=&overlay;Shared shared;Actor a;a.shared=&shared;s_battleEngine engine;
+ Grid grid;Overlay overlay{&grid};manager.m10_battleOverlay=&overlay;Shared shared;Actor a;a.shared=&shared;s_battleEngine engine;Meter old{24};a.meter=&old;
  for(unsigned i=0;i<11;++i)assert(a.stepFirstFormTransition(engine));assert(!a.command13.phase&&events.empty());
  assert(a.stepFirstFormTransition(engine));assert(a.command13.phase==1&&engine.m230==2&&a.modelVariant==2&&(a.flags&0x10));
  assert(events.size()==8&&events.front()=="text"&&events[1]=="altitudes"&&events[2].find("animation:4:")==0&&events.back()=="bind");
@@ -57,6 +58,6 @@ int main(int argc,char** argv){
  assert(engine.m1AC_battleAutoScrollDeltaBackup[2].asS32()>0&&engine.m1A0_battleAutoScrollDelta[2].asS32()==0);
  for(unsigned i=0;i<11;++i)assert(a.stepFirstFormTransition(engine));assert(!meterCount&&!a.hotpointChanges&&a.models[1].interpolations==11);
  assert(a.stepFirstFormTransition(engine));assert(a.command13.phase==3&&a.modelForm==2&&a.morphWeight==0x10000&&meterCount==2&&a.models[1].interpolations==12);
- assert((events==std::vector<std::string>{"hotpoints","meter:25","meter:26","safe","danger","restore"}));
+ assert((events==std::vector<std::string>{"hotpoints","retire:24","meter:25","meter:26","safe","danger","restore"}));
  assert(a.stepFirstFormTransition(engine));assert(!a.command&&engine.m188_flags.m2_needToSortEnemiesByDistanceFromDragon);
 }

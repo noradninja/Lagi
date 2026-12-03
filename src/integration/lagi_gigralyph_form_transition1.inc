@@ -43,7 +43,11 @@ bool stepFirstFormTransition(s_battleEngine& engine) {
     case 2: {
         const auto old=formTimers[0];formTimers[0]=lagi::gigralyphSignedWord(old+1);
         if(old>10) {
-            if(!replaceFormHotpoints(modelVariant) || meter || auxiliaryMeter)return false;
+            if(!replaceFormHotpoints(modelVariant))return false;
+            // Original 0605F7DA/EE replaces the old handles unconditionally.
+            // Keep dragon-owned old meters safe without awarding a defeat.
+            if(!retireSupersededFormMeter(meter) ||
+               !retireSupersededFormMeter(auxiliaryMeter))return false;
             morphWeight=0x10000;command13.phase=3;formTimers[0]=0;modelForm=modelVariant;
             meter=createEnemyLifeMeterTask(&meterAnchor,0,&shared->largeHP,25);
             if(!meter)return false;
