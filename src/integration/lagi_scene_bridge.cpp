@@ -288,6 +288,21 @@ void sync_presentation_state()
             }
             lagi::Vdp2SpriteColorState sprite;
             sprite.ccctl=regs->mEC_CCCTL;
+            sprite.lineColor={regs->mA8_LCTA,static_cast<std::uint16_t>(regs->mE8_LNCLEN),
+                regs->m10E_CCRLB,regs->mE_RAMCTL};
+            // Event-only register evidence, before any consumer changes.
+            static std::uint64_t previousLineColor=~std::uint64_t(0);
+            const auto lineKey=std::uint64_t(sprite.lineColor.lcta) |
+                (std::uint64_t(sprite.lineColor.lnclen&0x3fu)<<32) |
+                (std::uint64_t(regs->mB4_KTCTL)<<38) |
+                (std::uint64_t((regs->mB0_RPMD)&3u)<<54);
+            if(lineKey!=previousLineColor) {
+                previousLineColor=lineKey;
+                if(sprite.lineColor.lnclen&0x3fu)
+                    lagi::platform::logging::writef("[VDP2LineColor] LNCLEN=%04X LCTA=%08X KTCTL=%04X RPMD=%u RAMCTL=%04X CCCTL=%04X CCRLB=%04X\n",
+                        unsigned(sprite.lineColor.lnclen),unsigned(sprite.lineColor.lcta),unsigned(regs->mB4_KTCTL),
+                        unsigned(regs->mB0_RPMD&3u),unsigned(sprite.lineColor.ramctl),unsigned(sprite.ccctl),unsigned(sprite.lineColor.ccrlb));
+            }
             sprite.rbgRatio=regs->m10C_CCRR;
             sprite.specialPriority=regs->mEA_SFPRMD;
             sprite.specialColor=regs->mEE_SFCCMD;

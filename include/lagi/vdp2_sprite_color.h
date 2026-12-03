@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include "lagi/vdp2_line_color.h"
 namespace lagi {
 // Frame-matched VDP2 state. This belongs to the final VDP1/VDP2 compositor,
 // not the VDP1 material decoder (PMOD half-transparency is a separate stage).
@@ -13,6 +14,7 @@ struct Vdp2SpriteColorState {
     std::uint16_t bgon=0,prir=0,prina=0,prinb=0;
     std::uint16_t rbgRatio=0; // Native CCRR; sprite CCRS is a different selector.
     std::uint16_t specialPriority=0,specialColor=0;
+    Vdp2LineColorState lineColor{};
 };
 // SFCCMD (0x1800EE): two bits per VDP2 background layer.
 // 0=NBG0/RBG1, 1=NBG1/EXBG, 2=NBG2, 3=NBG3, 4=RBG0.
