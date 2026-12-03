@@ -76,3 +76,7 @@ The A3 static-material disc audit still finds no half-transparent PMODs in
 its visible outdoor model grids. This pass can restore eligible VDP2 blending
 against RBG0, but does not prove the missing layered water contribution exists
 or is submitted. NBG0 cloud work and the remaining water trace stay open.
+
+## Coefficient-selected line color (Garil boss correction, 2026-12-03)
+
+The first supported RBG0-only line-color route is now integrated into the existing RBG ratio compositor. Earlier limitations above still apply to other LNCLEN masks, RPMD3, RGB888, 16-bit coefficients and general line-color insertion. Normal raw RBG remains unchanged as a lower-priority source. When RBG0 wins, the compositor fetches the actual 32-bit coefficient selector, LCTA word and CRAM color at the resolved 352x224 texel centre. RPMD2 uses A's color selection independently of B geometry. Native work-area words are little-endian; palette DMA words big-endian. Sampler3 is borrowed only when NBG0 is disabled; no additional pass or texture allocation. Actual shader host tests passed against original palette and unchanged non-line-color priority rules; GPU shader compilation, full Vita build and performance/appearance validation remain open. See GARIL_GIGRALYPH_GIGRA_TRACE.md.
