@@ -1,6 +1,6 @@
 # Garil phase 2 — implementation checkpoint and remaining work
 
-Updated 2026-12-03 at source checkpoint `4b07bc1` on `feature/field-geometry-cache`. The current table and latest follow-ups supersede historical statements below. Phase 2D is not complete.
+Updated 2026-12-03 at source checkpoint `cb5f3f6` on `feature/field-geometry-cache`. The current table and latest follow-ups supersede historical statements below. Phase 2D is not complete.
 
 For the current resumable Work checkpoint, implementation order, known limitations and build/test expectations, see [GARIL_PHASE2_WORK_HANDOFF.md](GARIL_PHASE2_WORK_HANDOFF.md). The handoff records current implementation boundaries, validation and exact resume/build instructions.
 
@@ -16,7 +16,7 @@ Azel decides, Lagi implements. Continue native gameplay integration using the or
 | 2D.1 Pgoraias | Native dispatch connected; actual Release Vita compile/link/package passed; hardware gameplay validation outstanding |
 | 2D.2 Gigralyph/Gigra | Live actors, commands and scheduled controller implemented; target lifetime, gun/laser selection guards and camera fault containment connected; original factory enabled at 077532d in native builds; full integration build/regression and gameplay acceptance outstanding |
 | 2D.3 Lathum | Original death mode/target layout audited; meter lifetime correction and original-data death fixture passed; retain existing phase2 host activity guard pending hardware parity |
-| 2D.4 Victory/progression | Original route, awards, growth timeline and camera tracks decoded/tested; native resource staging, body/shadow and pose/hotpoint adapters, temporary VDP1 and decoded bundle ownership plus reversible model binding implemented; native scheduled MDLCHG camera child implemented; parent growth task, palette/effect and replacement/return integration outstanding |
+| 2D.4 Victory/progression | Original route, awards, growth timeline and camera tracks decoded/tested; native resource staging, body/shadow and pose/hotpoint adapters, temporary VDP1 and decoded bundle ownership plus reversible model binding implemented; native camera child and scheduled growth parent implemented; mandatory engine/palette/effect/replacement/followup/restore services and dispatcher/field return outstanding |
 | 2E.1 Tornado cutscene BGM | Pending |
 | 2E.2 Shared field debris gravity | Pending |
 | 2F Full hardware validation | Pending; first 2D hardware gate follows 2D.4 |
@@ -590,3 +590,7 @@ Activation is a source milestone, not 2D.2 gameplay acceptance. Before the final
 ### 2026-12-03: native growth camera child
 
 b6f8a36 composes all349 original camera samples with live dragon anchor, grid offsets and auto-scroll using original callback0605F046; actual PRG/MCB standalone ASan/UBSan test passed and exact new helper/fixture blobs verified. 4b07bc1 adds typed scheduled camera child and engine-mailbox start/stop, original preset1 and interpolation/reset order. Native adapter source included but not full-built or called by the parent; no actual camera run. Parent growth task and model ownership binding, effect/palette, replacement, result and field return remain open. See latest GARIL_BOSS_VICTORY_AUDIT.md.
+
+### 2026-12-03: scheduled growth parent and fail-closed timeline hooks
+
+0d11027 prevents same-tick continuation after failed void timeline hooks; original-data timeline regression and 14-case fault fixture passed. cb5f3f6 connects native staged resources, lazy frame3 model context, camera child ownership and ordinary BattleEnd sibling handoff to a typed parent. Factory requires complete remaining service table, rejects duplicate activation and is scoped to Gigralyph and levels0..4. Result task may retire independently. Controlled parent fixture passed ASan/UBSan with actual MDLCHG bytes and native-service doubles, including 346+92 update timing and delayed fault cleanup. Exact tested new files verified. No live service table or dispatcher activation, no new awards, no full Vita build or actual scheduler run. Next implement real engine/palette/effect/replacement/followup/restore hooks and verify actual field return; see latest GARIL_BOSS_VICTORY_AUDIT.md.

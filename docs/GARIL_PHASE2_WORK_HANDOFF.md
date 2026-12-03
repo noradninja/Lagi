@@ -1,7 +1,7 @@
 # Garil Phase 2D — current work handoff
 
 Updated 2026-12-03, repository `noradninja/Lagi`, branch `feature/field-geometry-cache`.
-This document accompanies source checkpoint `4b07bc1` (authored native scheduled camera child); use `git rev-parse HEAD` for exact resulting commit. Phase 2D is **not complete**. Native encounter activation is source-level only; full integration validation remains outstanding.
+This document accompanies source checkpoint `cb5f3f6` (native scheduled growth parent); use `git rev-parse HEAD` for exact resulting commit. Phase 2D is **not complete**. Native encounter activation is source-level only; full integration validation remains outstanding.
 
 ## Working agreement
 
@@ -15,7 +15,7 @@ Read `GARIL_PHASE2_IMPLEMENTATION_STATUS.md`, `GARIL_GIGRALYPH_GIGRA_TRACE.md`, 
 - **2D.2 Gigralyph/Gigra:** internal construction/resource ownership, small actor scheduled Update/Draw, large actor scheduled Update and all-form Draw, live damage, hit effects, animation/morph, form target changes, camera hooks and all authored command callbacks are implemented. Shared projectile, targetable volley, falling-object and particle tasks use original data and native services. Public encounter dispatch06054078 connected in native builds at 077532d; arena dispatch060629FC unchanged.
 - Controller scheduled Update now calls authored intro, form0–4 decisions, command completion and final-signal wait, including native mode4 readiness. F7 initial quadrant is seeded. Dialogue and volley ownership corrected; actor and volley target backing now retained in overlay heap; linked meter/dialogue cancellation and laser snapshot guard added. Gun/laser selection guards and fault camera restoration now connected. Actual teardown/peak-memory and remaining Berserk consumer audit, full build/regression and gameplay acceptance remain.
 - **2D.3 Lathum:** original death sequencing and group/core target layout traced, meter detachment corrected and fixture passed. Existing phase2 activity-until-hide guard intentionally retained, not exact original activity parity. Other lifecycle and actual gameplay checks outstanding.
-- **2D.4 victory/progression:** original growth route, staged level, award IDs, timeline06060D7C and camera data decoded/tested; native resource staging, body/shadow and pose/hotpoint adapters, private bundle/texture ownership and reversible model binding implemented. Native scheduled camera child start/stop implemented; parent growth task, palette/effect hooks, replacement commit and return integration outstanding. No new live awards or progression flags added.
+- **2D.4 victory/progression:** original growth route, staged level, award IDs, timeline06060D7C and camera data decoded/tested; native resource staging, body/shadow and pose/hotpoint adapters, private bundle/texture ownership and reversible model binding implemented. Native scheduled camera child and growth parent implemented; mandatory engine/palette/effect/replacement/followup/restore services and dispatcher/return integration outstanding. No new live awards or progression flags added.
 
 ## Latest preserved commits
 
@@ -49,6 +49,8 @@ Read `GARIL_PHASE2_IMPLEMENTATION_STATUS.md`, `GARIL_GIGRALYPH_GIGRA_TRACE.md`, 
 - `7978e1e`: private decoded tree/pose ownership and reversible native draw bundle/hotpoint binding.
 - `b6f8a36`: authored live-anchor camera composition and 349-frame playback fixture.
 - `4b07bc1`: typed native scheduled MDLCHG camera child, engine mailbox and start/stop APIs.
+- `0d11027`: immediate timeline fault guards, 14-case regression.
+- `cb5f3f6`: scheduled growth parent, owned resources/model/camera and sibling BattleEnd boundary.
 
 Earlier commits preserve actual hit-effect0606558E, damage0605C4E4, commands1–8/11–15, transitions, native shared model projectiles06056308, falling objects06057ED4, targetable volleys0605701C/0605731E/06057618 and their dependencies. Commands0/9/10 preserve original no-op semantics.
 
@@ -118,3 +120,5 @@ Latest validation (c5b6b64): three new original-data C++17 ASan/UBSan fixtures p
 Latest validation (7978e1e): two new standalone C++17 ASan/UBSan fixtures passed; exact helper and fixture blobs verified. Texture fixture uses original PRG/COMMON/CGB for levels0..4, bundle fixture controlled pointer-map decoder. Native adapters included but not compiled/executed by fixtures. Bind native_boss_growth_model.h begin/step/end into scheduled growth task, ensure original camera and palette/animation/effects ordering, next-level commit and ordinary BattleEnd. Scoped lease is not a generation-safe allocator token; verify actual overlay and borrower teardown before activation. Read latest GARIL_BOSS_VICTORY_AUDIT.md; older notes about palette length/temporary ownership are superseded. No full build or gameplay validation of latest commits.
 
 Latest validation (4b07bc1): camera playback fixture passed C++17 ASan/UBSan against original BTL_A3.PRG and MDLCHG.MCB; exact helper/test blobs verified. Native camera adapter has not been full-built or run. Start/stop API native_boss_growth_camera.h, original eye+3E8 and target+3F4, roll write then zero via0607ABE8, independent camera frame counter. Parent growth task must manage camera fault and stop/restore at346; no live result activation yet. Bind parent model and resource owner, implement palette/effect and replacement/stats/followup/BattleEnd. No intermediate hardware test.
+
+Latest validation (cb5f3f6): original-data timeline regression and new fault/controlled parent fixtures passed C++17 ASan/UBSan. Exact new source/test blobs verified. Parent factory native_boss_growth_parent.h requires complete LagiBossGrowthServices table; no production service table/caller yet. Implement remaining actual callbacks (prepare prior camera, phase2 engine/rider, palette refresh, dragon flag/visual effect060609E8, clear change flag, replacement0600BA00, overlay11 followup06070E9C, frame346 restore, fault containment). Model context lazily bound at frame3, resource latches, parent is result sibling and BattleEnd is growth sibling. Audit child borrowers before model release, post-commit dragon identity, actual allocator and scheduler/teardown and duplicate dispatcher input+timeout. No intermediate hardware test. Full native build and real runtime acceptance pending.
