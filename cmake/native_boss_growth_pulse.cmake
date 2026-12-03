@@ -21,3 +21,21 @@ lagi_replace_growth_pulse_anchor([=[        const sVec3_FP start = pThis->m20C ?
         const bool effectFirst = currentIndex==3 ? lagi::bossGrowthPulseEffectFirst(pThis->m20C) : pThis->m20C!=0;
         const sVec3_FP start = effectFirst ? effectColor : grid->m1F0;
         const sVec3_FP finish = effectFirst ? grid->m1F0 : effectColor;]=])
+
+string(PREPEND source_text "#include \"lagi/garil_boss_growth_animation.h\"\n")
+lagi_replace_growth_pulse_anchor([=[    if (pThis->m1C4 & 0x40)
+    {
+        assert(0);
+    }]=] [=[    if (pThis->m1C4 & 0x40)
+    {
+        // BTL_A3 060A07D0..060A0810. Suppress ordinary selection until
+        // the result task clears this flag. Init itself advances once.
+        const auto* animation = gDragonState->m28_dragon3dModel.m30_pCurrentAnimation;
+        lagi::stepBossGrowthAnimation(animation ? animation->m4_numFrames : 0,
+            gDragonState->m28_dragon3dModel.m16_previousAnimationFrame,
+            [&](int index,int interpolation) {
+                pThis->m1CC_currentAnimation = index;
+                s_battleDragon_InitSub4(index, interpolation);
+            }, [] { s_battleDragon_InitSub4Sub0(); });
+        return;
+    }]=])
