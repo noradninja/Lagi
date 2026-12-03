@@ -3168,6 +3168,9 @@ void s_LCSLaser_DeleteTrailSub0(s32 r4)]=]
   endif()
   string(REPLACE "getBit(0xA * 8 + 1)" "getBit(0xA * 8 + 6)"
    source_text "${source_text}")
+ elseif(relative_path STREQUAL "battle/BTL_A5/BTL_A5_2_env.cpp" AND LAGI_BATTLE_NATIVE_BUILD)
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_garil_boss_line_color.cmake")
+  include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_garil_boss_line_color.cmake")
  elseif(relative_path STREQUAL "battle/BTL_A5/BTL_A5_2_data.cpp" AND LAGI_BATTLE_NATIVE_BUILD)
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_gigralyph_dispatch.cmake")
   include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_gigralyph_dispatch.cmake")
