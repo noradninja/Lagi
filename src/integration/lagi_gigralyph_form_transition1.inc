@@ -53,6 +53,7 @@ bool stepFirstFormTransition(s_battleEngine& engine) {
             if(!meter)return largeFailure("form2.meter25");
             auxiliaryMeter=createEnemyLifeMeterTask(&meterAnchor,0,&shared->largeHP,26);
             if(!auxiliaryMeter)return largeFailure("form2.meter26");
+            mainDamageMeterRetired=auxDamageMeterRetired=false;
             battleEngine_FlagQuadrantBitForSafety(4);battleEngine_FlagQuadrantBitForDanger(1);
             battleEngine_restoreCameraDefault();battleEngine_resetBattleCameraPreset();resetCameraReferences(*overlay->m8_gridTask);
             flags&=~0x40000000u;

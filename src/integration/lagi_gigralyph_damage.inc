@@ -46,6 +46,18 @@ bool releaseFormMeter(sEnemyLifeMeterTask*& value,u8 bits) {
     value->m31|=bits;value=nullptr;
     return true;
 }
+// The Saturn sets meter flags in place (0605CB30..3A, 0605CBFE..CC1C).
+// Our detached handles are null once retirement is handed to the meter task.
+// Distinguish intentional retirement from a never-created/missing meter.
+// A replacement meter starts a new ownership epoch; form2/3 switches
+// without a new meter allocation preserve the existing epoch.
+bool mainDamageMeterRetired{},auxDamageMeterRetired{};
+bool finishDamageMeter(sEnemyLifeMeterTask*& value,bool& retired,u8 bits) {
+    if(!value)return retired;
+    if(retired || !releaseFormMeter(value,bits))return false;
+    retired=true;
+    return true;
+}
 bool updateDamage(s_battleEngine& engine) {
     if(lagi::gigralyphDamageBlocked(flags))return true;
     bool fresh=false;
@@ -77,7 +89,12 @@ bool updateDamage(s_battleEngine& engine) {
         accountHit(target.m58);
         if(!reactToFormHit(group,engine))return false;
     }
-    if(fresh){if(!meter)return false;meter->m31|=2;}
+    if(fresh) {
+        if(meter && !mainDamageMeterRetired)meter->m31|=2;
+        else if(meter || !mainDamageMeterRetired)return largeFailure("damage.refresh-meter");
+        // The meter is already retiring. Still process the hit and display
+        // gate; the original actor does not stop damage accounting here.
+    }
     const auto decision=pendingDecision(bool(engine.m188_flags.m1000));
     if(!decision.display)return true;
     createDamageDisplayTask(this,pendingDamage,&meterAnchor,1);
@@ -91,8 +108,10 @@ bool updateDamage(s_battleEngine& engine) {
         const s32 altitude=engine.m364_perQuadrantDragonAltitude[engine.m22C_dragonCurrentQuadrant];
         for(auto& value:engine.m374_perQuadrantEnemyAltitude)value=altitude; // 060599D4
     }
-    if(decision.finishMeter && !releaseFormMeter(meter,9))return false;
-    if(decision.retireAuxMeter && !releaseFormMeter(auxiliaryMeter,8))return false;
+    if(decision.finishMeter && !finishDamageMeter(meter,mainDamageMeterRetired,9))
+        return largeFailure("damage.retire-main");
+    if(decision.retireAuxMeter && !finishDamageMeter(auxiliaryMeter,auxDamageMeterRetired,8))
+        return largeFailure("damage.retire-aux");
     if(decision.signal)shared->signal=decision.signal;
     if(decision.setFB7)shared->fb=7;
     return true;

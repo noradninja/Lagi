@@ -32,6 +32,7 @@ struct Actor{
  Shared* shared{};unsigned flags{},modelVariant=2,modelForm=1,command=7;lagi::GigralyphCommand13 command13{};
  std::array<s16,4> formTimers{};s32 morphWeight=0x10000;struct{lagi::GigralyphVec velocity{};}motion;
  V meterAnchor{},cameraEyeRotation{},cameraEyeVelocity{};std::array<Model,5> models{{{0},{1},{2},{3},{4}}};
+ bool mainDamageMeterRetired=true,auxDamageMeterRetired=true;
  Meter *meter{},*auxiliaryMeter{};unsigned cameraAngles{},cameraUpdates{},battleMotion{},hotpointChanges{};bool complete{},failHotpoints{};
  void stepCommandCameraAngles(){++cameraAngles;}
  void updateCenterCommandCamera(s_battleEngine&){++cameraUpdates;}
@@ -58,7 +59,7 @@ int main(int argc,char** argv){
  assert(morphFrames==101&&a.morphWeight==0&&a.motion.velocity[0]==0&&a.battleMotion==101&&events.empty());
  assert(engine.m1AC_battleAutoScrollDeltaBackup[2].asS32()>0&&engine.m1A0_battleAutoScrollDelta[2].asS32()==0);
  for(unsigned i=0;i<11;++i)assert(a.stepFirstFormTransition(engine));assert(!meterCount&&!a.hotpointChanges&&a.models[1].interpolations==11);
- assert(a.stepFirstFormTransition(engine));assert(a.command13.phase==3&&a.modelForm==2&&a.morphWeight==0x10000&&meterCount==2&&a.models[1].interpolations==12);
+ assert(a.stepFirstFormTransition(engine));assert(!a.mainDamageMeterRetired&&!a.auxDamageMeterRetired);assert(a.command13.phase==3&&a.modelForm==2&&a.morphWeight==0x10000&&meterCount==2&&a.models[1].interpolations==12);
  assert((events==std::vector<std::string>{"hotpoints","retire:24","meter:25","meter:26","safe","danger","restore"}));
  assert(a.stepFirstFormTransition(engine));assert(!a.command&&engine.m188_flags.m2_needToSortEnemiesByDistanceFromDragon);
 }

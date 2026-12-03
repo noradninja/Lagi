@@ -51,6 +51,7 @@ bool stepLaterFormTransition(s_battleEngine& engine,bool third) {
         if(modelForm==4) {
             if(meter)return false;
             meter=createEnemyLifeMeterTask(&meterAnchor,0,&shared->largeHP,27);if(!meter)return false;
+            mainDamageMeterRetired=false;
             battleEngine_FlagQuadrantBitForSafety(0xe);battleEngine_FlagQuadrantBitForDanger(1);
         } else {battleEngine_FlagQuadrantBitForSafety(4);battleEngine_FlagQuadrantBitForDanger(third?1:0);}
         battleEngine_restoreCameraDefault();battleEngine_resetBattleCameraPreset();resetCameraReferences(*overlay->m8_gridTask);

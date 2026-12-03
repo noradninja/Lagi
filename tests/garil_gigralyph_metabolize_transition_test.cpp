@@ -56,6 +56,7 @@ struct Actor {
  Shared* shared{};u32 flags=0x80;unsigned modelForm=1,modelVariant=2;lagi::GigralyphCommand13 command13{};
  std::array<s16,4> formTimers{};s32 morphWeight=0x10000;struct{lagi::GigralyphVec velocity{};}motion;
  V meterAnchor{},cameraEyeRotation{},cameraTargetRotation{},cameraEyeVelocity{},cameraTargetVelocity{};
+ bool mainDamageMeterRetired=true,auxDamageMeterRetired=true;
  std::array<Model,5> models{};sEnemyLifeMeterTask *meter{},*auxiliaryMeter{};unsigned hotpoints{},retireCalls{};
  bool failDetach{},failHotpoints{};const char* failureStage{};
  bool largeFailure(const char* stage){failureStage=stage;return false;}
@@ -97,6 +98,7 @@ int main(int argc,char** argv){
   if(scenario>=4){assert(!okay&&!allocations&&!e.m188_flags.m100_attackAnimationFinished&&c.shared.command==7);
    assert(!std::strcmp(a.failureStage,scenario==4?"form2.old-meter":"form2.hotpoints"));continue;}
   assert(okay&&frames==126&&a.modelForm==2&&a.morphWeight==0x10000&&a.hotpoints==1&&allocations==2);
+  assert(!a.mainDamageMeterRetired&&!a.auxDamageMeterRetired);
   assert(a.meter==&newMeters[0]&&a.auxiliaryMeter==&newMeters[1]&&c.shared.largeHP==2500);
   assert(a.meter->m24==&c.shared.largeHP&&a.auxiliaryMeter->m24==&c.shared.largeHP);
   assert(a.retireCalls==unsigned(scenario==1||scenario==2));

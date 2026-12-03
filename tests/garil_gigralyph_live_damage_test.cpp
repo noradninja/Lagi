@@ -29,7 +29,8 @@ static const std::vector<int>* lagiNativeBattleParticleQuad(u32 ea){assert(ea==0
 static void createParticleEffect(Resource*,const std::vector<int>*,sVec3_FP*,void*,void*,int scale,void*,int lifetime){assert(scale==0x8000&&!lifetime);events.push_back("particle");}
 struct Target{u32 m50_flags{};s16 m58{};u8 m5E_impactForce{};sVec3_FP m1C{},m28{},m34_impactVector{};};
 struct sEnemyLifeMeterTask{std::vector<std::unique_ptr<s16>> heap;s16* m24{};sVec3_FP m10{};sVec3_FP* m0{};u8 m31{};};
-static void* allocateHeapForTask(sEnemyLifeMeterTask* m,unsigned n){assert(n==sizeof(s16));m->heap.emplace_back(new s16{});return m->heap.back().get();}
+static bool failAllocation=false;
+static void* allocateHeapForTask(sEnemyLifeMeterTask* m,unsigned n){assert(n==sizeof(s16));if(failAllocation)return nullptr;m->heap.emplace_back(new s16{});return m->heap.back().get();}
 struct s_battleEngine {struct{bool m1000{};}m188_flags;unsigned m22C_dragonCurrentQuadrant{};std::array<s32,4> m364_perQuadrantDragonAltitude{1,2,3,4},m374_perQuadrantEnemyAltitude{};};
 static void battleEngine_displayAttackName(int index,int duration,int p){assert(duration==30&&!p);events.push_back("text:"+std::to_string(index));}
 static void playSystemSoundEffect(int sound){events.push_back("sound:"+std::to_string(sound));}
@@ -48,6 +49,8 @@ struct Actor {
  std::array<u32,4> groupFlags{};std::array<s16,4> formTimers{};
  sVec3_FP reactionPosition{},meterAnchor{},rotationVelocity{};
  sEnemyLifeMeterTask* meter{};sEnemyLifeMeterTask* auxiliaryMeter{};
+ const char* failureStage{};
+ bool largeFailure(const char* stage){failureStage=stage;return false;}
  Bundle* m0_fileBundle=&bundle;std::vector<s_3dModel> models=std::vector<s_3dModel>(5);
  void accountHit(s16 damage){lagi::GigralyphDamageState s{pendingDamage,shared->cumulativeDamage,shared->largeHP};lagi::accountGigralyphHit(s,damage);pendingDamage=s.pending;shared->cumulativeDamage=s.cumulative;shared->largeHP=s.hp;}
  lagi::GigralyphDamageDecision pendingDecision(bool gate){const auto ea=lagi::gigralyphThresholdEA(modelForm);s16 threshold=0;if(ea){auto i=ea-0x200000;threshold=lagi::gigralyphSignedWord(unsigned(common.at(i))*256+common.at(i+1));}return lagi::gigralyphPendingDamage({pendingDamage,shared->cumulativeDamage,shared->largeHP},flags,gate,modelForm,threshold);}
@@ -68,6 +71,37 @@ int main(int argc,char** argv){
  assert(a.updateDamage(engine));assert((events==std::vector<std::string>{"display"}));
  assert(shared.signal==1&&a.pendingDamage==0&&a.meter==nullptr&&meter.m31==11);
  assert(*meter.m24==980);shared.largeHP=2500;assert(*meter.m24==980);
+ // A repeat display after retirement must retain the original signal,
+ // not allocate again or resurrect the reward bit after consumption.
+ meter.m31&=~1u;a.pendingDamage=7;events.clear();
+ assert(a.updateDamage(engine)&&shared.signal==1&&a.pendingDamage==0);
+ assert(meter.heap.size()==1&&meter.m31==10&&events==std::vector<std::string>{"display"});
+ // Reproduce hardware: form2 threshold 0, two meter tasks, damage gate
+ // remains active across multiple hits before the controller handoff.
+ Shared mobileShared;mobileShared.largeHP=2500;Actor mobile;mobile.shared=&mobileShared;mobile.modelForm=2;
+ sEnemyLifeMeterTask primary,aux;primary.m24=aux.m24=&mobileShared.largeHP;
+ mobile.meter=&primary;mobile.auxiliaryMeter=&aux;
+ mobile.groups[0].registered=1;mobile.groups[0].records.push_back({0xa0000,100,1,{},{},{}});
+ assert(mobile.updateDamage(engine));
+ assert(mobileShared.signal==2&&mobileShared.largeHP==2400&&mobile.mainDamageMeterRetired&&mobile.auxDamageMeterRetired);
+ assert(!mobile.meter&&!mobile.auxiliaryMeter&&primary.m31==11&&aux.m31==8);
+ primary.m31&=~1u; // simulate the native meter's one-time reward consumption
+ mobile.groups[0].records[0].m50_flags=0xa0000;mobile.groups[0].records[0].m58=19;
+ events.clear();assert(mobile.updateDamage(engine));
+ assert(mobileShared.largeHP==2381&&mobileShared.cumulativeDamage==119&&mobileShared.signal==2);
+ assert(!mobile.pendingDamage&&primary.heap.size()==1&&aux.heap.size()==1);
+ assert(primary.m31==10&&aux.m31==8&&*primary.m24==2400&&*aux.m24==2400);
+ assert(events.back()=="display"&&!mobile.failureStage);
+ // A legitimately missing first meter is still an error. Do not broadly
+ // turn null pointers into success or bypass allocation failures.
+ Shared missingShared;Actor missing;missing.shared=&missingShared;
+ missing.groups[0].registered=1;missing.groups[0].records.push_back({0xa0000,1,1,{},{},{}});
+ assert(!missing.updateDamage(engine)&&std::string(missing.failureStage)=="damage.refresh-meter");
+ Shared failingShared;Actor failing;failing.shared=&failingShared;failing.pendingDamage=1;failingShared.cumulativeDamage=1;
+ sEnemyLifeMeterTask failingMeter;failingMeter.m24=&failingShared.largeHP;failing.meter=&failingMeter;
+ failAllocation=true;assert(!failing.updateDamage(engine));failAllocation=false;
+ assert(failing.meter==&failingMeter&&!failing.mainDamageMeterRetired&&!failingShared.signal);
+ assert(std::string(failing.failureStage)=="damage.retire-main");
  // Form2 reset order is reverse groups then core, stepping every reset.
  events.clear();a.modelForm=2;assert(a.reactToFormHit(0,engine));
  const unsigned keys[]={0x7ac,0x7a8,0x7a4,0x7a0,0x79c};
