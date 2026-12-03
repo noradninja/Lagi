@@ -95,5 +95,29 @@ int main(int argc,char** argv){
     samples[0]=float4(color(0x421),0);samples[1]=float4(color(0x14a5),1);
     rawReads=0;auto out=shade({0.5f,0.5f},0,1,2,4,{1,1,1,3},float4(color(0x71),1),{0,13,1,0},vec(u.address),vec(u.rotation));
     assert(rawReads==0&&word(out.rgb)==add(0x14a5,0x71));
-    std::printf("PASS %u actual shader cases: original palette, row/per-dot addressing, priorities, holes, add/ratio\n",cases);
+    unsigned legacy=0;
+    // Non-line-color route must retain NBG0, ties and RAW second source.
+    for(unsigned sp=0;sp<8;++sp)for(unsigned rp=0;rp<8;++rp)for(unsigned np=0;np<8;++np)
+    for(unsigned present=0;present<8;++present)for(unsigned r=0;r<32;++r)
+    for(unsigned addMode:{0u,1u})for(unsigned selected:{0u,1u}) {
+        unsigned colors[4]={((legacy*37)^0x1234)&32767,((legacy*61)^0x3721)&32767,
+            ((legacy*89)^0x5a7e)&32767,0x31f3};
+        samples[0]=float4(color(colors[0]),(present&1)?1.f:0.f);
+        samples[1]=float4(color(colors[1]),(present&2)?1.f:0.f);
+        samples[2]=float4(0,float(selected?(addMode?3:2):1)/255,float(r)/255,float(sp)/255);
+        samples[3]=float4(color(colors[2]),(present&4)?1.f:0.f);
+        struct Layer {unsigned key,id;};
+        Layer layers[4]={{(present&1)&&sp?sp*8+5:0,0},
+            {(present&2)&&rp?rp*8+4:0,1},{(present&4)&&np?np*8+3:0,2},{1,3}};
+        std::sort(layers,layers+4,[](Layer a,Layer b){return a.key>b.key;});
+        unsigned expected=colors[layers[0].id];
+        if(layers[0].id==1 || (layers[0].id==0 && selected)) {
+            const unsigned second=colors[layers[1].id];
+            expected=addMode?add(expected,second):ratio(expected,second,r);
+        }
+        rawReads=0;const auto result=shade({0.5f,0.5f},0,1,2,3,{1,1,1,float(rp)},
+            float4(color(colors[3]),1),{float(np),float(r),float(addMode),0},{0,0,0,0},{0,0,0,0});
+        assert(word(result.rgb)==expected && result.a==1 && !rawReads);++legacy;
+    }
+    std::printf("PASS %u line-color and %u unchanged non-line-color shader cases\n",cases,legacy);
 }
