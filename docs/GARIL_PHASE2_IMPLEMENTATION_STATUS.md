@@ -1,6 +1,6 @@
 # Garil phase 2 — implementation checkpoint and remaining work
 
-Updated 2026-12-02 at source checkpoint `7978e1e` on `feature/field-geometry-cache`. The current table and latest follow-ups supersede historical statements below. Phase 2D is not complete.
+Updated 2026-12-03 at source checkpoint `4b07bc1` on `feature/field-geometry-cache`. The current table and latest follow-ups supersede historical statements below. Phase 2D is not complete.
 
 For the current resumable Work checkpoint, implementation order, known limitations and build/test expectations, see [GARIL_PHASE2_WORK_HANDOFF.md](GARIL_PHASE2_WORK_HANDOFF.md). The handoff records current implementation boundaries, validation and exact resume/build instructions.
 
@@ -16,7 +16,7 @@ Azel decides, Lagi implements. Continue native gameplay integration using the or
 | 2D.1 Pgoraias | Native dispatch connected; actual Release Vita compile/link/package passed; hardware gameplay validation outstanding |
 | 2D.2 Gigralyph/Gigra | Live actors, commands and scheduled controller implemented; target lifetime, gun/laser selection guards and camera fault containment connected; original factory enabled at 077532d in native builds; full integration build/regression and gameplay acceptance outstanding |
 | 2D.3 Lathum | Original death mode/target layout audited; meter lifetime correction and original-data death fixture passed; retain existing phase2 host activity guard pending hardware parity |
-| 2D.4 Victory/progression | Original route, awards, growth timeline and camera tracks decoded/tested; native resource staging, body/shadow and pose/hotpoint adapters, temporary VDP1 and decoded bundle ownership plus reversible model binding implemented; scheduled task, live camera/palette/effect and replacement/return integration outstanding |
+| 2D.4 Victory/progression | Original route, awards, growth timeline and camera tracks decoded/tested; native resource staging, body/shadow and pose/hotpoint adapters, temporary VDP1 and decoded bundle ownership plus reversible model binding implemented; native scheduled MDLCHG camera child implemented; parent growth task, palette/effect and replacement/return integration outstanding |
 | 2E.1 Tornado cutscene BGM | Pending |
 | 2E.2 Shared field debris gravity | Pending |
 | 2F Full hardware validation | Pending; first 2D hardware gate follows 2D.4 |
@@ -585,3 +585,8 @@ Activation is a source milestone, not 2D.2 gameplay acceptance. Before the final
 ### 2026-12-02: temporary texture lease and reversible growth model binding
 
 3a614b1 corrects original palette length to 32 bytes per entry (eight longwords), stages live palette bytes in the original 0x4000 temporary VDP1 allocation with capacity/split-node checks and native texture invalidation. 7978e1e owns private raw/decoded body/shadow/pose caches, prepares geometry and pose plans, copies live canonical shape, binds temporary draw bundle/private hotpoints without changing canonical animation lookup, and unbinds/retires private meshes before releasing textures. Two new standalone ASan/UBSan fixtures passed; exact tested helper and test blobs verified. Native incs are included in the battle-model TU but not full-built or invoked in the live growth task. Next scheduled owner, actual MDLCHG camera, animation/palette/visual/followup, replacement/level commit and normal return. Keep actual allocator and model borrower lifetime audit open, including full compile/regression and no-transition levels. No hardware test requested.
+
+
+### 2026-12-03: native growth camera child
+
+b6f8a36 composes all349 original camera samples with live dragon anchor, grid offsets and auto-scroll using original callback0605F046; actual PRG/MCB standalone ASan/UBSan test passed and exact new helper/fixture blobs verified. 4b07bc1 adds typed scheduled camera child and engine-mailbox start/stop, original preset1 and interpolation/reset order. Native adapter source included but not full-built or called by the parent; no actual camera run. Parent growth task and model ownership binding, effect/palette, replacement, result and field return remain open. See latest GARIL_BOSS_VICTORY_AUDIT.md.
