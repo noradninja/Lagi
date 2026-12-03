@@ -25,7 +25,7 @@ float2 operator*(float2 a,float2 b){return {a.x*b.x,a.y*b.y};}
 using sampler2D=unsigned;
 static float4 samples[4]={{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0}};
 float4 tex2D(sampler2D id,float2){return samples[id];}
-using std::max;
+using std::max;using std::min;using std::floor;using std::fmod;using std::abs;
 #define uniform
 #define main shade
 #include "rbg_ratio_composite_host.inc"
@@ -92,7 +92,7 @@ int main(){
             else expected=lagi::spriteRatioRgb555(expected,second,ratio)&32767;
         }
         const auto result=shade({0.5f,0.5f},0,1,2,3,{1,1,1,float(rp)},
-            float4(color(colors[3]),1),{float(np),float(ratio),float(add),0});
+            float4(color(colors[3]),1),{float(np),float(ratio),float(add),0},{0,0,0,0},{0,0,0,0});
         assert(word(result.rgb)==expected);assert(result.a==1);
         ++checks;
     }

@@ -19,6 +19,7 @@ static SceGxmShaderPatcherId g_rbgDiagnosticId{};
 static bool g_rbgDiagnosticRegistered=false;
 static const SceGxmProgramParameter *g_diagGeometry=nullptr,*g_diagBack=nullptr,*g_diagState=nullptr,*g_diagInfo=nullptr;
 static const SceGxmProgramParameter *g_rbgRatioGeometry=nullptr,*g_rbgRatioBack=nullptr,*g_rbgRatioState=nullptr;
+static const SceGxmProgramParameter *g_rbgLineAddress=nullptr,*g_rbgLineRotation=nullptr;
 static SceGxmFragmentProgram* g_spriteUiPriorityProgram=nullptr;
 static SceGxmShaderPatcherId g_spriteUiPriorityId{};
 static bool g_spriteUiPriorityRegistered=false,g_spriteUiPriorityFrame=false;
@@ -256,7 +257,9 @@ static bool prepareSpriteComposite(bool native,bool menu) {
         g_rbgRatioGeometry=sceGxmProgramFindParameterByName(fp,"geometry");
         g_rbgRatioBack=sceGxmProgramFindParameterByName(fp,"backColor");
         g_rbgRatioState=sceGxmProgramFindParameterByName(fp,"rbgState");
-        if(!g_rbgRatioGeometry || !g_rbgRatioBack || !g_rbgRatioState)return false;
+        g_rbgLineAddress=sceGxmProgramFindParameterByName(fp,"lineAddress");
+        g_rbgLineRotation=sceGxmProgramFindParameterByName(fp,"lineRotation");
+        if(!g_rbgRatioGeometry || !g_rbgRatioBack || !g_rbgRatioState || !g_rbgLineAddress || !g_rbgLineRotation)return false;
         if(sceGxmShaderPatcherCreateFragmentProgram(g_probeShaderPatcher,g_rbgRatioCompositeId,
             SCE_GXM_OUTPUT_REGISTER_FORMAT_UCHAR4,SCE_GXM_MULTISAMPLE_NONE,nullptr,vp,
             &g_rbgRatioCompositeProgram)<0)return false;
@@ -558,14 +561,32 @@ static bool finishSpriteComposite(SceGxmRenderTarget* target,SceGxmColorSurface*
     sceGxmSetUniformDataF(f,diagnostic?g_diagBack:(g_rbgRatioCompositeFrame?g_rbgRatioBack:g_spriteBackColor),0,4,
         g_rbgRatioCompositeFrame?back:black);
     if(g_rbgRatioCompositeFrame) {
+        lagi::RbgLineColorUniforms line{};
+        const bool lineActive=!diagnostic && g_sceneRbg0Enabled && g_sceneVdp2GpuRaw &&
+            lagi::buildRbgLineColorUniforms(g_spriteColor.lineColor,g_spriteColor.bgon,
+                unsigned(g_sceneRbg0.ctrl[0])&3u,unsigned(g_sceneRbg0.ctrl[1]),unsigned(g_sceneRbg0.ctrl[2]),
+                g_sceneRbg0.coefficientA,g_sceneRbg0.coefficientB,
+                lagi::rbgProjectionInverseXScale(false,kWidth,kHeight),line);
         const float state[4]={float((g_spriteColor.bgon&1)?g_spriteColor.prina&7:0),
-            float(lagi::rbgColorRatio(g_spriteColor)),(g_spriteColor.ccctl&0x100)?1.f:0.f,0};
+            float(lagi::rbgColorRatio(g_spriteColor)),(g_spriteColor.ccctl&0x100)?1.f:0.f,lineActive?1.f:0.f};
+        if(!diagnostic) {
+            sceGxmSetUniformDataF(f,g_rbgLineAddress,0,4,line.address);
+            sceGxmSetUniformDataF(f,g_rbgLineRotation,0,4,line.rotation);
+        }
+        static int previousLine=-1;
+        if(previousLine!=int(lineActive)) {
+            previousLine=int(lineActive);
+            logging::writef("[RBG0LineColor] active=%u LNCLEN=%04X KTCTL=%04X RPMD=%u rowDecode=%u\n",
+                unsigned(lineActive),unsigned(g_spriteColor.lineColor.lnclen),
+                unsigned(g_sceneRbg0.ctrl[1]),unsigned(g_sceneRbg0.ctrl[0]),unsigned(g_rbgCoefficientRowsReady));
+        }
         sceGxmSetUniformDataF(f,diagnostic?g_diagState:g_rbgRatioState,0,4,state);
         if(diagnostic) {
             const float info[4]={g_viewMode==17?4.f:(g_viewMode==16?3.f:(g_viewMode==15?2.f:(g_viewMode==14?1.f:0.f))),0.f,0.f,0.f};
             sceGxmSetUniformDataF(f,g_diagInfo,0,4,info);
         }
-        sceGxmSetFragmentTexture(g_probeContext,3,(g_spriteColor.bgon&1)?&g_sceneNbg0Texture:&g_spriteLayerTexture);
+        sceGxmSetFragmentTexture(g_probeContext,3,lineActive?&g_sceneVdp2Texture:
+            (g_spriteColor.bgon&1)?&g_sceneNbg0Texture:&g_spriteLayerTexture);
     }
     sceGxmSetFragmentTexture(g_probeContext,0,&g_spriteLayerTexture);
     sceGxmSetFragmentTexture(g_probeContext,1,g_sceneRbg0Enabled?&g_sceneRbg0ResolvedTexture:&g_spriteLayerTexture);

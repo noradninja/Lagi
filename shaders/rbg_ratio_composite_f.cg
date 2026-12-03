@@ -1,13 +1,46 @@
 // Register-gated RBG0/VDP1 calculation over the next raw native source.
 // Do not blend the second source recursively: this is NOT ordinary layered
 // alpha-over. Equal priority: VDP1 > RBG0 > NBG0 > back screen.
+// The line-color route borrows NBG0's sampler only when NBG0 is disabled.
+// Re-read the frame-matched coefficient, not the resolved image's alpha.
+float4 lineRawTexel(uniform sampler2D raw,float address) {
+    float index=floor(address*0.25f);
+    return floor(tex2D(raw,float2((fmod(index,512.0f)+0.5f)/512.0f,
+        (floor(index/512.0f)+0.5f)/258.0f))*255.0f+0.5f);
+}
+float lineRawWord(uniform sampler2D raw,float address,bool bigEndian) {
+    const float4 bytes=lineRawTexel(raw,address);
+    const bool first=fmod(address,4.0f)<0.5f;
+    const float lo=first?bytes.x:bytes.z;
+    const float hi=first?bytes.y:bytes.w;
+    return bigEndian?lo*256.0f+hi:lo+hi*256.0f;
+}
+float3 rbgLineColor(uniform sampler2D raw,float2 uv,float4 lineAddress,float4 lineRotation) {
+    // Use the centre of the *resolved* 352x224 RBG texel, not the final
+    // 960x544 fragment coordinate. This matches the rotation resolve.
+    const float sx=min(351.0f,floor(uv.x*352.0f))+0.5f;
+    const float y=min(223.0f,floor(uv.y*224.0f));
+    const float x=floor(176.0f+(sx-176.0f)*lineRotation.w);
+    float index=fmod(floor(lineRotation.x+lineRotation.y*y+lineRotation.z*x),65536.0f);
+    if(index<0.0f)index+=65536.0f;
+    // Same KTAOF/addressing rule as vdp2_rbg0_f.cg, both raw and row paths.
+    const float base=abs(lineRotation.z)>0.000001f?0.0f:lineAddress.w;
+    const float4 coefficient=lineRawTexel(raw,fmod(base+index*4.0f,524288.0f));
+    const float colorIndex=fmod(coefficient.w,128.0f);
+    const float lineWord=lineRawWord(raw,fmod(lineAddress.x+y*lineAddress.y,524288.0f),false);
+    const float palette=fmod(floor(lineWord/128.0f),16.0f)*128.0f+colorIndex;
+    const float c=lineRawWord(raw,524288.0f+2.0f*fmod(palette,lineAddress.z),true);
+    return float3(fmod(c,32.0f),fmod(floor(c/32.0f),32.0f),fmod(floor(c/1024.0f),32.0f))/31.0f;
+}
 float4 main(float2 uv:TEXCOORD0,uniform sampler2D layer:TEXUNIT0,
     uniform sampler2D background:TEXUNIT1,uniform sampler2D decisions:TEXUNIT2,
     uniform sampler2D nbg0:TEXUNIT3,uniform float4 geometry,
-    uniform float4 backColor,uniform float4 rbgState) {
+    uniform float4 backColor,uniform float4 rbgState,
+    uniform float4 lineAddress,uniform float4 lineRotation) {
     float4 src=tex2D(layer,uv*geometry.xy);
     float4 rbg=tex2D(background,uv);
-    float4 nbg=tex2D(nbg0,uv);
+    float4 nbg=float4(0,0,0,0);
+    if(rbgState.x>0.0f)nbg=tex2D(nbg0,uv);
     float code=floor(src.a*255+0.5f);
     float4 decision=float4(0,0,0,0);
     if(code>=128)decision=floor(tex2D(decisions,float2((code+0.5f)/256,0.5f))*255+0.5f);
@@ -26,6 +59,9 @@ float4 main(float2 uv:TEXCOORD0,uniform sampler2D layer:TEXUNIT0,
         float r=decision.b;
         return float4((decision.g>2.5f?min(a+b,31):floor((a*(31-r)+b*(r+1))/32))/31,1);
     }
+    // RBG0 wins: LNCLEN inserts the line color as its second image.
+    // Higher-priority sprites still calculate against the RAW RBG color.
+    if(rbgState.w>=0.5f)second=rbgLineColor(nbg0,uv,lineAddress,lineRotation);
     float3 a=floor(rbg.rgb*31+0.5f),b=floor(second*31+0.5f);
     float r=rbgState.y;
     return float4((rbgState.z>=0.5f?min(a+b,31):floor((a*(31-r)+b*(r+1))/32))/31,1);
