@@ -41,6 +41,7 @@ struct Actor{
  bool animationComplete(unsigned index){assert(index==4);return complete;}
  bool replaceFormHotpoints(unsigned form){assert(form==2);++hotpointChanges;events.push_back("hotpoints");return !failHotpoints;}
  bool retireSupersededFormMeter(Meter*& value){if(value){events.push_back("retire:"+std::to_string(value->index));value=nullptr;}return true;}
+ bool largeFailure(const char*){return false;}
  void resetCameraReferences(Grid&){}
  void finishCommand(){command=0;command13.phase=0;formTimers[0]=0;}
  void stepAllFormAnimations(){for(auto& m:models)stepAnimation(&m);}

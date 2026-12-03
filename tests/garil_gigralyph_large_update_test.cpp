@@ -10,9 +10,13 @@ struct File{u32 getSaturnPtr(u32 a){return a;}}file;static auto* g_BTL_A5_2=&fil
 static u8 readSaturnU8(u32 a){return original.at(a-0x06054000);}
 struct s_battleEngine{unsigned m22C_dragonCurrentQuadrant{};};
 struct Overlay{s_battleEngine* m4_battleEngine;};struct Manager{Overlay* m10_battleOverlay;}manager;static auto* gBattleManager=&manager;
-struct Shared{unsigned command{},form{};bool constructionReady=true,fault{};};
+struct Shared{unsigned command{},form{},signal{};bool constructionReady=true,fault{};};
 struct LagiGigralyphLargeActor{
  Shared storage;Shared* shared=&storage;u32 nativeFrame{};unsigned modelForm=1,mode=1;
+ struct {unsigned phase{};} command13;
+ const char* failureStage{};
+ bool largeFailure(const char* stage){if(!failureStage)failureStage=stage;return false;}
+ void logLargeTransition(const char*) const {}
  struct Group{unsigned registered=2;struct{u8 m60{};}records[2];};std::array<Group,4> groups;
  std::vector<unsigned> calls;bool okay=true;
  #define COMMAND(n) bool stepCommand##n(s_battleEngine&){calls.push_back(n);return okay;}

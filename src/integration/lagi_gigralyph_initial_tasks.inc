@@ -29,6 +29,7 @@
 #include "lagi/native_linked_task_lookup.h"
 #include "lagi/native_gigralyph_fault_cleanup.h"
 #include "lagi/native_gigralyph_meter_transition.h"
+#include "lagi/platform.h"
 #include "lagi/native_battle_target_storage.h"
 #include "heap.h"
 #include "commonOverlay.h"
@@ -185,6 +186,17 @@ struct LagiGigralyphLargeActor : s_workAreaTemplateWithCopy<LagiGigralyphLargeAc
     sVec3_FP reactionPosition{};
     u8 completedProjectiles{}; // Native +3FD, shared by commands 8/11.
     s32 cameraEyeOffsetVelocity{}; // Native camera offset +428 Y velocity.
+    const char* failureStage{}; // static diagnostic literals, not task-owned memory
+    bool largeFailure(const char* stage) {
+        if(!failureStage)failureStage=stage;
+        return false;
+    }
+    void logLargeTransition(const char* event) const {
+        lagi::platform::logging::writef("[GarilGigralyph] %s frame=%u form=%u modelForm=%u command=%u phase=%u signal=%u timer=%d hp=%d flags=%08X meters=%u/%u weight=%08X\n",
+            event,unsigned(nativeFrame),unsigned(shared->form),unsigned(modelForm),unsigned(shared->command),
+            unsigned(command13.phase),unsigned(shared->signal),int(formTimers[0]),int(shared->largeHP),unsigned(flags),
+            unsigned(meter!=nullptr),unsigned(auxiliaryMeter!=nullptr),unsigned(morphWeight));
+    }
 
     bool registerInitialTargets(s_battleEngine& engine,const lagi::GigralyphInitialTargets& data) {
         if(models.size()!=5 || unsigned(engine.m22C_dragonCurrentQuadrant)>=4)return false;
@@ -231,6 +243,7 @@ struct LagiGigralyphLargeActor : s_workAreaTemplateWithCopy<LagiGigralyphLargeAc
             flags,displayGate,modelForm,threshold);
     }
 #include "lagi_gigralyph_damage.inc"
+#include "lagi_gigralyph_meter_transition.inc"
 #include "lagi_gigralyph_animation.inc"
 #include "lagi_gigralyph_morph.inc"
 #include "lagi_gigralyph_form_state.inc"
@@ -303,7 +316,9 @@ struct LagiGigralyphLargeActor : s_workAreaTemplateWithCopy<LagiGigralyphLargeAc
         popMatrix();
         // 0605C3B8 copies the newly drawn view-space hotpoints.
         for(unsigned i=0;i<self->groups.size();++i)
-            if(!self->groups[i].refresh(self->models[i+1]))self->shared->fault=true;
+            if(!self->groups[i].refresh(self->models[i+1])) {
+                self->shared->fault=true;self->logLargeTransition("draw.hotpoints");
+            }
         if(flash){self->flags&=~0x800000u;clearLightColor();}
         // 0605B2C8: floor - 5000 is the authored visibility gate.
         // Static shadow hierarchies must not overwrite live hotpoints.
@@ -314,7 +329,7 @@ struct LagiGigralyphLargeActor : s_workAreaTemplateWithCopy<LagiGigralyphLargeAc
             auto key=lagi::gigralyphShadowModel(i,self->modelForm,
                 [](u32 ea){return readSaturnU16(g_BTL_A5_2->getSaturnPtr(ea));},
                 [](u32 ea){return readSaturnU32(g_BTL_A5_2->getSaturnPtr(ea));});
-            if(!key.hierarchy || !key.pose){self->shared->fault=true;return;}
+            if(!key.hierarchy || !key.pose){self->shared->fault=true;self->logLargeTransition("draw.shadow");return;}
             sVec3_FP pos;
             for(unsigned axis=0;axis<3;++axis)pos[axis].m_value=lagi::formationAdd(
                 self->meterAnchor[axis].asS32(),self->groupLocal[i][axis].asS32());
@@ -558,8 +573,10 @@ struct LagiGigraSmallActor : s_workAreaTemplateWithCopy<LagiGigraSmallActor> {
         if(self->mode==1) {
             if(self->shared->signal==5) {
                 self->mode=5;
+                lagi::platform::logging::writef("[GarilGigralyph] Gigra consumption signal=5 targets=%u\n",unsigned(self->targets.registered));
                 for(unsigned i=0;i<self->targets.registered;++i)
                     if(!self->emitParticles(*engine,*getBattleTargetablePosition(self->targets.records[i]),false,true,30)) {
+                        lagi::platform::logging::writef("[GarilGigralyph] Gigra consumption particle failure target=%u\n",i);
                         self->shared->fault=true;return;
                     }
             } else {
@@ -671,7 +688,16 @@ struct LagiGigralyphConstruction : s_workAreaTemplateWithCopy<LagiGigralyphConst
         auto* engine=overlay?overlay->m4_battleEngine:nullptr;
         if(!engine)return; // overlay teardown owns this task tree
         if(self->failed)self->shared.fault=true;
-        if(!self->stepControllerNativeFrame(*engine)) {
+        const auto previousCommand=self->shared.command;
+        const auto previousForm=self->shared.form;
+        const auto okay=self->stepControllerNativeFrame(*engine);
+        if((previousCommand==6 || previousCommand==7 || self->shared.command==6 || self->shared.command==7) &&
+           (previousCommand!=self->shared.command || previousForm!=self->shared.form))
+            lagi::platform::logging::writef("[GarilGigralyph] controller command=%u->%u form=%u->%u mode=%u signal=%u f5=%u hp=%d attackDone=%u\n",
+                unsigned(previousCommand),unsigned(self->shared.command),unsigned(previousForm),unsigned(self->shared.form),
+                unsigned(self->mode),unsigned(self->shared.signal),unsigned(self->shared.f5),int(self->shared.largeHP),
+                unsigned(engine->m188_flags.m100_attackAnimationFinished));
+        if(!okay) {
             self->failed=self->shared.fault=true;
             lagi::containGigralyphFault(self->failureContained,
                 [&] {
@@ -684,7 +710,7 @@ struct LagiGigralyphConstruction : s_workAreaTemplateWithCopy<LagiGigralyphConst
                 },
                 [&] {lagi::tasks::cancelLinkedWorkArea(self->introDialogue,lagi::tasks::find_linked_work_area_task);},
                 [&] {lagi::tasks::cancelLinkedWorkArea(self->resource,lagi::tasks::find_linked_work_area_task);},
-                [&] {PDS_Log("[GarilGigralyph] initialization/runtime failure mode=%u form=%u command=%u intro=%u; holding encounter without victory\n",
+                [&] {lagi::platform::logging::writef("[GarilGigralyph] initialization/runtime failure mode=%u form=%u command=%u intro=%u; holding encounter without victory\n",
                     unsigned(self->mode),unsigned(self->shared.form),unsigned(self->shared.command),unsigned(self->shared.introPhase));});
         }
     }
