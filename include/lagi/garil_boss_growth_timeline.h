@@ -17,23 +17,27 @@ constexpr std::int32_t bossGrowthMorphWeight(std::int32_t elapsed,std::int32_t d
     return 0x10000-static_cast<std::int32_t>((std::int64_t(elapsed)*0x10000)/duration);
 }
 // Hook contract: false from a start/commit operation is a host failure;
-// false from a readiness poll means wait. Never treat failure as victory.
+// false from a readiness poll means wait. Void hooks can set s.fault.
+// Stop immediately after a failed hook, including within a single update.
 // No live game state is modified by this helper itself.
 template<class Hooks>
 void stepBossGrowthTimeline(BossGrowthTimeline& s,Hooks& h) {
     if(s.finished || s.fault)return;
-    auto morph=[&](int elapsed,int duration){h.morph(bossGrowthMorphWeight(elapsed,duration));h.requestPaletteRefresh();};
-    auto pulse=[&](bool sound){h.triggerDragonEffect();if(sound)h.playPulseSound();};
+    auto morph=[&](int elapsed,int duration){
+        h.morph(bossGrowthMorphWeight(elapsed,duration));
+        if(!s.fault)h.requestPaletteRefresh();
+    };
+    auto pulse=[&](bool sound){h.triggerDragonEffect();if(sound && !s.fault)h.playPulseSound();};
     switch(s.phase) {
     case 0: // 06060DC6
         if(!h.beginChangeResource()){s.fault=true;return;}
         s.phase=1;return;
     case 1: // 06060E02
-        if(!h.changeResourceReady())return;
+        if(!h.changeResourceReady() || s.fault)return;
         if(!h.prepareNextDragon()){s.fault=true;return;}
         s.phase=2;return;
     case 2: // 06060E5C
-        if(!h.nextDragonReady())return;
+        if(!h.nextDragonReady() || s.fault)return;
         s.frame=0;s.phase=3;s.subphase=0;
         if(!h.beginCameraAndMorph())s.fault=true;
         return;
@@ -43,53 +47,60 @@ void stepBossGrowthTimeline(BossGrowthTimeline& s,Hooks& h) {
         case 0:
             if(s.frame<3)return;
             if(s.frame==3)pulse(false);
+            if(s.fault)return;
             if(s.frame==43)++s.subphase;
             morph(s.frame-3,40);return;
         case 1:
             if(s.frame<46)return;
             if(s.frame==46)pulse(true);
+            if(s.fault)return;
             if(s.frame==48)++s.subphase;
             h.morph(0x10000);return;
         case 2:
             morph(s.frame-48,40);
-            if(s.frame==88)++s.subphase;
+            if(!s.fault && s.frame==88)++s.subphase;
             return;
         case 3:
             if(s.frame<91)return;
             if(s.frame==91)pulse(true);
+            if(s.fault)return;
             if(s.frame==93)++s.subphase;
             h.morph(0x10000);return;
         case 4:
             morph(s.frame-93,40);
-            if(s.frame==133)++s.subphase;
+            if(!s.fault && s.frame==133)++s.subphase;
             return;
         case 5:
             if(s.frame<136)return;
             if(s.frame==136)pulse(true);
+            if(s.fault)return;
             if(s.frame==140)++s.subphase;
             h.morph(0x10000);return;
         case 6:
             morph(s.frame-140,80);
+            if(s.fault)return;
             if(s.frame==180 && !h.beginGrowthEffect()){s.fault=true;return;}
-            if(s.frame==220)++s.subphase;
+            if(!s.fault && s.frame==220)++s.subphase;
             return;
         case 7: // 060610C4 starts replacement MCB/CGB requests
             if(!h.beginReplacement()){s.fault=true;return;}
             ++s.subphase;return;
         case 8: // 060610D4: original two-file poll has a latched extra tick
-            if(!h.replacementReady())return;
+            if(!h.replacementReady() || s.fault)return;
             ++s.subphase;h.clearDragonChangeFlag();return;
         case 9: // 060610FE: commit only AFTER readiness
             if(!h.commitDragon(s.stagedLevel)){s.fault=true;return;}
+            if(s.fault)return;
             ++s.subphase;h.playGrowthCompleteSound();return;
         case 10:
             // Exact equality in original. A late async load can miss these
             // boundaries; report that as a fault instead of skipping scenes.
             if(s.frame==340) {
                 if(!h.specialResultFollowup()){s.fault=true;return;}
-                s.followupDone=true;
+                s.followupDone=!s.fault;
             } else if(s.frame>340 && !s.followupDone) {s.fault=true;return;} else if(s.frame==346) {
                 if(!h.restoreCamera()){s.fault=true;return;}
+                if(s.fault)return;
                 s.phase=4;s.frame=0;
             } else if(s.frame>346)s.fault=true;
             return;
@@ -97,9 +108,11 @@ void stepBossGrowthTimeline(BossGrowthTimeline& s,Hooks& h) {
         }
     case 4: // 0606123C: subtract angle, then OLD counter >90
         h.advanceExitAngle(-0xb60b6);
+        if(s.fault)return;
         if(s.frame++>90) {
             if(!h.beginBattleEnd()){s.fault=true;return;}
-            h.releaseChangeResource();s.finished=true;
+            if(s.fault)return;
+            h.releaseChangeResource();s.finished=!s.fault;
         }
         return;
     default:s.fault=true;return;
