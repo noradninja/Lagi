@@ -52,5 +52,6 @@ void createExplosionAtPosition(sVec3_FP*,sVec3_FP*,int,u8);
 #include "lagi_boss_growth_camera.inc"
 #include "lagi_boss_growth_parent.inc"
 #include "lagi_boss_growth_engine.inc"
+#include "lagi_boss_growth_pulse.inc"
 
 
