@@ -50,5 +50,6 @@ void createExplosionAtPosition(sVec3_FP*,sVec3_FP*,int,u8);
 #include "dragonData.h"
 #include "lagi_boss_growth_model.inc"
 #include "lagi_boss_growth_camera.inc"
+#include "lagi_boss_growth_parent.inc"
 
 
