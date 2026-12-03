@@ -7,7 +7,8 @@
 #include <iterator>
 #include <vector>
 struct float2 {float x,y;float2(float a,float b):x(a),y(b){}};
-struct float3 {float x,y,z;float3(float a,float b,float c):x(a),y(b),z(c){}};
+struct float3 {float x,y,z;float3(float a):x(a),y(a),z(a){}
+    float3(float a,float b,float c):x(a),y(b),z(c){}};
 float3 operator*(float3 a,float b){return {a.x*b,a.y*b,a.z*b};}
 float3 operator/(float3 a,float b){return a*(1/b);}
 float3 operator+(float3 a,float b){return {a.x+b,a.y+b,a.z+b};}

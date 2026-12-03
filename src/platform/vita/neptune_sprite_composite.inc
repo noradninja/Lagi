@@ -109,6 +109,15 @@ static bool setNbg1DotPass(unsigned pass,unsigned width,unsigned height) {
     sceGxmSetFragmentTexture(g_probeContext,3,&g_spriteLookupTexture);
     return true;
 }
+// All consumers use the same frame-matched eligibility check. Do not
+// permit the cinematic exception for unrelated VDP2 configurations.
+static bool sceneRbgLineColorUniforms(lagi::RbgLineColorUniforms& line) {
+    return g_sceneRbg0Enabled && g_sceneVdp2GpuRaw &&
+        lagi::buildRbgLineColorUniforms(g_spriteColor.lineColor,g_spriteColor.bgon,
+            unsigned(g_sceneRbg0.ctrl[0])&3u,unsigned(g_sceneRbg0.ctrl[1]),unsigned(g_sceneRbg0.ctrl[2]),
+            g_sceneRbg0.coefficientA,g_sceneRbg0.coefficientB,
+            lagi::rbgProjectionInverseXScale(false,kWidth,kHeight),line);
+}
 static bool prepareSpriteUiPriority() {
     if(!lagi::spriteUiPrioritySupported(g_spriteColor) || !g_vdp2TextValid)
         return false;
@@ -116,9 +125,14 @@ static bool prepareSpriteUiPriority() {
     // and before the subtitle plane. Its line-scroll sentinel does not
     // invalidate the supported RBG0/VDP1 color calculation or the NBG1/3
     // priority lookup. Keep the legacy restriction for other paths.
-    if(readVdp2Be32(g_vdp2LineScroll,0)==0x01010000u &&
-       !(g_sceneGameMode==2u && lagi::rbgLayerCompositeSupported(g_spriteColor)))
-        return false;
+    if(readVdp2Be32(g_vdp2LineScroll,0)==0x01010000u) {
+        lagi::RbgLineColorUniforms line{};
+        // The separately drawn matte is also valid in the supported boss
+        // arena route: world resolve -> NBG1 -> matte -> NBG3.
+        const bool independentMatte=lagi::rbgLayerCompositeSupported(g_spriteColor) &&
+            (g_sceneGameMode==2u || (g_sceneGameMode==4u && sceneRbgLineColorUniforms(line)));
+        if(!independentMatte)return false;
+    }
     if(g_spriteUiPriorityProgram)return true;
     const auto* fp=reinterpret_cast<const SceGxmProgram*>(_binary_lagi_vdp2_ui_priority_f_gxp_start);
     const auto* vp=reinterpret_cast<const SceGxmProgram*>(_binary_lagi_texture_v_gxp_start);
@@ -363,7 +377,9 @@ static bool prepareSpriteComposite(bool native,bool menu) {
         // Preserve NBG1/3 versus completed VDP1 sprite priorities,
         // including Camp's NBG1 additive calculation.
         static unsigned uiFailures=0;
-        if(uiFailures++<4)logging::writef("[VDP2SpriteComposite] RBG ratio resolve unavailable: native NBG3 priority mask not ready\n");
+        if(uiFailures++<4)logging::writef("[VDP2SpriteComposite] RBG ratio resolve unavailable: native UI priority mask not ready textValid=%u matte=%u mode=%u LNCLEN=%04X\n",
+            unsigned(g_vdp2TextValid),unsigned(readVdp2Be32(g_vdp2LineScroll,0)==0x01010000u),
+            unsigned(g_sceneGameMode),unsigned(g_spriteColor.lineColor.lnclen));
         return false;
     }
     static int previousPriorityUi=-1;
@@ -562,11 +578,7 @@ static bool finishSpriteComposite(SceGxmRenderTarget* target,SceGxmColorSurface*
         g_rbgRatioCompositeFrame?back:black);
     if(g_rbgRatioCompositeFrame) {
         lagi::RbgLineColorUniforms line{};
-        const bool lineActive=!diagnostic && g_sceneRbg0Enabled && g_sceneVdp2GpuRaw &&
-            lagi::buildRbgLineColorUniforms(g_spriteColor.lineColor,g_spriteColor.bgon,
-                unsigned(g_sceneRbg0.ctrl[0])&3u,unsigned(g_sceneRbg0.ctrl[1]),unsigned(g_sceneRbg0.ctrl[2]),
-                g_sceneRbg0.coefficientA,g_sceneRbg0.coefficientB,
-                lagi::rbgProjectionInverseXScale(false,kWidth,kHeight),line);
+        const bool lineActive=!diagnostic && sceneRbgLineColorUniforms(line);
         const float state[4]={float((g_spriteColor.bgon&1)?g_spriteColor.prina&7:0),
             float(lagi::rbgColorRatio(g_spriteColor)),(g_spriteColor.ccctl&0x100)?1.f:0.f,lineActive?1.f:0.f};
         if(!diagnostic) {
