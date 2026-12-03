@@ -1,6 +1,6 @@
 # Garil phase 2 — implementation checkpoint and remaining work
 
-Updated 2026-12-03 at source checkpoint `cb5f3f6` on `feature/field-geometry-cache`. The current table and latest follow-ups supersede historical statements below. Phase 2D is not complete.
+Updated 2026-12-03 at source checkpoint `3cccc8f`
 
 For the current resumable Work checkpoint, implementation order, known limitations and build/test expectations, see [GARIL_PHASE2_WORK_HANDOFF.md](GARIL_PHASE2_WORK_HANDOFF.md). The handoff records current implementation boundaries, validation and exact resume/build instructions.
 
@@ -594,3 +594,7 @@ b6f8a36 composes all349 original camera samples with live dragon anchor, grid of
 ### 2026-12-03: scheduled growth parent and fail-closed timeline hooks
 
 0d11027 prevents same-tick continuation after failed void timeline hooks; original-data timeline regression and 14-case fault fixture passed. cb5f3f6 connects native staged resources, lazy frame3 model context, camera child ownership and ordinary BattleEnd sibling handoff to a typed parent. Factory requires complete remaining service table, rejects duplicate activation and is scoped to Gigralyph and levels0..4. Result task may retire independently. Controlled parent fixture passed ASan/UBSan with actual MDLCHG bytes and native-service doubles, including 346+92 update timing and delayed fault cleanup. Exact tested new files verified. No live service table or dispatcher activation, no new awards, no full Vita build or actual scheduler run. Next implement real engine/palette/effect/replacement/followup/restore hooks and verify actual field return; see latest GARIL_BOSS_VICTORY_AUDIT.md.
+
+### 2026-12-03: 2D.4B native engine and pulse integration
+
+36836f9 binds previous camera retirement, original heading/position recalculation, frame346 default camera/reference and FOV restoration, scoped fault cleanup using existing Azel services. 3cccc8f binds original dragon status bit8000 producer and repairs existing native channel3 consumer: return timing10/20 and authored effect/base direction; other status channels unchanged. Original-data engine/pulse fixtures and extracted patched upstream draw fixture passed C++17 ASan/UBSan; exact tested blobs verified. Native adapters remain uncalled by production result dispatch and full Vita compilation outstanding. Five of ten parent callback slots now have implementations; refresh byte meaning, flag40 animation branch, actual effect child, clear/change flag lifecycle, replacement and overlay11 followup remain open. Earlier description of0604BCA9 as palette refresh is provisional. See latest GARIL_BOSS_VICTORY_AUDIT.md. No hardware test requested.
