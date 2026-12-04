@@ -28,6 +28,7 @@ static void sceGxmTextureSetMagFilter(SceGxmTexture*,unsigned){}
 static unsigned long long sceKernelGetProcessTimeWide(){static unsigned long long t=0;return ++t;}
 namespace logging {template<class... T>void writef(const char*,T...){} }
 static bool g_rbgDecodedPagesReady=true,g_rbgCoefficientRowsReady=false;
+static unsigned g_sceneGameMode=0;
 static SceGxmTexture g_rbgCoefficientRowsTexture{},g_rbgCoefficientLookupTexture{};
 static bool g_rbgCoefficientLookupReady=false;
 static float g_rbgLookupPlaneCode[2]={0.f,1.f};
@@ -93,6 +94,26 @@ int main() {
     releaseRbgCoefficientRows();allocationFails=false;descriptorFails=true;
     assert(!prepareRbgCoefficientRows() && !g_rbgCoefficientRowsPixels);
     releaseRbgCoefficientRows();descriptorFails=false;assert(prepareRbgCoefficientRows());
+    // Exact rows ignore ambiguous float input; genuine roll uses atlas.
+    g_sceneRbg0.ctrl[0]=2;
+    g_sceneRbg0.fixedCoefficientA=lagi::captureRbgFixedCoefficient(0xffffffc0,64,0);
+    g_sceneRbg0.fixedCoefficientB=lagi::captureRbgFixedCoefficient(0,65536,0);
+    assert(prepareRbgCoefficientRows() && !g_rbgCoefficientLookupReady);
+    g_sceneRbg0.fixedCoefficientA=lagi::captureRbgFixedCoefficient(0xffffffc0,65536,16384);
+    assert(prepareRbgCoefficientRows(1.324f) && g_rbgCoefficientLookupReady);
+    assert(g_rbgLookupPlaneCode[0]==6 && g_rbgLookupPlaneCode[1]==5);
+    auto* lookup=static_cast<lagi::RbgCoefficientRow*>(g_rbgCoefficientLookupPixels);
+    for(unsigned y=0;y<224;++y)for(int x=-57;x<=408;++x) {
+        const auto head=lookup[y];
+        auto got=lookup[2*lagi::rbgCoefficientLookupWidth+unsigned(std::floor(head.scale+head.invalid*x))];
+        auto expected=lagi::decodeRbgCoefficient(raw.data(),lagi::rbgFixedCoefficientAddress(
+            g_sceneRbg0.fixedCoefficientA,0,4,y,x),4);
+        assert(got.scale==expected.scale && got.invalid==expected.invalid);
+    }
+    g_sceneRbg0.fixedCoefficientA=lagi::captureRbgFixedCoefficient(0,65536,16*65536);
+    assert(!prepareRbgCoefficientRows(1.324f) && !g_rbgCoefficientLookupReady);
+    g_sceneRbg0.fixedCoefficientA=lagi::captureRbgFixedCoefficient(0,65536,0);
+    assert(prepareRbgCoefficientRows() && !g_rbgCoefficientLookupReady);
     releaseRbgCoefficientRows();
     std::puts("PASS all 16-bit/24-bit payloads, native decoder oracle, wrapped row indices, precision rejection, live upload and allocation/descriptor fallback");
 }
