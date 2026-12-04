@@ -1231,6 +1231,9 @@ static std::uint32_t g_frontendVdp2Generations[kSceneVdp2BlockCount]{};
 static bool g_frontendVdp2RawInitialized=false;
 static SceGxmTexture g_rbgDecodedAtlasTexture{};
 static SceGxmTexture g_rbgCoefficientRowsTexture{};
+static SceGxmTexture g_rbgCoefficientLookupTexture{};
+static bool g_rbgCoefficientLookupReady=false;
+static float g_rbgLookupPlaneCode[2]={0.f,1.f};
 static SceGxmTexture g_rbgPaletteLutTexture{};
 static void* g_rbgPaletteLutPixels=nullptr;
 static SceUID g_rbgPaletteLutUid=-1;
@@ -15652,7 +15655,8 @@ static bool drawVdp2Rbg0Gpu(
         sceGxmSetFragmentTexture(g_probeContext,3,&g_rbgPaletteLutTexture);
     }
     if(g_rbgRowsBound)
-        sceGxmSetFragmentTexture(g_probeContext,2,&g_rbgCoefficientRowsTexture);
+        sceGxmSetFragmentTexture(g_probeContext,2,g_rbgCoefficientLookupReady?
+            &g_rbgCoefficientLookupTexture:&g_rbgCoefficientRowsTexture);
 
     const unsigned int rpmd =
         static_cast<unsigned int>(rbg.ctrl[0]) & 3u;
@@ -15695,7 +15699,7 @@ static bool drawVdp2Rbg0Gpu(
         for (unsigned i = 1; i < 16u; ++i)
             sharedPlane = sharedPlane && planes[i] == planes[0];
         const float rbgInfo[4] = {
-            g_rbgRowsBound ? (coefficientEnableBit==1u?0.0f:1.0f) :
+            g_rbgRowsBound ? g_rbgLookupPlaneCode[coefficientEnableBit==1u?0u:1u] :
                 static_cast<float>(coefficientOffset) * coefficientSize * 65536.0f,
             (ktctl & coefficientEnableBit) ? 1.0f : 0.0f,
             coefficientSize,
@@ -15764,7 +15768,7 @@ static bool drawVdp2Rbg0Gpu(
             g_vdp2Rbg0CharacterBanksParam,0,4,characterBanks);
         const float switchSize = (ktctl & 0x2u) ? 2.0f : 4.0f;
         const float switchInfo[4] = {
-            static_cast<float>(ktaof & 7u) * switchSize * 65536.0f,
+            g_rbgRowsBound?g_rbgLookupPlaneCode[0]:static_cast<float>(ktaof & 7u) * switchSize * 65536.0f,
             (ktctl & 1u) ? 1.0f : 0.0f, switchSize,
             rpmd == 2u ? (coefficientEnableBit == 1u ? 1.0f : 2.0f) : 0.0f
         };
@@ -15779,7 +15783,7 @@ static bool drawVdp2Rbg0Gpu(
         for (unsigned i = 1; i < 16u; ++i)
             bShared = bShared && rbg.planesB[i] == rbg.planesB[0];
         const float bInfo[4] = {
-            static_cast<float>((ktaof >> 8u) & 7u) * bSize * 65536.0f,
+            g_rbgRowsBound?g_rbgLookupPlaneCode[1]:static_cast<float>((ktaof >> 8u) & 7u) * bSize * 65536.0f,
             (ktctl & 0x100u) ? 1.0f : 0.0f, bSize, bShared ? 1.0f : 0.0f
         };
         float bFormat[4];
