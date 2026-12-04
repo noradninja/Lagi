@@ -20,7 +20,7 @@ struct float4 {float x,y,z,w,a,g,b;float2 xy;float3 rgb;
 float4 operator*(float4 a,float b){return {a.x*b,a.y*b,a.z*b,a.w*b};}
 float4 operator+(float4 a,float b){return {a.x+b,a.y+b,a.z+b,a.w+b};}
 float4 floor(float4 a){return {std::floor(a.x),std::floor(a.y),std::floor(a.z),std::floor(a.w)};}
-float3 min(float3 a,float b){return {std::min(a.x,b.x),std::min(a.y,b.y),std::min(a.z,b.z)};}
+float3 min(float3 a,float b){return {std::min(a.x,b),std::min(a.y,b),std::min(a.z,b)};}
 float2 operator*(float2 a,float2 b){return {a.x*b.x,a.y*b.y};}
 using sampler2D=unsigned;
 static float4 samples[4]={{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0}};
