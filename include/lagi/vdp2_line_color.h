@@ -3,6 +3,7 @@
 #include <cmath>
 #include <array>
 #include "rbg_coefficient_span.h"
+#include "rbg_coefficient_span.h"
 
 namespace lagi {
 // Frame-matched register state, captured together with VDP2 priorities.
@@ -145,5 +146,38 @@ inline bool buildRbgLineColorLookup(const unsigned char* raw,const Vdp2LineColor
         next[rbgCoefficientLookupWidth+i]={float(rgb&0x7fffu),0.f};
     }
     output=next;return true;
+}
+inline bool buildRbgFixedLineColorRows(const unsigned char* raw,const Vdp2LineColorState& s,
+    const RbgFixedCoefficient& c,unsigned base,RbgLineColorRows& output) {
+    if(!raw||!c.valid||c.dot)return false;
+    RbgLineColorRows next{};
+    for(unsigned y=0;y<224;++y) {
+        const unsigned selector=decodeCoefficientLineColor(raw,rbgFixedCoefficientAddress(c,base,4,y,0),4);
+        std::uint16_t rgb=0;
+        if(!readLineColorRgb555(raw,s,y,selector,rgb))return false;
+        next[y]=packRbgLineColor(rgb);
+    }
+    output=next;return true;
+}
+// RG32F: first row contains exact relative origin/step per native line;
+// second row contains RGB555 for each reachable coefficient word. A single
+// LCTA word is mandatory: per-line palette changes need the general route.
+struct RbgLineColorLookupTexel {float value{},step{};};
+using RbgLineColorLookup=std::array<RbgLineColorLookupTexel,rbgCoefficientLookupWidth*2>;
+inline bool buildRbgLineColorLookup(const unsigned char* raw,const Vdp2LineColorState& s,
+    const RbgFixedCoefficient& c,int xMin,int xMax,RbgLineColorLookup& output) {
+    if(!raw||(s.lcta&0x80000000u))return false;
+    RbgCoefficientSpan span;
+    if(!buildRbgCoefficientSpan(c,xMin,xMax,span))return false;
+    std::array<std::uint16_t,128> palette{};
+    for(unsigned i=0;i<palette.size();++i)
+        if(!readLineColorRgb555(raw,s,0,i,palette[i]))return false;
+    for(unsigned y=0;y<224;++y)output[y]={span.origin[y],span.step};
+    for(unsigned i=0;i<span.count;++i) {
+        const unsigned address=unsigned(std::uint16_t(span.first+i))*4u;
+        const unsigned selector=decodeCoefficientLineColor(raw,address,4);
+        output[rbgCoefficientLookupWidth+i]={float(palette[selector]&0x7fffu),0.f};
+    }
+    return true;
 }
 }
