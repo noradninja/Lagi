@@ -20,6 +20,39 @@ static bool g_rbgDiagnosticRegistered=false;
 static const SceGxmProgramParameter *g_diagGeometry=nullptr,*g_diagBack=nullptr,*g_diagState=nullptr,*g_diagInfo=nullptr;
 static const SceGxmProgramParameter *g_rbgRatioGeometry=nullptr,*g_rbgRatioBack=nullptr,*g_rbgRatioState=nullptr;
 static const SceGxmProgramParameter *g_rbgLineAddress=nullptr,*g_rbgLineRotation=nullptr;
+// Small, frame-matched scanline palette; the final pass reuses sampler3.
+// Like coefficient rows and raw VRAM, rewritten only with the previous
+// render frame retired (producer free-slot + final sceGxmFinish).
+static SceUID g_rbgLineColorRowsUid=-1;
+static void* g_rbgLineColorRowsPixels=nullptr;
+static SceGxmTexture g_rbgLineColorRowsTexture{};
+static bool g_rbgLineColorRowsAttempted=false;
+static void releaseRbgLineColorRows() {
+    freeMovieMappedBlock(g_rbgLineColorRowsUid,g_rbgLineColorRowsPixels);
+    g_rbgLineColorRowsPixels=nullptr;
+    g_rbgLineColorRowsAttempted=false;
+}
+static bool prepareRbgLineColorRows(const lagi::RbgLineColorUniforms& line) {
+    if(!LAGI_RBG_COEFFICIENT_ROWS)return false;
+    lagi::RbgLineColorRows rows{};
+    if(!lagi::buildRbgLineColorRows(g_sceneVdp2Raw,g_spriteColor.lineColor,line,rows))return false;
+    static_assert(sizeof(rows)==1024);
+    if(!g_rbgLineColorRowsAttempted) {
+        g_rbgLineColorRowsAttempted=true;
+        g_rbgLineColorRowsPixels=probeGpuAlloc(sizeof(rows),SCE_GXM_MEMORY_ATTRIB_READ,&g_rbgLineColorRowsUid);
+        if(!g_rbgLineColorRowsPixels || sceGxmTextureInitLinear(&g_rbgLineColorRowsTexture,
+            g_rbgLineColorRowsPixels,SCE_GXM_TEXTURE_FORMAT_A8B8G8R8,256u,1u,0)<0) {
+            releaseRbgLineColorRows();
+            g_rbgLineColorRowsAttempted=true;
+            return false;
+        }
+        sceGxmTextureSetMinFilter(&g_rbgLineColorRowsTexture,SCE_GXM_TEXTURE_FILTER_POINT);
+        sceGxmTextureSetMagFilter(&g_rbgLineColorRowsTexture,SCE_GXM_TEXTURE_FILTER_POINT);
+    }
+    if(!g_rbgLineColorRowsPixels)return false;
+    std::memcpy(g_rbgLineColorRowsPixels,rows.data(),sizeof(rows));
+    return true;
+}
 static SceGxmFragmentProgram* g_spriteUiPriorityProgram=nullptr;
 static SceGxmShaderPatcherId g_spriteUiPriorityId{};
 static bool g_spriteUiPriorityRegistered=false,g_spriteUiPriorityFrame=false;
@@ -201,6 +234,7 @@ static bool setVdp2UiPriority(unsigned w,unsigned h,unsigned priority) {
     return true;
 }
 static void releaseSpriteComposite() {
+    releaseRbgLineColorRows();
     if(g_probeShaderPatcher) {
         if(g_nbg1NormalProgram)sceGxmShaderPatcherReleaseFragmentProgram(g_probeShaderPatcher,g_nbg1NormalProgram);
         if(g_nbg1SpecialAddProgram)sceGxmShaderPatcherReleaseFragmentProgram(g_probeShaderPatcher,g_nbg1SpecialAddProgram);
@@ -608,26 +642,28 @@ static bool finishSpriteComposite(SceGxmRenderTarget* target,SceGxmColorSurface*
     if(g_rbgRatioCompositeFrame) {
         lagi::RbgLineColorUniforms line{};
         const bool lineActive=!diagnostic && sceneRbgLineColorUniforms(line);
+        const bool lineRows=lineActive && prepareRbgLineColorRows(line);
+        const int lineMode=lineRows?2:(lineActive?1:0);
         const float state[4]={float((g_spriteColor.bgon&1)?g_spriteColor.prina&7:0),
-            float(lagi::rbgColorRatio(g_spriteColor)),(g_spriteColor.ccctl&0x100)?1.f:0.f,lineActive?1.f:0.f};
+            float(lagi::rbgColorRatio(g_spriteColor)),(g_spriteColor.ccctl&0x100)?1.f:0.f,float(lineMode)};
         if(!diagnostic) {
             sceGxmSetUniformDataF(f,g_rbgLineAddress,0,4,line.address);
             sceGxmSetUniformDataF(f,g_rbgLineRotation,0,4,line.rotation);
         }
         static int previousLine=-1;
-        if(previousLine!=int(lineActive)) {
-            previousLine=int(lineActive);
-            logging::writef("[RBG0LineColor] active=%u LNCLEN=%04X KTCTL=%04X RPMD=%u rowDecode=%u\n",
+        if(previousLine!=lineMode) {
+            previousLine=lineMode;
+            logging::writef("[RBG0LineColor] active=%u LNCLEN=%04X KTCTL=%04X RPMD=%u rowDecode=%u lineRows=%u\n",
                 unsigned(lineActive),unsigned(g_spriteColor.lineColor.lnclen),
-                unsigned(g_sceneRbg0.ctrl[1]),unsigned(g_sceneRbg0.ctrl[0]),unsigned(g_rbgCoefficientRowsReady));
+                unsigned(g_sceneRbg0.ctrl[1]),unsigned(g_sceneRbg0.ctrl[0]),unsigned(g_rbgCoefficientRowsReady),unsigned(lineRows));
         }
         sceGxmSetUniformDataF(f,diagnostic?g_diagState:g_rbgRatioState,0,4,state);
         if(diagnostic) {
             const float info[4]={g_viewMode==17?4.f:(g_viewMode==16?3.f:(g_viewMode==15?2.f:(g_viewMode==14?1.f:0.f))),0.f,0.f,0.f};
             sceGxmSetUniformDataF(f,g_diagInfo,0,4,info);
         }
-        sceGxmSetFragmentTexture(g_probeContext,3,lineActive?&g_sceneVdp2Texture:
-            (g_spriteColor.bgon&1)?&g_sceneNbg0Texture:&g_spriteLayerTexture);
+        sceGxmSetFragmentTexture(g_probeContext,3,lineRows?&g_rbgLineColorRowsTexture:
+            lineActive?&g_sceneVdp2Texture:(g_spriteColor.bgon&1)?&g_sceneNbg0Texture:&g_spriteLayerTexture);
     }
     sceGxmSetFragmentTexture(g_probeContext,0,&g_spriteLayerTexture);
     sceGxmSetFragmentTexture(g_probeContext,1,g_sceneRbg0Enabled?&g_sceneRbg0ResolvedTexture:&g_spriteLayerTexture);
