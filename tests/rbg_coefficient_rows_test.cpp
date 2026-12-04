@@ -21,15 +21,17 @@ static unsigned allocations=0;
 static void* probeGpuAlloc(unsigned size,unsigned,SceUID* uid){++allocations;if(allocationFails)return nullptr;*uid=1;return std::calloc(1,size);}
 static void freeMovieMappedBlock(SceUID& uid,void*& p){std::free(p);p=nullptr;uid=-1;}
 static int sceGxmTextureInitLinear(SceGxmTexture* t,void* p,unsigned format,unsigned w,unsigned h,unsigned){
-    assert(format==SCE_GXM_TEXTURE_FORMAT_F32F32_GR && w==256 && h==2);t->data=p;return descriptorFails?-1:0;
+    assert(format==SCE_GXM_TEXTURE_FORMAT_F32F32_GR && ((w==256 && h==2)||(w==1024 && h==4)));t->data=p;return descriptorFails?-1:0;
 }
 static void sceGxmTextureSetMinFilter(SceGxmTexture*,unsigned){}
 static void sceGxmTextureSetMagFilter(SceGxmTexture*,unsigned){}
 static unsigned long long sceKernelGetProcessTimeWide(){static unsigned long long t=0;return ++t;}
 namespace logging {template<class... T>void writef(const char*,T...){} }
 static bool g_rbgDecodedPagesReady=true,g_rbgCoefficientRowsReady=false;
-static SceGxmTexture g_rbgCoefficientRowsTexture{};
-static struct {float ctrl[16]{},coefficientA[4]{},coefficientB[4]{};} g_sceneRbg0;
+static SceGxmTexture g_rbgCoefficientRowsTexture{},g_rbgCoefficientLookupTexture{};
+static bool g_rbgCoefficientLookupReady=false;
+static float g_rbgLookupPlaneCode[2]={0.f,1.f};
+static struct {float ctrl[16]{},coefficientA[4]{},coefficientB[4]{};lagi::RbgFixedCoefficient fixedCoefficientA{},fixedCoefficientB{};} g_sceneRbg0;
 static const unsigned char* g_sceneVdp2Raw=raw.data();
 #include "../src/platform/vita/neptune_rbg_coefficient_rows.inc"
 int main() {
