@@ -864,6 +864,12 @@ void runtime_frame()
             paramA, state.transformA, state.coefficientA);
         build_rbg0_gpu_parameter(
             paramB, state.transformB, state.coefficientB);
+        state.fixedCoefficientA = lagi::captureRbgFixedCoefficient(
+            static_cast<u32>(paramA.m54), static_cast<u32>(paramA.m58),
+            static_cast<u32>(paramA.m5C));
+        state.fixedCoefficientB = lagi::captureRbgFixedCoefficient(
+            static_cast<u32>(paramB.m54), static_cast<u32>(paramB.m58),
+            static_cast<u32>(paramB.m5C));
 
         static bool loggedD5RbgParameterB = false;
         if (d5NameSequenceActive && !loggedD5RbgParameterB) {
