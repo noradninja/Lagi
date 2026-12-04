@@ -9,7 +9,7 @@ void stepControllerThirdForm(s_battleEngine& engine) {
         shared.command=7;shared.f5=4;shared.fa=4;
         battleEngine_SetBattleMode(static_cast<eBattleModes>(7));mode=3;
         shared.cumulativeDamage=0;
-        shared.largeHP=readSaturnS16(gCommonFile->getSaturnPtr(0x00201872));return;
+        shared.largeHP=readSaturnS16(gCommonFile->getSaturnPtr(0x00201874));return;
     }
     if(engine.m188_flags.m80 || !engine.m3CC->m8)return;
     if(quadrant==2)++shared.f8;else shared.f8=0;

@@ -87,7 +87,7 @@ int main(int argc,char** argv){
   if(scenario==3)old.task.linked=false;
   if(scenario==4)a.failDetach=true;
   if(scenario==5)a.failHotpoints=true;
-  c.stepControllerFirstForm(e);assert(c.shared.command==6&&c.mode==3&&c.shared.f5==3&&c.shared.fa==2&&battleMode==7&&!c.shared.largeHP);
+  c.stepControllerFirstForm(e);assert(c.shared.command==6&&c.mode==3&&c.shared.f5==3&&c.shared.fa==2&&battleMode==7&&c.shared.largeHP==2500);
   assert(a.stepCommand6(e)&&!a.command13.phase);e.m188_flags.m2000=true;
   unsigned frames=0,consumeSignals=0;u8 prevSignal=c.shared.signal;
   while(c.shared.command==6){c.completeControllerCommand(e);assert(a.stepCommand6(e));++frames;assert(frames<=351);if(c.shared.signal==5&&prevSignal!=5)++consumeSignals;prevSignal=c.shared.signal;}
@@ -103,7 +103,7 @@ int main(int argc,char** argv){
   assert(a.meter==&newMeters[0]&&a.auxiliaryMeter==&newMeters[1]&&c.shared.largeHP==2500);
   assert(a.meter->m24==&c.shared.largeHP&&a.auxiliaryMeter->m24==&c.shared.largeHP);
   assert(a.retireCalls==unsigned(scenario==1||scenario==2));
-  if(scenario==1||scenario==2){assert(old.m24==&old.saved&&!old.saved&&!old.anchor&&old.m31==(scenario==2?9:8));}
+  if(scenario==1||scenario==2){assert(old.m24==&old.saved&&old.saved==2500&&!old.anchor&&old.m31==(scenario==2?9:8));}
   if(scenario==3)assert(old.m31==0&&old.m24==&c.shared.largeHP); // no dereference/retirement of unlinked work area
   assert(restored==1&&safety==4&&danger==1&&e.m188_flags.m2_needToSortEnemiesByDistanceFromDragon);
   c.completeControllerCommand(e);assert(c.shared.form==2&&c.mode==4&&e.m188_flags.m100_attackAnimationFinished&&!c.retired&&e.m3CC->m2==60);

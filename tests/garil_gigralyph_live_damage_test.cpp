@@ -69,35 +69,43 @@ int main(int argc,char** argv){
  // Native pending gate still runs while fresh hits are disabled.
  events.clear();a.flags=0x80000000;engine.m188_flags.m1000=true;
  assert(a.updateDamage(engine));assert((events==std::vector<std::string>{"display"}));
- assert(shared.signal==1&&a.pendingDamage==0&&a.meter==nullptr&&meter.m31==11);
- assert(*meter.m24==980);shared.largeHP=2500;assert(*meter.m24==980);
- // A repeat display after retirement must retain the original signal,
- // not allocate again or resurrect the reward bit after consumption.
+ assert(!shared.signal&&a.pendingDamage==0&&a.meter==&meter&&meter.m31==2);
+ // Only the authored 1000 total damage retires form1's meter.
+ a.pendingDamage=980;shared.cumulativeDamage=1000;shared.largeHP=0;events.clear();
+ assert(a.updateDamage(engine)&&shared.signal==1&&a.pendingDamage==0&&a.meter==nullptr&&meter.m31==11);
+ assert(*meter.m24==0);shared.largeHP=2500;assert(*meter.m24==0);
+ // A repeat display after retirement must not resurrect reward ownership.
  meter.m31&=~1u;a.pendingDamage=7;events.clear();
  assert(a.updateDamage(engine)&&shared.signal==1&&a.pendingDamage==0);
  assert(meter.heap.size()==1&&meter.m31==10&&events==std::vector<std::string>{"display"});
- // Reproduce hardware: form2 threshold 0, two meter tasks, damage gate
- // remains active across multiple hits before the controller handoff.
+ // Hardware regression: six 51-point hits must not retire either meter.
  Shared mobileShared;mobileShared.largeHP=2500;Actor mobile;mobile.shared=&mobileShared;mobile.modelForm=2;
  sEnemyLifeMeterTask primary,aux;primary.m24=aux.m24=&mobileShared.largeHP;
  mobile.meter=&primary;mobile.auxiliaryMeter=&aux;
- mobile.groups[0].registered=1;mobile.groups[0].records.push_back({0xa0000,100,1,{},{},{}});
- assert(mobile.updateDamage(engine));
- assert(mobileShared.signal==2&&mobileShared.largeHP==2400&&mobile.mainDamageMeterRetired&&mobile.auxDamageMeterRetired);
+ mobile.groups[0].registered=1;mobile.groups[0].records.push_back({0,51,1,{},{},{}});
+ for(unsigned hit=0;hit<6;++hit){mobile.groups[0].records[0].m50_flags=0xa0000;assert(mobile.updateDamage(engine));}
+ assert(mobileShared.largeHP==2194&&mobileShared.cumulativeDamage==306&&!mobileShared.signal);
+ assert(mobile.meter==&primary&&mobile.auxiliaryMeter==&aux&&!mobile.mainDamageMeterRetired&&!mobile.auxDamageMeterRetired);
+ assert(primary.heap.empty()&&aux.heap.empty()&&primary.m31==2&&!aux.m31);
+ // Form2/3 share HP and cumulative damage until actual threshold.
+ mobile.modelForm=3;mobile.groups[0].records[0].m50_flags=0xa0000;mobile.groups[0].records[0].m58=2193;
+ assert(mobile.updateDamage(engine)&&mobileShared.largeHP==1&&!mobileShared.signal);
+ mobile.groups[0].records[0].m50_flags=0xa0000;mobile.groups[0].records[0].m58=1;
+ assert(mobile.updateDamage(engine)&&mobileShared.signal==3&&mobileShared.largeHP==0);
  assert(!mobile.meter&&!mobile.auxiliaryMeter&&primary.m31==11&&aux.m31==8);
- primary.m31&=~1u; // simulate the native meter's one-time reward consumption
+ primary.m31&=~1u;
  mobile.groups[0].records[0].m50_flags=0xa0000;mobile.groups[0].records[0].m58=19;
  events.clear();assert(mobile.updateDamage(engine));
- assert(mobileShared.largeHP==2381&&mobileShared.cumulativeDamage==119&&mobileShared.signal==2);
+ assert(mobileShared.largeHP==0&&mobileShared.cumulativeDamage==2519&&mobileShared.signal==3);
  assert(!mobile.pendingDamage&&primary.heap.size()==1&&aux.heap.size()==1);
- assert(primary.m31==10&&aux.m31==8&&*primary.m24==2400&&*aux.m24==2400);
+ assert(primary.m31==10&&aux.m31==8&&*primary.m24==0&&*aux.m24==0);
  assert(events.back()=="display"&&!mobile.failureStage);
  // A legitimately missing first meter is still an error. Do not broadly
  // turn null pointers into success or bypass allocation failures.
  Shared missingShared;Actor missing;missing.shared=&missingShared;
  missing.groups[0].registered=1;missing.groups[0].records.push_back({0xa0000,1,1,{},{},{}});
  assert(!missing.updateDamage(engine)&&std::string(missing.failureStage)=="damage.refresh-meter");
- Shared failingShared;Actor failing;failing.shared=&failingShared;failing.pendingDamage=1;failingShared.cumulativeDamage=1;
+ Shared failingShared;Actor failing;failing.shared=&failingShared;failing.pendingDamage=1;failingShared.cumulativeDamage=1000;
  sEnemyLifeMeterTask failingMeter;failingMeter.m24=&failingShared.largeHP;failing.meter=&failingMeter;
  failAllocation=true;assert(!failing.updateDamage(engine));failAllocation=false;
  assert(failing.meter==&failingMeter&&!failing.mainDamageMeterRetired&&!failingShared.signal);
@@ -111,11 +119,11 @@ int main(int argc,char** argv){
  assert(a.reactToFormHit(2,engine));assert(events.front()=="animation:"+std::to_string(readSaturnU32(0x060AF980+4*a.modelForm)));assert(!(a.groupFlags[0]&0x300) && (a.groupFlags[2]&0x400) && shared.fb==1);
  assert(events.back()=="text:15");events.clear();a.groupFlags[0]|=0x800;assert(a.reactToFormHit(2,engine));assert(events.empty());
  // Form4 half threshold is not victory; full threshold prepares death and meter only.
- Shared finalShared;finalShared.cumulativeDamage=300;Actor final;final.shared=&finalShared;final.modelForm=4;final.pendingDamage=1;
- finalShared.largeHP=3200;sEnemyLifeMeterTask finalMeter;finalMeter.m24=&finalShared.largeHP;final.meter=&finalMeter;
+ Shared finalShared;finalShared.cumulativeDamage=1750;Actor final;final.shared=&finalShared;final.modelForm=4;final.pendingDamage=1;
+ finalShared.largeHP=1750;sEnemyLifeMeterTask finalMeter;finalMeter.m24=&finalShared.largeHP;final.meter=&finalMeter;
  events.clear();assert(final.updateDamage(engine));assert(finalShared.fb==7&&!finalShared.signal&&final.meter);
- finalShared.cumulativeDamage=600;final.pendingDamage=1;final.formTimers.fill(30);
+ finalShared.cumulativeDamage=3500;finalShared.largeHP=0;final.pendingDamage=1;final.formTimers.fill(30);
  assert(final.updateDamage(engine));assert(finalShared.signal==4 && final.meter==nullptr && final.flags==0x90000000);
  assert((final.formTimers==std::array<s16,4>{}));for(auto value:engine.m374_perQuadrantEnemyAltitude)assert(value==2);
- assert(finalMeter.m31==9 && *finalMeter.m24==3200);
+ assert(finalMeter.m31==9 && *finalMeter.m24==0);
 }

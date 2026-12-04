@@ -38,8 +38,13 @@ inline void accountGigralyphHit(GigralyphDamageState& state,std::int16_t damage)
     state.cumulative=gigralyphSignedWord(state.cumulative+damage);
     state.hp=state.hp<damage?0:gigralyphSignedWord(state.hp-damage);
 }
-inline std::uint32_t gigralyphThresholdEA(unsigned form) {
-    return form>=1 && form<=4 ? 0x0020185au+8u*(form-1):0;
+// MOV.W @(disp,Rm),R0 (85md) scales disp by TWO bytes. The archived
+// disassembler prints the raw nibble, not the effective byte offset.
+constexpr std::uint32_t gigralyphHpWordEA(unsigned form) {
+    return form<=4 ? 0x00201854u+8u*form:0;
+}
+constexpr std::uint32_t gigralyphThresholdEA(unsigned form) {
+    return form>=1 ? gigralyphHpWordEA(form):0;
 }
 struct GigralyphDamageDecision {
     bool display{},finishMeter{},retireAuxMeter{},deathSetup{},setFB7{};

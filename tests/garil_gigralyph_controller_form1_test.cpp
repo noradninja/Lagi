@@ -6,7 +6,7 @@
 using u8=std::uint8_t;using eBattleModes=int;
 static int observedMode=-1;static void battleEngine_SetBattleMode(int v){observedMode=v;}
 struct File{unsigned getSaturnPtr(unsigned a){return a;}}file;static auto* gCommonFile=&file;
-static int readSaturnS16(unsigned a){assert(a==0x00201862);return 2500;}
+static int readSaturnS16(unsigned a){assert(a==0x00201864);return 2500;}
 struct Turn{int m0=11,m2=22,m4=33,m8=44;};
 struct s_battleEngine{struct{bool m20_battleIntroRunning{},m80{};}m188_flags;Turn storage;Turn* m3CC=&storage;};
 struct Controller{struct{u8 command{},signal{},fb{},fc{},fd{},route{},f5{},fa{};int cumulativeDamage=55,largeHP=66;}shared;u8 mode=1;

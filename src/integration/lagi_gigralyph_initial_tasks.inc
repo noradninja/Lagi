@@ -546,7 +546,7 @@ struct LagiGigraSmallActor : s_workAreaTemplateWithCopy<LagiGigraSmallActor> {
             // 06058EAE: this is an actor/controller transition, not defeat.
             if(meter || !gCommonFile)return false;
             shared->signal=7;
-            damage.hp=readSaturnS16(gCommonFile->getSaturnPtr(0x00201852));
+            damage.hp=readSaturnS16(gCommonFile->getSaturnPtr(lagi::gigralyphHpWordEA(0)));
             meter=createEnemyLifeMeterTask(&meterAnchor,0,&damage.hp,23);
             if(!meter)return false;
             playSystemSoundEffect(0x6d);
@@ -641,9 +641,8 @@ struct LagiGigralyphConstruction : s_workAreaTemplateWithCopy<LagiGigralyphConst
            !lagi::readGigralyphInitialTargets(rig,[](u32 ea){return readSaturnU32(g_BTL_A5_2->getSaturnPtr(ea));},targetData))return false;
         shared.controller=this;
         shared.f7=shared.quadrant=engine.m22C_dragonCurrentQuadrant; // native +F7 at 060540EE
-        // 060540FC loads word at 00201858+2; the large meter later sets
-        // this to COMMON enemy 24's HP. Do not invent a starting HP here.
-        shared.largeHP=readSaturnS16(gCommonFile->getSaturnPtr(0x0020185A));
+        // 060540FC opcode 8522: record base 00201858 + 2*2 bytes.
+        shared.largeHP=readSaturnS16(gCommonFile->getSaturnPtr(lagi::gigralyphHpWordEA(1)));
         unsigned needed=targetData.small.count,enabled=targetData.small.count;
         for(const auto& group:targetData.large) {
             needed+=group.count;

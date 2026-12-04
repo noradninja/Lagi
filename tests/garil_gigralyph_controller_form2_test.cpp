@@ -6,7 +6,7 @@
 using u8=std::uint8_t;using s8=std::int8_t;using s16=std::int16_t;using eBattleModes=int;
 static int observedMode=-1,moveDirection=-1,moveDuration=-1;static void battleEngine_SetBattleMode(int v){observedMode=v;}static void battleEngine_initiateEnemyMoveDragon(s8 d,s16 t){moveDirection=d;moveDuration=t;}
 struct File{unsigned getSaturnPtr(unsigned a){return a;}}file;static auto* gCommonFile=&file;static auto* g_BTL_A5_2=&file;
-static std::vector<unsigned char> original;static u8 readSaturnU8(unsigned a){return original.at(a-0x06054000);}static int readSaturnS16(unsigned a){assert(a==0x00201872||a==0x00201862);return 3500;}
+static std::vector<unsigned char> original;static u8 readSaturnU8(unsigned a){return original.at(a-0x06054000);}static int readSaturnS16(unsigned a){assert(a==0x00201874||a==0x00201864);return a==0x00201874?3500:2500;}
 struct Turn{int m0=11,m2=22,m4=33,m8=44;};struct s_battleEngine{struct{bool m20_battleIntroRunning{},m80{};}m188_flags;Turn storage;Turn* m3CC=&storage;int m22C_dragonCurrentQuadrant{};};
 struct Controller{struct{u8 command{},signal{},fb{},fc{},fd{},fe{},ff{},route{},f5{},fa{},form=2;int cumulativeDamage=55,largeHP=66;}shared;u8 mode=1;
 #include "../src/integration/lagi_gigralyph_controller_form1.inc"

@@ -17,7 +17,7 @@ void stepControllerFirstForm(s_battleEngine& engine) {
         shared.command=6;shared.f5=3;
         battleEngine_SetBattleMode(static_cast<eBattleModes>(7));mode=3;
         shared.cumulativeDamage=0;
-        shared.largeHP=readSaturnS16(gCommonFile->getSaturnPtr(0x00201862));
+        shared.largeHP=readSaturnS16(gCommonFile->getSaturnPtr(0x00201864));
         shared.fa=2;return;
     }
     if(engine.m188_flags.m80 || !engine.m3CC->m8)return;

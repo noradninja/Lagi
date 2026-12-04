@@ -16,13 +16,34 @@ int main(int argc,char** argv) {
     assert(w(0x0605c918)==0x414 && w(0x0605c91a)==0xec && w(0x0605c91c)==0xee);
     assert(w(0x0605c908)==0x3323 && w(0x0605cb58)==0x4315 && w(0x0605ccfe)==0x4021);
     const unsigned bases[]={l(0x0605cbe8),l(0x0605cd44),l(0x0605cd48),l(0x0605cd4c)};
-    const int initialThresholds[]={0,0,0,600}, initialHP[]={1000,2500,2500,3500};
+    const unsigned loads[]={0x0605cb96,0x0605cbf4,0x0605cc32,0x0605cc6c};
+    const int initialHP[]={1000,2500,2500,3500};
+    // Decode the opcode itself, never the archived disassembler's raw
+    // displacement text. The adjacent halfword is NOT the HP threshold.
+    auto decodedWordEA=[&](unsigned load,unsigned literal) {
+        const auto op=w(load);
+        assert((op&0xff00)==0x8500);
+        return l(literal)+2*(op&15);
+    };
+    auto cw=[&](unsigned address){const auto i=address-0x00200000;return lagi::gigralyphSignedWord(unsigned(c.at(i))*256+c.at(i+1));};
+    const unsigned seeds[][3]={{0x060540fc,0x0605418c,1},{0x060543ba,0x0605442c,1},
+        {0x0605454c,0x06054570,2},{0x06054754,0x06054828,4},
+        {0x06054b1c,0x06054b80,4},{0x06058ec4,0x06058ef0,0}};
+    for(const auto& seed:seeds)assert(decodedWordEA(seed[0],seed[1])==lagi::gigralyphHpWordEA(seed[2]));
+    assert(cw(lagi::gigralyphHpWordEA(0))==800);
+    assert(decodedWordEA(0x0605ccfc,0x0605cd4c)==lagi::gigralyphThresholdEA(4));
     using namespace lagi;
     for(unsigned form=1;form<=4;++form) {
         const auto ea=gigralyphThresholdEA(form);
-        assert(ea==bases[form-1]+2);
-        auto cw=[&](unsigned address){const auto i=address-0x00200000;return gigralyphSignedWord(unsigned(c.at(i))*256+c.at(i+1));};
-        assert(cw(ea)==initialThresholds[form-1] && cw(ea+2)==initialHP[form-1]);
+        assert((w(loads[form-1])&0xff00)==0x8500);
+        assert(ea==bases[form-1]+2*(w(loads[form-1])&15));
+        assert(cw(ea)==initialHP[form-1]);
+        for(int total=0;total<=initialHP[form-1]+1;++total) {
+            auto native=gigralyphPendingDamage({1,static_cast<std::int16_t>(total),0},0,true,form,cw(ea));
+            assert(native.display&&native.signal==(total>=initialHP[form-1]?form:0));
+            assert(native.finishMeter==(total>=initialHP[form-1]));
+            assert(native.setFB7==(form==4&&total>=initialHP[form-1]/2));
+        }
         // Runtime thresholds may change; exercise a nonzero threshold
         // independently of the initial COMMON HP and raw threshold values.
         GigralyphDamageState d{1,599,1000};
