@@ -61,6 +61,17 @@ int main(int argc,char** argv){
     assert(!lagi::buildRbgLineColorUniforms(s,0x1a,2,0x1113,0,a,b,1,u));
     assert(!lagi::buildRbgLineColorUniforms(s,0x1a,2,0x1101,0,a,b,1,u));
     s.lnclen=48;assert(!lagi::buildRbgLineColorUniforms(s,0x1a,2,0x1111,0,a,b,1,u));s.lnclen=16;
+    // Actual captured state, with NBG1's independent ordinary line color.
+    s.lnclen=0x12;
+    assert(lagi::buildRbgLineColorUniforms(s,0x1a,2,0x1111,0,a,b,1,u));
+    std::uint16_t normal=0;
+    assert(lagi::readCombinedNbg1LineColor(raw.data(),s,0x1a,normal));
+    assert(normal==native(0x060b0dd8));
+    assert(!lagi::buildRbgLineColorUniforms(s,0x18,2,0x1111,0,a,b,1,u));
+    s.lcta|=0x80000000u;
+    assert(!lagi::buildRbgLineColorUniforms(s,0x1a,2,0x1111,0,a,b,1,u));
+    assert(!lagi::readCombinedNbg1LineColor(raw.data(),s,0x1a,normal));
+    s.lcta&=0x7fffffffu;
     unsigned cases=0;
     for(float dx:{0.f,0.5f,-0.75f})for(float scale:{1.f,0.75f,1.25f}){
         a[2]=dx;assert(lagi::buildRbgLineColorUniforms(s,0x1a,2,0x1111,1,a,b,scale,u));

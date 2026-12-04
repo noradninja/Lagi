@@ -29,14 +29,19 @@ static bool g_nbg1NormalRegistered=false,g_nbg1SpecialRegistered=false;
 static SceGxmFragmentProgram* g_nbg1NormalProgram=nullptr;
 static SceGxmFragmentProgram* g_nbg1SpecialAddProgram=nullptr;
 static SceGxmFragmentProgram* g_nbg1SpecialRatioProgram=nullptr;
+static SceGxmFragmentProgram* g_nbg1SpecialLineProgram=nullptr;
 static const SceGxmProgramParameter* g_nbg1NormalGeometry=nullptr;
 static const SceGxmProgramParameter* g_nbg1NormalSize=nullptr;
 static const SceGxmProgramParameter* g_nbg1SpecialGeometry=nullptr;
 static const SceGxmProgramParameter* g_nbg1SpecialSize=nullptr;
 static const SceGxmProgramParameter* g_nbg1SpecialBlendParams=nullptr;
+static bool sceneRbgLineColorUniforms(lagi::RbgLineColorUniforms& line);
 static bool prepareNbg1DotPrograms() {
+    lagi::RbgLineColorUniforms line{};
+    const bool needLine=lagi::combinedRbgNbg1LineColor(g_spriteColor.lineColor,g_spriteColor.bgon) &&
+        sceneRbgLineColorUniforms(line);
     if(g_nbg1NormalProgram && g_nbg1SpecialAddProgram &&
-        g_nbg1SpecialRatioProgram)return true;
+        g_nbg1SpecialRatioProgram && (!needLine || g_nbg1SpecialLineProgram))return true;
     const auto* vp=reinterpret_cast<const SceGxmProgram*>(_binary_lagi_texture_v_gxp_start);
     const auto* normal=reinterpret_cast<const SceGxmProgram*>(_binary_lagi_vdp2_nbg1_dot_0_f_gxp_start);
     const auto* special=reinterpret_cast<const SceGxmProgram*>(_binary_lagi_vdp2_nbg1_dot_1_f_gxp_start);
@@ -75,7 +80,13 @@ static bool prepareNbg1DotPrograms() {
     if(!g_nbg1SpecialRatioProgram && sceGxmShaderPatcherCreateFragmentProgram(
         g_probeShaderPatcher,g_nbg1SpecialId,SCE_GXM_OUTPUT_REGISTER_FORMAT_UCHAR4,
         SCE_GXM_MULTISAMPLE_NONE,&blend,vp,&g_nbg1SpecialRatioProgram)<0)return false;
-    logging::writef("[VDP2NBG1Special] opaque/add/ratio programs ready\n");
+    // Same special-dot shader, but replacement rather than framebuffer
+    // blending when LNCL is the second image. Allocate only when needed.
+    if(needLine && !g_nbg1SpecialLineProgram && sceGxmShaderPatcherCreateFragmentProgram(
+        g_probeShaderPatcher,g_nbg1SpecialId,SCE_GXM_OUTPUT_REGISTER_FORMAT_UCHAR4,
+        SCE_GXM_MULTISAMPLE_NONE,nullptr,vp,&g_nbg1SpecialLineProgram)<0)return false;
+    logging::writef("[VDP2NBG1Special] opaque/add/ratio programs ready line=%u\n",
+        unsigned(g_nbg1SpecialLineProgram!=nullptr));
     return true;
 }
 static bool nbg1SpecialCompositeActive() {
@@ -86,8 +97,16 @@ static bool nbg1SpecialCompositeActive() {
 static bool setNbg1DotPass(unsigned pass,unsigned width,unsigned height) {
     if(!nbg1SpecialCompositeActive() || pass>1u)return false;
     const bool add=(g_spriteColor.ccctl&0x100u)!=0u;
+    lagi::RbgLineColorUniforms line{};
+    std::uint16_t lineRgb=0;
+    const bool diagnostic=(g_viewMode>=13 && g_viewMode<=17) && g_rbgDiagnosticProgram;
+    const bool lineActive=pass && add && g_rbgRatioCompositeFrame && !diagnostic &&
+        sceneRbgLineColorUniforms(line) &&
+        lagi::readCombinedNbg1LineColor(g_sceneVdp2Raw,g_spriteColor.lineColor,g_spriteColor.bgon,lineRgb);
+    if(lineActive && !g_nbg1SpecialLineProgram)return false;
     sceGxmSetFragmentProgram(g_probeContext,pass?
-        (add?g_nbg1SpecialAddProgram:g_nbg1SpecialRatioProgram):g_nbg1NormalProgram);
+        (lineActive?g_nbg1SpecialLineProgram:(add?g_nbg1SpecialAddProgram:g_nbg1SpecialRatioProgram)):
+        g_nbg1NormalProgram);
     void* ub=nullptr;
     if(sceGxmReserveFragmentDefaultUniformBuffer(g_probeContext,&ub)<0 || !ub)return false;
     const float geometry[4]={1.f/kGxmPitch,1.f/kHeight,
@@ -101,8 +120,17 @@ static bool setNbg1DotPass(unsigned pass,unsigned width,unsigned height) {
 #endif
     }
     if(pass) {
-        const float params[4]={add?1.f:
-            float(31u-(g_spriteColor.nbg1Ratio&31u))/32.f,0,0,0};
+        const float params[4]={lineActive?-1.f:(add?1.f:
+            float(31u-(g_spriteColor.nbg1Ratio&31u))/32.f),
+            lineActive?float(lineRgb&31u):0.f,lineActive?float((lineRgb>>5)&31u):0.f,
+            lineActive?float((lineRgb>>10)&31u):0.f};
+        static int previousLine=-1;
+        if(previousLine!=int(lineActive)) {
+            previousLine=int(lineActive);
+            logging::writef("[NBG1LineColor] active=%u LNCLEN=%04X LCTA=%08X rgb=%04X\n",
+                unsigned(lineActive),unsigned(g_spriteColor.lineColor.lnclen),
+                unsigned(g_spriteColor.lineColor.lcta),unsigned(lineRgb));
+        }
         sceGxmSetUniformDataF(ub,g_nbg1SpecialBlendParams,0,4,params);
     }
     sceGxmSetFragmentTexture(g_probeContext,2,&g_spriteLayerTexture);
@@ -177,10 +205,11 @@ static void releaseSpriteComposite() {
         if(g_nbg1NormalProgram)sceGxmShaderPatcherReleaseFragmentProgram(g_probeShaderPatcher,g_nbg1NormalProgram);
         if(g_nbg1SpecialAddProgram)sceGxmShaderPatcherReleaseFragmentProgram(g_probeShaderPatcher,g_nbg1SpecialAddProgram);
         if(g_nbg1SpecialRatioProgram)sceGxmShaderPatcherReleaseFragmentProgram(g_probeShaderPatcher,g_nbg1SpecialRatioProgram);
+        if(g_nbg1SpecialLineProgram)sceGxmShaderPatcherReleaseFragmentProgram(g_probeShaderPatcher,g_nbg1SpecialLineProgram);
         if(g_nbg1NormalRegistered)sceGxmShaderPatcherUnregisterProgram(g_probeShaderPatcher,g_nbg1NormalId);
         if(g_nbg1SpecialRegistered)sceGxmShaderPatcherUnregisterProgram(g_probeShaderPatcher,g_nbg1SpecialId);
     }
-    g_nbg1NormalProgram=g_nbg1SpecialAddProgram=g_nbg1SpecialRatioProgram=nullptr;
+    g_nbg1NormalProgram=g_nbg1SpecialAddProgram=g_nbg1SpecialRatioProgram=g_nbg1SpecialLineProgram=nullptr;
     g_nbg1NormalRegistered=g_nbg1SpecialRegistered=false;
     g_spriteUiPriorityActive=g_spriteUiPriorityFrame=false;
     g_rbgRatioCompositeFrame=false;

@@ -59,7 +59,13 @@ float4 main(float2 uv : TEXCOORD0, float4 fragCoord : WPOS,
     // dots, alpha=255 for opaque dots. Never use the selector as opacity.
 #if LAGI_NBG1_DOT_PASS == 1
     if (color.a > 0.75f) discard;
-    color.a = nbg1BlendParams.x; // ratio alpha, or 1 for additive
+    // Negative x selects the combined line-color route. LNCL is the
+    // second image, NOT the already composited world framebuffer.
+    // yzw contains the ordinary LCTA RGB555 channels as integers.
+    if(nbg1BlendParams.x<0.0f) {
+        color.rgb=min(floor(color.rgb*31.0f+0.5f)+nbg1BlendParams.yzw,31.0f)/31.0f;
+        color.a=1.0f;
+    } else color.a=nbg1BlendParams.x; // legacy ratio or additive
 #else
     if (color.a < 0.75f) discard;
     color.a = 1.0f;

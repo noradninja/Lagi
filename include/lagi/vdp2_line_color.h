@@ -38,8 +38,20 @@ inline bool readLineColorRgb555(const unsigned char* raw,const Vdp2LineColorStat
     out=std::uint16_t((unsigned(raw[pos])<<8)|unsigned(raw[pos+1u]));
     return true;
 }
-// First supported GPU route: RBG0 alone inserts line color, no NBG0
-// occupying sampler3, normal RGB555 source, no parameter-window selection.
+// NBG1 is a normal scroll screen: use the unmodified LCTA word, not
+// RBG0's coefficient-selected index. Only the observed single-color table
+// is supported by this combined route (no additional texture or pass).
+constexpr bool combinedRbgNbg1LineColor(const Vdp2LineColorState& s,unsigned bgon) {
+    return (s.lnclen&63u)==0x12u && (bgon&0x12u)==0x12u &&
+        !(s.lcta&0x80000000u) && ((s.ramctl>>12)&3u)<=1u;
+}
+inline bool readCombinedNbg1LineColor(const unsigned char* raw,const Vdp2LineColorState& s,
+    unsigned bgon,std::uint16_t& out) {
+    return combinedRbgNbg1LineColor(s,bgon) &&
+        readLineColorRgb555(raw,s,0,noCoefficientLineColor,out);
+}
+// Supported GPU route: RBG0 alone or combined with NBG1's single-color
+// insertion, no NBG0 occupying sampler3, RGB555, no parameter windows.
 // Only 32-bit scale coefficients with line-color enable are accepted.
 struct RbgLineColorUniforms {float address[4]{},rotation[4]{};};
 inline bool buildRbgLineColorUniforms(const Vdp2LineColorState& s,unsigned bgon,
@@ -47,7 +59,8 @@ inline bool buildRbgLineColorUniforms(const Vdp2LineColorState& s,unsigned bgon,
     float inverseX,RbgLineColorUniforms& out) {
     out={};
     const unsigned mode=(s.ramctl>>12)&3u;
-    if((s.lnclen&63u)!=16u || (bgon&0x11u)!=0x10u || mode>1 || rpmd>2 ||
+    if(((s.lnclen&63u)!=16u && !combinedRbgNbg1LineColor(s,bgon)) ||
+        (bgon&0x11u)!=0x10u || mode>1 || rpmd>2 ||
         !std::isfinite(inverseX) || inverseX<=0)return false;
     const unsigned shift=rpmd==1?8:0;
     if(((ktctl>>shift)&31u)!=0x11u)return false;
