@@ -27,31 +27,65 @@ static SceUID g_rbgLineColorRowsUid=-1;
 static void* g_rbgLineColorRowsPixels=nullptr;
 static SceGxmTexture g_rbgLineColorRowsTexture{};
 static bool g_rbgLineColorRowsAttempted=false;
+static SceUID g_rbgLineColorLookupUid=-1;
+static void* g_rbgLineColorLookupPixels=nullptr;
+static SceGxmTexture g_rbgLineColorLookupTexture{};
+static bool g_rbgLineColorLookupAttempted=false;
 static void releaseRbgLineColorRows() {
     freeMovieMappedBlock(g_rbgLineColorRowsUid,g_rbgLineColorRowsPixels);
+    freeMovieMappedBlock(g_rbgLineColorLookupUid,g_rbgLineColorLookupPixels);
     g_rbgLineColorRowsPixels=nullptr;
+    g_rbgLineColorLookupPixels=nullptr;
     g_rbgLineColorRowsAttempted=false;
+    g_rbgLineColorLookupAttempted=false;
 }
-static bool prepareRbgLineColorRows(const lagi::RbgLineColorUniforms& line) {
-    if(!LAGI_RBG_COEFFICIENT_ROWS)return false;
+// Return the shader mode only after the entire current snapshot has been
+// prepared and uploaded. Never bind an old row or lookup on failure.
+static int prepareRbgLineColorRows(const lagi::RbgLineColorUniforms& line) {
+    if(!LAGI_RBG_COEFFICIENT_ROWS)return 0;
+    const auto& fixed=(unsigned(g_sceneRbg0.ctrl[0])&3u)==1u?
+        g_sceneRbg0.fixedCoefficientB:g_sceneRbg0.fixedCoefficientA;
+    if(fixed.valid && fixed.dot) {
+        static lagi::RbgLineColorLookup lookup{};
+        if(!lagi::buildRbgLineColorLookup(g_sceneVdp2Raw,g_spriteColor.lineColor,
+            fixed,line.rotation[3],lookup))return 0;
+        static_assert(sizeof(lookup)==16384);
+        if(!g_rbgLineColorLookupAttempted) {
+            g_rbgLineColorLookupAttempted=true;
+            g_rbgLineColorLookupPixels=probeGpuAlloc(sizeof(lookup),SCE_GXM_MEMORY_ATTRIB_READ,&g_rbgLineColorLookupUid);
+            if(!g_rbgLineColorLookupPixels || sceGxmTextureInitLinear(&g_rbgLineColorLookupTexture,
+                g_rbgLineColorLookupPixels,SCE_GXM_TEXTURE_FORMAT_F32F32_GR,
+                lagi::rbgCoefficientLookupWidth,2u,0)<0) {
+                freeMovieMappedBlock(g_rbgLineColorLookupUid,g_rbgLineColorLookupPixels);
+                return 0;
+            }
+            sceGxmTextureSetMinFilter(&g_rbgLineColorLookupTexture,SCE_GXM_TEXTURE_FILTER_POINT);
+            sceGxmTextureSetMagFilter(&g_rbgLineColorLookupTexture,SCE_GXM_TEXTURE_FILTER_POINT);
+        }
+        if(!g_rbgLineColorLookupPixels)return 0;
+        std::memcpy(g_rbgLineColorLookupPixels,lookup.data(),sizeof(lookup));
+        return 3;
+    }
     lagi::RbgLineColorRows rows{};
-    if(!lagi::buildRbgLineColorRows(g_sceneVdp2Raw,g_spriteColor.lineColor,line,rows))return false;
+    const bool ok=fixed.valid?
+        lagi::buildRbgFixedLineColorRows(g_sceneVdp2Raw,g_spriteColor.lineColor,fixed,unsigned(line.address[3]),rows):
+        lagi::buildRbgLineColorRows(g_sceneVdp2Raw,g_spriteColor.lineColor,line,rows);
+    if(!ok)return 0;
     static_assert(sizeof(rows)==1024);
     if(!g_rbgLineColorRowsAttempted) {
         g_rbgLineColorRowsAttempted=true;
         g_rbgLineColorRowsPixels=probeGpuAlloc(sizeof(rows),SCE_GXM_MEMORY_ATTRIB_READ,&g_rbgLineColorRowsUid);
         if(!g_rbgLineColorRowsPixels || sceGxmTextureInitLinear(&g_rbgLineColorRowsTexture,
             g_rbgLineColorRowsPixels,SCE_GXM_TEXTURE_FORMAT_A8B8G8R8,256u,1u,0)<0) {
-            releaseRbgLineColorRows();
-            g_rbgLineColorRowsAttempted=true;
-            return false;
+            freeMovieMappedBlock(g_rbgLineColorRowsUid,g_rbgLineColorRowsPixels);
+            return 0;
         }
         sceGxmTextureSetMinFilter(&g_rbgLineColorRowsTexture,SCE_GXM_TEXTURE_FILTER_POINT);
         sceGxmTextureSetMagFilter(&g_rbgLineColorRowsTexture,SCE_GXM_TEXTURE_FILTER_POINT);
     }
-    if(!g_rbgLineColorRowsPixels)return false;
+    if(!g_rbgLineColorRowsPixels)return 0;
     std::memcpy(g_rbgLineColorRowsPixels,rows.data(),sizeof(rows));
-    return true;
+    return 2;
 }
 static SceGxmFragmentProgram* g_spriteUiPriorityProgram=nullptr;
 static SceGxmShaderPatcherId g_spriteUiPriorityId{};
@@ -642,8 +676,9 @@ static bool finishSpriteComposite(SceGxmRenderTarget* target,SceGxmColorSurface*
     if(g_rbgRatioCompositeFrame) {
         lagi::RbgLineColorUniforms line{};
         const bool lineActive=!diagnostic && sceneRbgLineColorUniforms(line);
-        const bool lineRows=lineActive && prepareRbgLineColorRows(line);
-        const int lineMode=lineRows?2:(lineActive?1:0);
+        const int preparedLineMode=lineActive?prepareRbgLineColorRows(line):0;
+        const int lineMode=preparedLineMode?preparedLineMode:(lineActive?1:0);
+        const bool lineRows=lineMode==2;
         const float state[4]={float((g_spriteColor.bgon&1)?g_spriteColor.prina&7:0),
             float(lagi::rbgColorRatio(g_spriteColor)),(g_spriteColor.ccctl&0x100)?1.f:0.f,float(lineMode)};
         if(!diagnostic) {
@@ -653,16 +688,16 @@ static bool finishSpriteComposite(SceGxmRenderTarget* target,SceGxmColorSurface*
         static int previousLine=-1;
         if(previousLine!=lineMode) {
             previousLine=lineMode;
-            logging::writef("[RBG0LineColor] active=%u LNCLEN=%04X KTCTL=%04X RPMD=%u rowDecode=%u lineRows=%u\n",
+            logging::writef("[RBG0LineColor] active=%u LNCLEN=%04X KTCTL=%04X RPMD=%u rowDecode=%u lineRows=%u lineLookup=%u\n",
                 unsigned(lineActive),unsigned(g_spriteColor.lineColor.lnclen),
-                unsigned(g_sceneRbg0.ctrl[1]),unsigned(g_sceneRbg0.ctrl[0]),unsigned(g_rbgCoefficientRowsReady),unsigned(lineRows));
+                unsigned(g_sceneRbg0.ctrl[1]),unsigned(g_sceneRbg0.ctrl[0]),unsigned(g_rbgCoefficientRowsReady),unsigned(lineRows),unsigned(lineMode==3));
         }
         sceGxmSetUniformDataF(f,diagnostic?g_diagState:g_rbgRatioState,0,4,state);
         if(diagnostic) {
             const float info[4]={g_viewMode==17?4.f:(g_viewMode==16?3.f:(g_viewMode==15?2.f:(g_viewMode==14?1.f:0.f))),0.f,0.f,0.f};
             sceGxmSetUniformDataF(f,g_diagInfo,0,4,info);
         }
-        sceGxmSetFragmentTexture(g_probeContext,3,lineRows?&g_rbgLineColorRowsTexture:
+        sceGxmSetFragmentTexture(g_probeContext,3,lineMode==3?&g_rbgLineColorLookupTexture:lineRows?&g_rbgLineColorRowsTexture:
             lineActive?&g_sceneVdp2Texture:(g_spriteColor.bgon&1)?&g_sceneNbg0Texture:&g_spriteLayerTexture);
     }
     sceGxmSetFragmentTexture(g_probeContext,0,&g_spriteLayerTexture);
