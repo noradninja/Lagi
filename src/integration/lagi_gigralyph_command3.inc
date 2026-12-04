@@ -9,7 +9,7 @@ bool stepCommand3(s_battleEngine& engine) {
         altitudeTween.mC_startValue[1]=engine.m270_enemyAltitude[1];
         altitudeTween.m24_targetValue[1]=lagi::formationSubtract(overlay->mC_targetSystem->m204_cameraMaxAltitude,0xa000);
         altitudeTween.m38_interpolationLength=30;vec2FPInterpolator_Init(&altitudeTween);
-        motion.velocity[0]=0; // Native +29C, not current Y.
+        rotationOffset[0]=0; // 0605D854 -> actor+29C, pitch offset.
         battleEngine_enableAttackCamera();sEnemyAttackCamera_updateSub0(1);
         resetCameraReferences(*overlay->m8_gridTask);
         command13.camera418={0,0x28000,-0x3c000};command13.camera448={};

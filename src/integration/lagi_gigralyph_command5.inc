@@ -17,8 +17,9 @@ bool stepCommand5(s_battleEngine& engine) {
         altitudeTween.m24_targetValue[1]=lagi::formationAdd(overlay->mC_targetSystem->m204_cameraMaxAltitude,
             readSaturnS32(g_BTL_A5_2->getSaturnPtr(0x060AFDEC+4*quadrant)));
         altitudeTween.m38_interpolationLength=30;vec2FPInterpolator_Init(&altitudeTween);
-        if(modelForm==1)motion.velocity[0]=-0x1c71c71;
-        else if(modelForm==2)motion.velocity[0]=0;
+        // 0605E288/2AE write +29C, the relative pitch, not linear velocity.
+        if(modelForm==1)rotationOffset[0]=-0x1c71c71;
+        else if(modelForm==2)rotationOffset[0]=0;
         battleEngine_FlagQuadrantBitForDanger(0);
         battleEngine_enableAttackCamera();sEnemyAttackCamera_updateSub0(1);
         resetCameraReferences(*overlay->m8_gridTask);

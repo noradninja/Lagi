@@ -36,7 +36,7 @@ static bool spawnGigraParticle(void*,const lagi::GigraParticleSeed& p){particles
 struct Group{unsigned registered=1;struct{V m10_position{};}records[1];};
 static void battleEngineSub1_UpdateSub2(V*,const V&,const V&,const V&){++cameraUpdates;}
 struct Actor{
- lagi::GigralyphCommand13 command13{};std::array<s16,4> formTimers{};Interpolator altitudeTween;struct{lagi::GigralyphVec velocity{5,6,7};}motion;
+ lagi::GigralyphCommand13 command13{};std::array<s16,4> formTimers{};Interpolator altitudeTween;struct{lagi::GigralyphVec velocity{5,6,7};}motion;lagi::GigralyphVec rotationOffset{123,456,789};
  V meterAnchor{},cameraEyeRotation{},cameraTargetRotation{},cameraEyeVelocity{},cameraTargetVelocity{};unsigned flags=0x80,command=5,modelForm=1,modelVariant=4;s32 cameraEyeOffsetVelocity{};std::array<Group,4> groups;
  void resetCameraReferences(Grid&){}
  void finishCommand(){command=0;command13.phase=0;formTimers[0]=0;}
@@ -51,7 +51,8 @@ int main(){
   assert(a.stepCommand5(engine)&&!sound);engine.m188_flags.m2000=true;assert(a.stepCommand5(engine));
   assert(sound==1&&a.command13.phase==1&&!(a.flags&0x80));
   assert(a.altitudeTween.mC_startValue[1].asS32()==0x8000&&a.altitudeTween.m24_targetValue[1].asS32()==0x3000);
-  assert(a.motion.velocity[0]==(variant==1?-0x1c71c71:0));
+  assert((a.motion.velocity==lagi::GigralyphVec{5,6,7}));
+  assert(a.rotationOffset[0]==(variant==1?-0x1c71c71:0)&&a.rotationOffset[1]==456&&a.rotationOffset[2]==789);
   assert((a.command13.camera418==lagi::GigralyphVec{0,0x22000,0}));
   const auto initial=a.command13.camera418[1];const auto velocity=a.cameraEyeOffsetVelocity;
   assert(a.stepCommand5(engine)&&steps==1&&engine.m270_enemyAltitude[1].asS32()==123);

@@ -25,10 +25,12 @@ bool stepFirstFormTransition(s_battleEngine& engine) {
         if(morphWeight<=0) {
             morphWeight=0;command13.phase=2;formTimers[0]=0;
             engine.m1AC_battleAutoScrollDeltaBackup[2]=engine.m1A0_battleAutoScrollDelta[2];
-            motion.velocity[0]=lagi::blendTwoModelLong(morphWeight,0,-0x1c71c71,0);
+            // 0605F658/670 -> actor+29C, consumed by angular spring 06059FDC.
+            rotationOffset[0]=lagi::blendTwoModelLong(morphWeight,0,-0x1c71c71,0);
             if(!updateFormBattleMotion(engine))return largeFailure("form2.motion");
         } else {
-            motion.velocity[0]=lagi::blendTwoModelLong(morphWeight,0,-0x1c71c71,0);
+            // 0605F658/670 -> actor+29C, consumed by angular spring 06059FDC.
+            rotationOffset[0]=lagi::blendTwoModelLong(morphWeight,0,-0x1c71c71,0);
             if(!updateFormBattleMotion(engine))return largeFailure("form2.motion");
             if(!formTimers[0] && animationComplete(4)) {
                 formTimers[0]=1;

@@ -1,5 +1,6 @@
 #include "lagi/garil_gigralyph_commands.h"
 #include "lagi/native_two_model_morph.h"
+#include "lagi/garil_gigralyph_pose_runtime.h"
 #include <cassert>
 #include <fstream>
 #include <iterator>
@@ -30,7 +31,8 @@ static void battleEngine_FlagQuadrantBitForDanger(int n){assert(n==1);events.pus
 struct Shared{unsigned fa=2;s16 largeHP{};};
 struct Actor{
  Shared* shared{};unsigned flags{},modelVariant=2,modelForm=1,command=7;lagi::GigralyphCommand13 command13{};
- std::array<s16,4> formTimers{};s32 morphWeight=0x10000;struct{lagi::GigralyphVec velocity{};}motion;
+ std::array<s16,4> formTimers{};s32 morphWeight=0x10000;lagi::GigralyphInitialMotion motion{};
+ lagi::GigralyphVec rotationOffset{-0x1c71c71,0,0},rotation{-0x1c71c71,0,0},rotationVelocity{};u32 bobPhase{};
  V meterAnchor{},cameraEyeRotation{},cameraEyeVelocity{};std::array<Model,5> models{{{0},{1},{2},{3},{4}}};
  bool mainDamageMeterRetired=true,auxDamageMeterRetired=true;
  Meter *meter{},*auxiliaryMeter{};unsigned cameraAngles{},cameraUpdates{},battleMotion{},hotpointChanges{};bool complete{},failHotpoints{};
@@ -54,9 +56,25 @@ int main(int argc,char** argv){
  for(unsigned i=0;i<11;++i)assert(a.stepFirstFormTransition(engine));assert(!a.command13.phase&&events.empty());
  assert(a.stepFirstFormTransition(engine));assert(a.command13.phase==1&&engine.m230==2&&a.modelVariant==2&&(a.flags&0x10));
  assert(events.size()==8&&events.front()=="text"&&events[1]=="altitudes"&&events[2].find("animation:4:")==0&&events.back()=="bind");
- events.clear();a.complete=true;assert(a.stepFirstFormTransition(engine));assert(a.formTimers[0]==1&&events.size()==5);
- events.clear();unsigned morphFrames=1;while(a.command13.phase==1){assert(a.stepFirstFormTransition(engine));assert(++morphFrames<=101);}
- assert(morphFrames==101&&a.morphWeight==0&&a.motion.velocity[0]==0&&a.battleMotion==101&&events.empty());
+ // The actual body and angular callbacks follow the command in 0605B0A2.
+ // A neutral positional spring stays neutral throughout all 101 morph
+ // updates. Old code injected -29 million into its X velocity each pass.
+ a.motion.local={};a.motion.desired={};a.motion.velocity={};
+ auto checkedMorph=[&](){
+  const auto before=a.motion.velocity;
+  assert(a.stepFirstFormTransition(engine));
+  assert(a.motion.velocity==before);
+  const auto weight=std::max(a.morphWeight,0);
+  const auto product=std::int64_t(weight)*(-0x1c71c71);
+  const auto expected=product>=0?product/65536:-((-product+65535)/65536);
+  assert(a.rotationOffset[0]==expected);
+  lagi::stepGigralyphBody(a.motion,a.bobPhase,1,{},{},[](unsigned){return 0;});
+  lagi::stepGigralyphRotation(a.rotation,a.rotationVelocity,{},a.rotationOffset);
+  assert(a.motion.local[0]==0&&a.motion.world[0]==0&&a.motion.anchor[0]==0&&a.motion.velocity[0]==0);
+ };
+ events.clear();a.complete=true;checkedMorph();assert(a.formTimers[0]==1&&events.size()==5);
+ events.clear();unsigned morphFrames=1;while(a.command13.phase==1){checkedMorph();assert(++morphFrames<=101);}
+ assert(morphFrames==101&&a.morphWeight==0&&a.rotationOffset[0]==0&&a.battleMotion==101&&events.empty());
  assert(engine.m1AC_battleAutoScrollDeltaBackup[2].asS32()>0&&engine.m1A0_battleAutoScrollDelta[2].asS32()==0);
  for(unsigned i=0;i<11;++i)assert(a.stepFirstFormTransition(engine));assert(!meterCount&&!a.hotpointChanges&&a.models[1].interpolations==11);
  assert(a.stepFirstFormTransition(engine));assert(!a.mainDamageMeterRetired&&!a.auxDamageMeterRetired);assert(a.command13.phase==3&&a.modelForm==2&&a.morphWeight==0x10000&&meterCount==2&&a.models[1].interpolations==12);
