@@ -3973,6 +3973,63 @@ static void particleDrawBillboard(sParticleSlot* pEntry)
   # authored quadrant eligibility (native high-nibble mask and m5A index).
   # Never change target registration, damage, or gun/laser eligibility here.
   set(source_text "#include \"lagi/native_weak_marker_visibility.h\"\n${source_text}")
+# Restore the original ordinary WEAK marker gate (BTL_A3 06068D3C).
+set(weak_update_start "void sBaldorSubTask0_update(sBaldorSubTask* pThis)\n{")
+set(weak_update_end "void sBaldorSubTask1_draw(sBaldorSubTask* pThis)\n{")
+string(FIND "${source_text}" "${weak_update_start}" weak_update_begin)
+string(FIND "${source_text}" "${weak_update_end}" weak_update_finish)
+if(weak_update_begin LESS 0 OR weak_update_finish LESS_EQUAL weak_update_begin)
+ message(FATAL_ERROR "Native WEAK update boundaries changed")
+endif()
+string(SUBSTRING "${source_text}" 0 ${weak_update_begin} weak_prefix)
+string(SUBSTRING "${source_text}" ${weak_update_finish} -1 weak_suffix)
+set(weak_update_body [=[void sBaldorSubTask0_update(sBaldorSubTask* pThis)
+{
+    auto* target = pThis->m84_pTargetable;
+    if (!target) {
+        pThis->m_DrawMethod = nullptr;
+        pThis->getTask()->markFinished();
+        return;
+    }
+    if (target->m50_flags & 0x40000u) {
+        target->m50_flags &= ~(0x20000u | 0x10000u);
+        pThis->getTask()->markFinished();
+        return;
+    }
+    if (target->m5A > 0 && !(target->m50_flags & 0x100000u)) {
+        if (target->m50_flags & 0x20000u) {
+            playSystemSoundEffect(10);
+            pThis->mAF = 0;
+            pThis->mA4 = 0x10;
+            pThis->m_UpdateMethod = sBaldorSubTask0_update1;
+            pThis->m_DrawMethod = sBaldorSubTask0_draw1;
+            return;
+        }
+        auto* engine = gBattleManager->m10_battleOverlay->m4_battleEngine;
+        if ((battleEngine_isInputAllowed() || engine->m38C_battleMode == m0_shootEnemyWithGun ||
+             engine->m38C_battleMode == m6_dragonMoving || engine->m38C_battleMode == mB_enemyMovingDragon ||
+             engine->m38C_battleMode == mC_commandMenuOpen) && engine->m188_flags.m8000 &&
+            engine->m3A4_prelockMode[0] != 0 && static_cast<u8>(target->m60) > 10) {
+            pThis->m_DrawMethod = sBaldorSubTask0_draw;
+            if (++pThis->mA4 >= 9) pThis->mA4 = 0;
+            return;
+        }
+    }
+    pThis->m_DrawMethod = nullptr;
+}
+
+]=])
+set(source_text "${weak_prefix}${weak_update_body}${weak_suffix}")
+# Draw can occur after the target's damage weight changes. Keep the
+# selected normal reticule distinct from ordinary WEAK packets.
+set(weak_weight_anchor "void sBaldorSubTask0_draw(sBaldorSubTask* pThis)\n{")
+string(FIND "${source_text}" "${weak_weight_anchor}" weak_weight_pos)
+if(weak_weight_pos LESS 0)
+ message(FATAL_ERROR "Native WEAK damage-weight draw boundary changed")
+endif()
+string(REPLACE "${weak_weight_anchor}"
+ "${weak_weight_anchor}\n    if (!pThis->m84_pTargetable) return;\n    if (!(pThis->m84_pTargetable->m50_flags & 0x20000u)) {\n        auto* engine = gBattleManager->m10_battleOverlay->m4_battleEngine;\n        if (!engine->m188_flags.m8000 || engine->m3A4_prelockMode[0] == 0 || static_cast<u8>(pThis->m84_pTargetable->m60) <= 10) return;\n    }"
+ source_text "${source_text}")
   set(weak_draw "void sBaldorSubTask1_draw(sBaldorSubTask* pThis)\n{")
   string(FIND "${source_text}" "${weak_draw}" weak_pos)
   if(weak_pos LESS 0)
