@@ -1190,6 +1190,7 @@ struct RbgGpuState {
     std::uint16_t ramctl=0;
     float format[4]{}, transformA[8]{}, transformB[8]{};
     float coefficientA[4]{}, coefficientB[4]{};
+    lagi::RbgFixedCoefficient fixedCoefficientA{}, fixedCoefficientB{};
 };
 static RbgGpuState g_movieRbg0;
 static unsigned g_frontendSpriteSlot=0;
@@ -4211,6 +4212,8 @@ static RbgGpuState makeRbgGpuState(const FrontendRbg0State& state)
         rbg.transformA[i] = state.transformA[i];
         rbg.transformB[i] = state.transformB[i];
     }
+    rbg.fixedCoefficientA = state.fixedCoefficientA;
+    rbg.fixedCoefficientB = state.fixedCoefficientB;
     rbg.coefficientA[3] = static_cast<float>(state.overPatternA);
     rbg.coefficientB[3] = static_cast<float>(state.overPatternB);
     return rbg;
