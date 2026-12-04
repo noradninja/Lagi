@@ -64,4 +64,8 @@ foreach(suffix IN ITEMS "" "2")
   garil_line_replace("${old}" "${new}")
 endforeach()
 garil_line_replace("    setupRotationParams2(rotationParams2);" "    setupRotationParams2(rotationParams2);\n    // MAIN060342D0/06034432: coefficient line-color enables A/B.\n    vdp2Controls.m4_pendingVdp2Regs->mB4_KTCTL |= 0x1010;\n    vdp2Controls.m_isDirty = 1;")
+# Original BTL_A5_2 06062308/06062424 writes palette bank 6 (byte C00).
+# SCRBTLA5.PNB page A uses bank 6 throughout; do not overwrite bank 0.
+garil_line_replace("getSaturnPtr(0x060b09d8), getVdp2Cram(0x000), 0x200, 0"
+    "getSaturnPtr(0x060b09d8), getVdp2Cram(0xC00), 0x200, 0")
 string(PREPEND source_text "#include \"lagi/garil_boss_line_color.h\"\n#include \"lagi/native_formation_motion.h\"\n")
