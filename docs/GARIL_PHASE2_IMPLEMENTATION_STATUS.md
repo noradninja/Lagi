@@ -1,6 +1,6 @@
 # Garil phase 2 — implementation checkpoint and remaining work
 
-Updated 2026-12-03 at source checkpoint `3cccc8f`
+Updated 2026-12-04: user hardware acceptance of 2D.2R.9 at reported checkpoint `0e9dba8`.
 
 For the current resumable Work checkpoint, implementation order, known limitations and build/test expectations, see [GARIL_PHASE2_WORK_HANDOFF.md](GARIL_PHASE2_WORK_HANDOFF.md). The handoff records current implementation boundaries, validation and exact resume/build instructions.
 
@@ -14,12 +14,12 @@ Azel decides, Lagi implements. Continue native gameplay integration using the or
 | 2A–B Pludger variants 11–13 | Hardware accepted by user 2026-12-04 |
 | 2C Hopper debris | Hardware accepted by user 2026-12-04 |
 | 2D.1 Pgoraias | Native dispatch connected; actual Release Vita compile/link/package passed; hardware gameplay validation outstanding |
-| 2D.2 Gigralyph/Gigra | Live actors, commands and scheduled controller implemented; target lifetime, gun/laser selection guards and camera fault containment connected; original factory enabled at 077532d in native builds; full integration build/regression and gameplay acceptance outstanding |
+| 2D.2 Gigralyph/Gigra | User hardware acceptance of correction gate 9 (8/8 checks passed, 2026-12-04); victory/evolution transition remains 2D.4 scope |
 | 2D.3 Lathum | Original death mode/target layout audited; meter lifetime correction and original-data death fixture passed; retain existing phase2 host activity guard pending hardware parity |
 | 2D.4 Victory/progression | Original route, awards, growth timeline and camera tracks decoded/tested; native resource staging, body/shadow and pose/hotpoint adapters, temporary VDP1 and decoded bundle ownership plus reversible model binding implemented; native camera child and scheduled growth parent implemented; mandatory engine/palette/effect/replacement/followup/restore services and dispatcher/field return outstanding |
 | 2E.1 Tornado cutscene BGM | Pending |
 | 2E.2 Shared field debris gravity | Pending |
-| 2F Full hardware validation | Pending; first 2D hardware gate follows 2D.4 |
+| 2F Full hardware validation | Pending; Gigralyph/Gigra correction gate 9 accepted; full progression and other open encounter parity remain |
 | 3A Green Oasis visuals / 3B secondary tornado effects | Deferred |
 | 4 GPU optimization | Deferred |
 
@@ -670,3 +670,8 @@ f7b64cd + 37d1ae2 add frame-matched 224-line RGB555 predecode into 256x1 ABGR888
 ### Next: 2D.2R.9 combined hardware gate
 
 8A/8B/8C/8D/8E source checkpoints ready for integrated Windows VitaSDK build with unchanged world_garil_profile. Hardware acceptance: complete boss phases with original HP thresholds and normal controls, meter/digits visible after Gigra emergence until authored retirement, no excessive spriteSlotSkips; verify WEAK in valid quadrants and normal selection/anti cursors in Valley and Garil, compare boss floor/sky gradient, preserve mesh beams/colors/matte/UI, [RBG0LineColor] active=1 lineRows=1 on row-constant state, compare ScenePerf/GpuPassTiming vs prior ~9ms baseline/~40ms regression. 30Hz is goal, not claimed. Battle award screen may still stop because 2D.4 dispatcher intentionally inactive; record progression and do not bypass. 2A/B/C explicitly hardware accepted, 2D.1 and 2D.3 pending full parity. Resume growth only after reviewing combined results.
+
+
+### 2026-12-04 — 2D.2R.9 hardware acceptance
+
+User submitted PASS for all eight checklist items after the 8A–8E implementation checkpoint: correct boss form damage requirements; correct health bar and damage number persistence; quadrant/vulnerability-dependent WEAK indicators; normal targeting reticles; correct arena horizon gradient; ceiling beams and mesh transparency; framerate improved toward 30 FPS; no new visual or gameplay regressions. Close this correction gate on user-reported Vita results and preserve the accepted implementations. No matching new log/video or measured frame-time figures were included in this submission; exact GPU timing, lineRows=1 telemetry, sustained 30 FPS and broader all-encounter coverage are not independently established. This is not acceptance of 2D.1/2D.3 or completion of 2D.4/2F. Resume 2D.4B.2B native VDP1 history/erase consumer at source checkpoint 42e4023 (policy helper already implemented), then B.3/B.4 effects and particle integration, B.5 lifecycle, C replacement/stat commit, D followup, E dispatcher/field return and F regression. Keep growth dispatch inactive until required services are real and complete. No new source changes or builds in this acceptance-only commit.
