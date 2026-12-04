@@ -4,11 +4,18 @@
 static void* g_rbgCoefficientRowsPixels=nullptr;
 static SceUID g_rbgCoefficientRowsUid=-1;
 static bool g_rbgCoefficientRowsAttempted=false;
+static void* g_rbgCoefficientLookupPixels=nullptr;
+static SceUID g_rbgCoefficientLookupUid=-1;
+static bool g_rbgCoefficientLookupAttempted=false;
 static void releaseRbgCoefficientRows() {
     freeMovieMappedBlock(g_rbgCoefficientRowsUid,g_rbgCoefficientRowsPixels);
+    freeMovieMappedBlock(g_rbgCoefficientLookupUid,g_rbgCoefficientLookupPixels);
+    g_rbgCoefficientLookupReady=false;g_rbgCoefficientLookupAttempted=false;
     g_rbgCoefficientRowsReady=false;g_rbgCoefficientRowsAttempted=false;
 }
-static bool prepareRbgCoefficientRows() {
+static bool prepareRbgCoefficientRows(float inverseX=1.f) {
+    g_rbgCoefficientLookupReady=false;
+    g_rbgLookupPlaneCode[0]=0.f;g_rbgLookupPlaneCode[1]=1.f;
     if(!LAGI_RBG_COEFFICIENT_ROWS || !g_rbgDecodedPagesReady)return false;
     const auto start=sceKernelGetProcessTimeWide();
     static unsigned lastReason=~0u,budget=24;
@@ -23,15 +30,69 @@ static bool prepareRbgCoefficientRows() {
     const unsigned mode=static_cast<unsigned>(g_sceneRbg0.ctrl[0])&3;
     const unsigned ktctl=static_cast<unsigned>(g_sceneRbg0.ctrl[1]);
     const unsigned ktaof=static_cast<unsigned>(g_sceneRbg0.ctrl[2]);
+    const lagi::RbgFixedCoefficient fixed[2]={g_sceneRbg0.fixedCoefficientA,g_sceneRbg0.fixedCoefficientB};
+    const bool enabled[2]={mode!=1 && (ktctl&1u),mode!=0 && (ktctl&0x100u)};
+    const bool perDot=(enabled[0]&&fixed[0].valid&&fixed[0].dot)||
+        (enabled[1]&&fixed[1].valid&&fixed[1].dot);
+    // Separate transition budget: the old row diagnostic is often exhausted
+    // in the field before the boss. Never emit per-pixel or per-frame logs.
+    static unsigned lastPath=~0u,pathBudget=32;
+    auto trace=[&](unsigned path,unsigned plane) {
+        if(path!=lastPath && pathBudget) {
+            --pathBudget;
+            logging::writef("[RBG0CoefficientLookup] path=%u failedPlane=%u mode=%u A=%08X,%08X,%08X B=%08X,%08X,%08X valid=%u,%u\n",
+                path,plane,mode,unsigned(fixed[0].start),unsigned(fixed[0].line),unsigned(fixed[0].dot),
+                unsigned(fixed[1].start),unsigned(fixed[1].line),unsigned(fixed[1].dot),
+                unsigned(fixed[0].valid),unsigned(fixed[1].valid));
+        }
+        lastPath=path;
+    };
+    if(perDot) {
+        int xMin=0,xMax=0;
+        if(!lagi::rbgCoefficientXRange(inverseX,xMin,xMax)){trace(3,2);return status(1);}
+        // Single render-thread scratch, not a 32 KiB stack allocation.
+        // Never publish a partially built atlas or a previous frame's contents.
+        static lagi::RbgCoefficientLookup lookup{};
+        for(unsigned table=0;table<2;++table) {
+            const unsigned size=(ktctl&(table?0x200:2))?2:4;
+            const unsigned base=((ktaof>>(table?8:0))&7)*size*65536;
+            if(!lagi::buildRbgCoefficientLookupPlane(g_sceneVdp2Raw,fixed[table],
+                base,size,enabled[table],table,xMin,xMax,lookup)){
+                trace(3,table);return status(1);
+            }
+        }
+        if(!g_rbgCoefficientLookupAttempted) {
+            g_rbgCoefficientLookupAttempted=true;
+            g_rbgCoefficientLookupPixels=probeGpuAlloc(sizeof(lookup),SCE_GXM_MEMORY_ATTRIB_READ,
+                &g_rbgCoefficientLookupUid);
+            if(!g_rbgCoefficientLookupPixels || sceGxmTextureInitLinear(&g_rbgCoefficientLookupTexture,
+                g_rbgCoefficientLookupPixels,SCE_GXM_TEXTURE_FORMAT_F32F32_GR,
+                lagi::rbgCoefficientLookupWidth,4,0)<0) {
+                freeMovieMappedBlock(g_rbgCoefficientLookupUid,g_rbgCoefficientLookupPixels);
+                trace(4,2);return status(2);
+            }
+            sceGxmTextureSetMinFilter(&g_rbgCoefficientLookupTexture,SCE_GXM_TEXTURE_FILTER_POINT);
+            sceGxmTextureSetMagFilter(&g_rbgCoefficientLookupTexture,SCE_GXM_TEXTURE_FILTER_POINT);
+        }
+        if(!g_rbgCoefficientLookupPixels){trace(4,2);return status(2);}
+        static_assert(sizeof(lookup)==32768);
+        std::memcpy(g_rbgCoefficientLookupPixels,lookup.data(),sizeof(lookup));
+        for(unsigned table=0;table<2;++table)
+            g_rbgLookupPlaneCode[table]=float(4u+table+(enabled[table]&&fixed[table].dot?2u:0u));
+        g_rbgCoefficientLookupReady=true;
+        trace(2,2);return status(0);
+    }
     std::array<lagi::RbgCoefficientRows,2> rows{};
     for(unsigned table=0;table<2;++table) {
         const bool used=table?mode!=0:mode!=1;
         const bool enabled=used && (ktctl&(table?0x100:1));
         const unsigned size=(ktctl&(table?0x200:2))?2:4;
         const unsigned base=((ktaof>>(table?8:0))&7)*size*65536;
-        if(!lagi::buildRbgCoefficientRows(g_sceneVdp2Raw,
-            table?g_sceneRbg0.coefficientB:g_sceneRbg0.coefficientA,
-            base,size,enabled,rows[table]))return status(1);
+        const bool ok=fixed[table].valid?
+            lagi::buildRbgFixedCoefficientRows(g_sceneVdp2Raw,fixed[table],base,size,enabled,rows[table]):
+            lagi::buildRbgCoefficientRows(g_sceneVdp2Raw,
+                table?g_sceneRbg0.coefficientB:g_sceneRbg0.coefficientA,base,size,enabled,rows[table]);
+        if(!ok){trace(1,table);return status(1);}
     }
     // Garil A5's RPMD=2 background is not the A3 repeated VDP1 sprite
     // strip. It selects rotation parameter B (sky) where A's coefficient
@@ -87,5 +148,5 @@ static bool prepareRbgCoefficientRows() {
     if(!g_rbgCoefficientRowsPixels)return status(2);
     static_assert(sizeof(rows)==4096);
     std::memcpy(g_rbgCoefficientRowsPixels,rows.data(),sizeof(rows));
-    return status(0);
+    trace(0,2);return status(0);
 }
