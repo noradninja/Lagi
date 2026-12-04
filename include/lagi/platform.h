@@ -4,6 +4,7 @@
 #include <cstdint>
 #include "lagi/lagi_menu_nbg2.h"
 #include "lagi/vdp2_sprite_color.h"
+#include "lagi/rbg_coefficient_address.h"
 
 namespace lagi::azel { struct StaticRoomDebugMesh; struct BasicWingDebugMesh; }
 namespace lagi::platform {
@@ -56,6 +57,8 @@ struct FrontendRbg0State {
     float transformB[8]{};
     float coefficientA[4]{};
     float coefficientB[4]{};
+    // Exact producer words belong to the same published frame as the floats.
+    lagi::RbgFixedCoefficient fixedCoefficientA{}, fixedCoefficientB{};
 };
 void frontend_set_rbg0_state(const FrontendRbg0State& state);
 void presentation_set_vdp2_background(const FrontendRbg0State& state,
