@@ -2,6 +2,8 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include "lagi/rbg_coefficient_address.h"
+#include "lagi/rbg_coefficient_span.h"
 
 namespace lagi {
 // RG32F: R retains the exact binary fixed-point value, G the native invalid
@@ -44,6 +46,38 @@ inline bool buildRbgCoefficientRows(const unsigned char* raw,const float* coeffi
         next[y]=decodeRbgCoefficient(raw,base+wrapped*size,size);
     }
     output=next;
+    return true;
+}
+inline bool buildRbgFixedCoefficientRows(const unsigned char* raw,const RbgFixedCoefficient& c,
+    unsigned base,unsigned size,bool enabled,RbgCoefficientRows& output) {
+    if(!enabled){output.fill({1,0});return true;}
+    if(!raw||!c.valid||c.dot||(size!=2&&size!=4))return false;
+    RbgCoefficientRows next{};
+    for(unsigned y=0;y<224;++y)
+        next[y]=decodeRbgCoefficient(raw,rbgFixedCoefficientAddress(c,base,size,y,0),size);
+    output=next;return true;
+}
+// Four RG32F rows: A and B native-line values (or origins/steps), followed
+// by A and B bounded coefficient tables. Row-only and per-dot parameters
+// may coexist. No raw byte decode is needed in the fragment program.
+using RbgCoefficientLookup=std::array<RbgCoefficientRow,rbgCoefficientLookupWidth*4>;
+inline bool buildRbgCoefficientLookupPlane(const unsigned char* raw,
+    const RbgFixedCoefficient& c,unsigned base,unsigned size,bool enabled,
+    unsigned plane,int xMin,int xMax,RbgCoefficientLookup& out) {
+    if(plane>1||(enabled&&(!raw||!c.valid||(size!=2&&size!=4))))return false;
+    auto* head=out.data()+plane*rbgCoefficientLookupWidth;
+    auto* lut=out.data()+(plane+2)*rbgCoefficientLookupWidth;
+    if(!enabled) {std::fill_n(head,224,RbgCoefficientRow{});return true;}
+    if(!c.dot) {
+        for(unsigned y=0;y<224;++y)
+            head[y]=decodeRbgCoefficient(raw,rbgFixedCoefficientAddress(c,base,size,y,0),size);
+        return true;
+    }
+    RbgCoefficientSpan span;
+    if(!buildRbgCoefficientSpan(c,xMin,xMax,span))return false;
+    for(unsigned y=0;y<224;++y)head[y]={span.origin[y],span.step};
+    for(unsigned i=0;i<span.count;++i)
+        lut[i]=decodeRbgCoefficient(raw,(unsigned(std::uint16_t(span.first+i))*size)&0x7ffffu,size);
     return true;
 }
 } // namespace lagi
