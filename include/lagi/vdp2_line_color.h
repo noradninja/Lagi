@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <cmath>
+#include <array>
 
 namespace lagi {
 // Frame-matched register state, captured together with VDP2 priorities.
@@ -71,6 +72,39 @@ inline bool buildRbgLineColorUniforms(const Vdp2LineColorState& s,unsigned bgon,
     out.address[2]=mode?2048.f:1024.f;
     out.address[3]=float(((ktaof>>shift)&7u)*4u*65536u);
     out.rotation[0]=k[0];out.rotation[1]=k[1];out.rotation[2]=k[2];out.rotation[3]=inverseX;
+    return true;
+}
+// One ABGR8888 texel per native line. Preserve every RGB555 channel on
+// conversion back to five bits in the final compositor; MSB is not alpha.
+using RbgLineColorRows=std::array<std::uint32_t,256>;
+constexpr unsigned lineColorExpand5(unsigned x) {return (x<<3)|(x>>2);}
+constexpr std::uint32_t packRbgLineColor(std::uint16_t rgb) {
+    return 0xff000000u | (lineColorExpand5((rgb>>10)&31u)<<16) |
+        (lineColorExpand5((rgb>>5)&31u)<<8) | lineColorExpand5(rgb&31u);
+}
+// Same index and byte order as the general shader. Use the existing row
+// predecode's conservative FP32 boundary test; reject any per-dot DKAx.
+inline bool buildRbgLineColorRows(const unsigned char* raw,const Vdp2LineColorState& s,
+    const RbgLineColorUniforms& u,RbgLineColorRows& output) {
+    const float start=u.rotation[0],step=u.rotation[1],base=u.address[3];
+    if(!raw || u.rotation[2]!=0.f || !std::isfinite(start) || !std::isfinite(step) ||
+        start<0.f || start>65536.f || std::abs(step)>32768.f ||
+        !std::isfinite(base) || base<0.f || base>7.f*262144.f ||
+        std::fmod(base,262144.f)!=0.f)return false;
+    RbgLineColorRows next{};
+    for(unsigned y=0;y<224;++y) {
+        const double exact=double(start)+double(step)*y;
+        const double index=std::floor(exact);
+        volatile float product=step*float(y);
+        if(std::floor(double(start+product))!=index ||
+            std::floor(double(std::fma(step,float(y),start)))!=index)return false;
+        const unsigned wrapped=static_cast<unsigned>(static_cast<std::int64_t>(index))&65535u;
+        const unsigned selector=decodeCoefficientLineColor(raw,unsigned(base)+4u*wrapped,4);
+        std::uint16_t rgb=0;
+        if(!readLineColorRgb555(raw,s,y,selector,rgb))return false;
+        next[y]=packRbgLineColor(rgb);
+    }
+    output=next;
     return true;
 }
 }
