@@ -2,8 +2,8 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
-#include "lagi/rbg_coefficient_address.h"
-#include "lagi/rbg_coefficient_span.h"
+#include "rbg_coefficient_address.h"
+#include "rbg_coefficient_span.h"
 
 namespace lagi {
 // RG32F: R retains the exact binary fixed-point value, G the native invalid
