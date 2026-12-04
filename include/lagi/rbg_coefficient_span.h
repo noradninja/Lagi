@@ -1,5 +1,5 @@
 #pragma once
-#include "lagi/rbg_coefficient_address.h"
+#include "rbg_coefficient_address.h"
 #include <array>
 #include <algorithm>
 #include <cmath>
