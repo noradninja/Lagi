@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <cmath>
 #include <array>
+#include "rbg_coefficient_span.h"
 
 namespace lagi {
 // Frame-matched register state, captured together with VDP2 priorities.
@@ -106,5 +107,43 @@ inline bool buildRbgLineColorRows(const unsigned char* raw,const Vdp2LineColorSt
     }
     output=next;
     return true;
+}
+
+// Exact counterpart to the legacy float row route. Both coefficient consumers
+// use the original frame's accumulator, including wrap and low-bit masking.
+inline bool buildRbgFixedLineColorRows(const unsigned char* raw,const Vdp2LineColorState& s,
+    const RbgFixedCoefficient& c,unsigned base,RbgLineColorRows& output) {
+    if(!raw||!c.valid||c.dot||base>7u*262144u||base%262144u)return false;
+    RbgLineColorRows next{};
+    for(unsigned y=0;y<224;++y) {
+        const auto addr=rbgFixedCoefficientAddress(c,base,4,y,0);
+        std::uint16_t rgb=0;
+        if(!readLineColorRgb555(raw,s,y,decodeCoefficientLineColor(raw,addr,4),rgb))return false;
+        next[y]=packRbgLineColor(rgb);
+    }
+    output=next;return true;
+}
+// Rolled-camera line color: a bounded coefficient span, using the same
+// exact relative origins as the rotation resolver. For a single-color
+// LCTA table, every coefficient word maps to one RGB555 value irrespective
+// of scanline. Two RG32F rows: native-line origin/step, then RGB555 LUT.
+// Do not use this layout for a scanline-varying LCTA table.
+struct RbgLineColorLookupTexel {float r{},g{};};
+using RbgLineColorLookup=std::array<RbgLineColorLookupTexel,rbgCoefficientLookupWidth*2>;
+inline bool buildRbgLineColorLookup(const unsigned char* raw,const Vdp2LineColorState& s,
+    const RbgFixedCoefficient& c,float inverseX,RbgLineColorLookup& output) {
+    if(!raw||!c.valid||!c.dot||(s.lcta&0x80000000u)||((s.ramctl>>12)&3u)>1u)return false;
+    int lo=0,hi=0;
+    RbgCoefficientSpan span;
+    if(!rbgCoefficientXRange(inverseX,lo,hi)||!buildRbgCoefficientSpan(c,lo,hi,span))return false;
+    RbgLineColorLookup next{};
+    for(unsigned y=0;y<224;++y)next[y]={span.origin[y],span.step};
+    for(unsigned i=0;i<span.count;++i) {
+        const unsigned addr=(unsigned(std::uint16_t(span.first+i))*4u)&0x7ffffu;
+        std::uint16_t rgb=0;
+        if(!readLineColorRgb555(raw,s,0,decodeCoefficientLineColor(raw,addr,4),rgb))return false;
+        next[rbgCoefficientLookupWidth+i]={float(rgb&0x7fffu),0.f};
+    }
+    output=next;return true;
 }
 }
