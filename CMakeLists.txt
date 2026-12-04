@@ -5349,6 +5349,8 @@ ${source_text}")
   file(READ "${CMAKE_CURRENT_SOURCE_DIR}/src/integration/lagi_battle_single_speech.inc" single_speech)
   set(source_text "#include \"lagi/native_battle_speech.h\"\n${source_text}\n${single_speech}")
  elseif(relative_path STREQUAL "battle/battleDamageDisplay.cpp")
+  include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/LagiBattleDamageProjection.cmake")
+  lagi_adapt_battle_damage_projection("${source_text}" source_text)
   # Original A3 0605BB18/1A and A5_3 0605A660/62 set color 3,
   # not damage 3. Preserve zero for the shared digit formatter.
   set(hit_zero_old "        pThis->m42_colorType = 3;\n        pThis->m22_damageValue = 3;")
