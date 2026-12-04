@@ -16016,7 +16016,8 @@ static bool prepareSceneVdp2Background()
     g_sceneVdp2GpuRawInitialized = true;
     if(g_sceneRbg0Enabled) {
         g_rbgDecodedPagesReady=prepareRbgDecodedPages();
-        g_rbgCoefficientRowsReady=prepareRbgCoefficientRows();
+        g_rbgCoefficientRowsReady=prepareRbgCoefficientRows(
+            lagi::rbgProjectionInverseXScale(false,kWidth,kHeight));
     }
     return true;
 }
