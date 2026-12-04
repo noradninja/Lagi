@@ -61,9 +61,19 @@ float4 main(float2 uv:TEXCOORD0,uniform sampler2D layer:TEXUNIT0,
     }
     // RBG0 wins: LNCLEN inserts the line color as its second image.
     // Higher-priority sprites still calculate against the RAW RBG color.
+    // Mode 3: exact relative per-line origins and RGB555 coefficient LUT,
+    // in two point-filtered RG32F rows (1024x2).
     // Mode 2: CPU-predecoded line colors in sampler3 (256x1 ABGR8888).
     // Mode 1: general raw coefficient lookup, including per-dot DKAx.
-    if(rbgState.w>=1.5f) {
+    if(rbgState.w>=2.5f) {
+        const float sx=min(351.0f,floor(uv.x*352.0f))+0.5f;
+        const float y=min(223.0f,floor(uv.y*224.0f));
+        const float x=floor(176.0f+(sx-176.0f)*lineRotation.w);
+        const float4 affine=tex2D(nbg0,float2((y+0.5f)/1024.0f,0.25f));
+        const float index=floor(affine.x+affine.y*x);
+        const float c=tex2D(nbg0,float2((index+0.5f)/1024.0f,0.75f)).x;
+        second=float3(fmod(c,32.0f),fmod(floor(c/32.0f),32.0f),fmod(floor(c/1024.0f),32.0f))/31.0f;
+    } else if(rbgState.w>=1.5f) {
         const float y=min(223.0f,floor(uv.y*224.0f));
         second=tex2D(nbg0,float2((y+0.5f)/256.0f,0.5f)).rgb;
     } else if(rbgState.w>=0.5f)second=rbgLineColor(nbg0,uv,lineAddress,lineRotation);
