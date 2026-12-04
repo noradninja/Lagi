@@ -11,8 +11,8 @@ Azel decides, Lagi implements. Continue native gameplay integration using the or
 | Phase | State |
 |---|---|
 | 1A–D field geometry, ruin switches, tornado | Previously accepted on hardware |
-| 2A–B Pludger variants 11–13 | Native dispatch implemented; subbattle 12 startup and battle/field return previously observed; full attack and variant parity open |
-| 2C Hopper debris | Source fixes and Release compilation previously reported; visual acceptance open |
+| 2A–B Pludger variants 11–13 | Hardware accepted by user 2026-12-04 |
+| 2C Hopper debris | Hardware accepted by user 2026-12-04 |
 | 2D.1 Pgoraias | Native dispatch connected; actual Release Vita compile/link/package passed; hardware gameplay validation outstanding |
 | 2D.2 Gigralyph/Gigra | Live actors, commands and scheduled controller implemented; target lifetime, gun/laser selection guards and camera fault containment connected; original factory enabled at 077532d in native builds; full integration build/regression and gameplay acceptance outstanding |
 | 2D.3 Lathum | Original death mode/target layout audited; meter lifetime correction and original-data death fixture passed; retain existing phase2 host activity guard pending hardware parity |
@@ -648,3 +648,8 @@ a49459a corrects SH2 MOV.W 85md scaled displacement (disassembler prints nibble,
 ### 2026-12-03 — 2D.2R.8B native sprite capacity correction
 
 c8ebde3 fixes renderer starvation: latest hardware log has 22 samples with spriteSlotSkips>0, worst draws128 worldTagged128 skips252. Shared128-slot pool exhausted before foreground. Resize three vertex arrays to native combined 2x1024 packet slots, unify checked reservations, count all primitive overflow, preserve draw ordering and authored meter/digit timers. Host 380-command/2048-slot regression passes ASan/UBSan; old cap negative fails; exact tested blobs and all 3 renderer sites checked. No actual GXM/Vita build. Additional persistent storage and formerly dropped world effects may increase GPU cost; address gradient performance in8E, not by dropping UI. 8B source correction implemented, actual life-bar/digit presentation and meter24 refresh remain hardware acceptance items. Next8C universal WEAK,8D color,8E optimization,9 test,10 growth.
+
+
+### 2026-12-04 — hardware acceptance update
+
+User explicitly confirms phases 2A, 2B and 2C on Vita. Mark these accepted; do not reopen absent a new regression. This acceptance does not extend to Pgoraias (2D.1), Gigralyph/Gigra correction 8A/8B, Lathum parity or victory/growth. Resume 2D.2R.8C shared quadrant-sensitive WEAK presentation, followed by 8D line-color accuracy, 8E GPU optimization and combined hardware gate 9. Preserve existing target selection, damage, meter timing and ceiling mesh effects. No new build/test run in this documentation checkpoint.
