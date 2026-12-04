@@ -8,6 +8,7 @@
 #include "lagi/saturn_presentation.h"
 #include "lagi/rbg_decoded_page.h"
 #include "lagi/native_scene_mode.h"
+#include "lagi/native_vdp1_sprite_slots.h"
 #include "neptune/subdivision_topology.h"
 #include "neptune/subdivision_streams.h"
 #if NEPTUNE_RESIDENT_MODEL_GEOMETRY
@@ -4573,11 +4574,11 @@ static bool ensureVdp1UiBuffers()
 
     g_vdp1UiVertices = static_cast<azel::DebugTextureVertex*>(
         probeGpuAlloc(
-            128u * 4u * sizeof(azel::DebugTextureVertex),
+            lagi::kNativeVdp1SpriteSlots * 4u * sizeof(azel::DebugTextureVertex),
             SCE_GXM_MEMORY_ATTRIB_READ,
             &g_vdp1UiVertexUid));
     g_vdp1UiGouraudVertices = static_cast<SubdivGouraudVertex*>(
-        probeGpuAlloc(128u * 4u * sizeof(SubdivGouraudVertex),
+        probeGpuAlloc(lagi::kNativeVdp1SpriteSlots * 4u * sizeof(SubdivGouraudVertex),
             SCE_GXM_MEMORY_ATTRIB_READ, &g_vdp1UiGouraudVertexUid));
     g_vdp1UiIndices = static_cast<std::uint16_t*>(
         probeGpuAlloc(
@@ -4586,7 +4587,7 @@ static bool ensureVdp1UiBuffers()
             &g_vdp1UiIndexUid));
     g_vdp1UiLineVertices = static_cast<azel::DebugColorVertex*>(
         probeGpuAlloc(
-            128u * 4u * sizeof(azel::DebugColorVertex),
+            lagi::kNativeVdp1SpriteSlots * 4u * sizeof(azel::DebugColorVertex),
             SCE_GXM_MEMORY_ATTRIB_READ,
             &g_vdp1UiLineVertexUid));
     g_vdp1UiLineIndices = static_cast<std::uint16_t*>(
@@ -5745,9 +5746,14 @@ static void drawPublishedVdp1Ui(
         // not just the radar altitude fill. Only radar ownership changes the
         // coordinate transform; it must not gate primitive support.
         if (commandType == 4u || commandType == 6u) {
-            if (spriteSlot >= 128u || !g_probeVertexProgram ||
+            if (!g_probeVertexProgram ||
                 !g_probeFragmentProgram || !g_probeWvpParam) continue;
-            auto* vertices = g_vdp1UiLineVertices + spriteSlot++ * 4u;
+            unsigned slot=0;
+            if (!lagi::reserveNativeVdp1SpriteSlot(spriteSlot,slot)) {
+                ++g_profileSprites.slotSkips;
+                continue;
+            }
+            auto* vertices = g_vdp1UiLineVertices + slot * 4u;
             const auto c = command.cmdColr;
             const auto expand = [](unsigned v) { return static_cast<std::uint8_t>((v << 3) | (v >> 2)); };
             const std::int16_t xs[4] = {command.xa,command.xb,command.xc,command.xd};
@@ -5788,9 +5794,14 @@ static void drawPublishedVdp1Ui(
         // selection rectangle before the steady-state cursor/target sprites.
         if (commandType == 0x0005u) {
             if (!g_probeVertexProgram || !g_probeFragmentProgram ||
-                !g_probeWvpParam || spriteSlot >= 128u)
+                !g_probeWvpParam)
                 continue;
-            auto* lineVertices = g_vdp1UiLineVertices + spriteSlot++ * 4u;
+            unsigned slot=0;
+            if (!lagi::reserveNativeVdp1SpriteSlot(spriteSlot,slot)) {
+                ++g_profileSprites.slotSkips;
+                continue;
+            }
+            auto* lineVertices = g_vdp1UiLineVertices + slot * 4u;
 
             const std::uint16_t c = command.cmdColr;
             const std::uint8_t r = static_cast<std::uint8_t>(
@@ -6020,16 +6031,16 @@ static void drawPublishedVdp1Ui(
             break;
         }
 
-        if (spriteSlot >= 128u) {
+        unsigned slot=0;
+        if (!lagi::reserveNativeVdp1SpriteSlot(spriteSlot,slot)) {
             ++g_profileSprites.slotSkips;
             continue;
         }
 
         azel::DebugTextureVertex* const spriteVertices =
-            g_vdp1UiVertices + spriteSlot * 4u;
+            g_vdp1UiVertices + slot * 4u;
         SubdivGouraudVertex* const gouraudVertices =
-            g_vdp1UiGouraudVertices + spriteSlot * 4u;
-        ++spriteSlot;
+            g_vdp1UiGouraudVertices + slot * 4u;
 
         float pos[4][2] = {
             {x0,y0}, {x1,y0}, {x1,y1}, {x0,y1}
