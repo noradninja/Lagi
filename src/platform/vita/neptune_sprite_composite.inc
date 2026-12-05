@@ -1,9 +1,11 @@
 // Completed-VDP1 composition: accepted type3 RBG0/BACK route, or the
 // register-gated type0 RBG0-ratio/NBG0/BACK route. Never per primitive.
-static void* g_spriteLayerPixels=nullptr;
-static SceUID g_spriteLayerUid=-1;
-static SceGxmColorSurface g_spriteLayerSurface{};
-static SceGxmTexture g_spriteLayerTexture{};
+#include "neptune_vdp1_color_banks.inc"
+// The existing compositor remains on bank 0 until a native frame-control
+// transaction explicitly selects a bank. No extra allocation on this path.
+static void*& g_spriteLayerPixels=g_vdp1ColorBanks[0].pixels;
+static SceGxmColorSurface& g_spriteLayerSurface=g_vdp1ColorBanks[0].surface;
+static SceGxmTexture& g_spriteLayerTexture=g_vdp1ColorBanks[0].texture;
 static SceGxmFragmentProgram* g_spriteCompositeProgram=nullptr;
 static SceGxmShaderPatcherId g_spriteCompositeId{};
 static bool g_spriteCompositeRegistered=false;
@@ -299,7 +301,7 @@ static void releaseSpriteComposite() {
     if(g_probeShaderPatcher && g_spriteUiPriorityRegistered)
         sceGxmShaderPatcherUnregisterProgram(g_probeShaderPatcher,g_spriteUiPriorityId);
     g_spriteUiPriorityRegistered=false;
-    freeMovieMappedBlock(g_spriteLayerUid,g_spriteLayerPixels);
+    releaseVdp1ColorBanks();
     freeMovieMappedBlock(g_spriteLookupUid,g_spriteLookupPixels);
     if(g_probeShaderPatcher && g_spriteCompositeProgram)
         sceGxmShaderPatcherReleaseFragmentProgram(g_probeShaderPatcher,g_spriteCompositeProgram);
@@ -422,28 +424,7 @@ static bool prepareSpriteComposite(bool native,bool menu) {
         }
     }
     if(!g_spriteLayerPixels) {
-        // This full-resolution surface is written by world rendering and
-        // sampled by final composition every frame. Prefer GPU-local memory.
-        g_spriteLayerPixels=probeCdramAlloc(kGxmPitch*kHeight*4,
-            static_cast<SceGxmMemoryAttribFlags>(SCE_GXM_MEMORY_ATTRIB_READ|SCE_GXM_MEMORY_ATTRIB_WRITE),
-            &g_spriteLayerUid);
-        const bool layerInCdram=g_spriteLayerPixels!=nullptr;
-        if(!g_spriteLayerPixels)
-            g_spriteLayerPixels=probeGpuAlloc(kGxmPitch*kHeight*4,
-                static_cast<SceGxmMemoryAttribFlags>(SCE_GXM_MEMORY_ATTRIB_READ|SCE_GXM_MEMORY_ATTRIB_WRITE),
-                &g_spriteLayerUid);
-        logging::writef("[VDP2SpriteMemory] cdram=%u payloadBytes=%u\n",
-            layerInCdram?1u:0u,static_cast<unsigned>(kGxmPitch*kHeight*4));
-        if(!g_spriteLayerPixels)return false;
-        if(sceGxmColorSurfaceInit(&g_spriteLayerSurface,SCE_GXM_COLOR_FORMAT_A8B8G8R8,
-            SCE_GXM_COLOR_SURFACE_LINEAR,SCE_GXM_COLOR_SURFACE_SCALE_NONE,
-            SCE_GXM_OUTPUT_REGISTER_SIZE_32BIT,kWidth,kHeight,kGxmPitch,g_spriteLayerPixels)<0 ||
-            sceGxmTextureInitLinear(&g_spriteLayerTexture,g_spriteLayerPixels,
-                SCE_GXM_TEXTURE_FORMAT_A8B8G8R8,kGxmPitch,kHeight,0)<0) {
-            freeMovieMappedBlock(g_spriteLayerUid,g_spriteLayerPixels);return false;
-        }
-        sceGxmTextureSetMinFilter(&g_spriteLayerTexture,SCE_GXM_TEXTURE_FILTER_POINT);
-        sceGxmTextureSetMagFilter(&g_spriteLayerTexture,SCE_GXM_TEXTURE_FILTER_POINT);
+        if(!ensureVdp1ColorBank(0))return false;
         logging::writef("[VDP2SpriteComposite] experimental type3 RBG0/BACK world pass ready; NBG1/3 UI retained separately\n");
     }
     if(!g_spriteLookupPixels) {
