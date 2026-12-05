@@ -4,6 +4,9 @@
 #include "lagi/platform.h"
 #include "lagi/disc_image.h"
 #include "battle/battleManager.h"
+#include "battle/battleOverlay.h"
+#include "lagi/native_task_disposal.h"
+#include "task.h"
 #include "battle/battleGenericData.h"
 #include "battle/BTL_A3/BTL_A3.h"
 #include "battle/BTL_A3_2/BTL_A3_2.h"
@@ -16,6 +19,7 @@
 namespace {
 std::string startupError;
 int genericDisc=-1;
+lagi::NativeVdp1OverlayEpoch vdp1OverlayEpoch;
 bool reject(const std::string& error)
 {
     if(startupError!=error){
@@ -96,8 +100,32 @@ bool lagiEnterNativeA3Battle(s_workArea* parent)
     else return reject("overlay entry not integrated: "+name);
     if(!task)
         return reject("native battle main-task allocation failed: "+name);
+    vdp1OverlayEpoch.enter(parent,name=="BTL_A5_2.PRG" &&
+        gBattleManager->m2_currentBattleOverlayId==0x11 && gBattleManager->m6_subBattleId==0);
     lagi::platform::logging::writef("[BattleStartup] enter %s overlay=%d sub=%d parent=%p\n",name.c_str(),
         int(gBattleManager->m2_currentBattleOverlayId),int(gBattleManager->m6_subBattleId),static_cast<void*>(parent));
     startupError.clear();
     return true;
+}
+
+void lagiRetireNativeVdp1Overlay(const s_workArea* owner)
+{
+    vdp1OverlayEpoch.retire(owner);
+}
+
+lagi::NativeVdp1Control lagiCaptureNativeVdp1Control()
+{
+    const auto linkedLive=[](const void* area) {
+        auto* task=lagi::tasks::find_linked_work_area_task(area);
+        return task && !task->isFinished();
+    };
+    if(!gBattleManager || !linkedLive(gBattleManager) || gBattleManager->m0_status!=3 ||
+       gBattleManager->m2_currentBattleOverlayId!=0x11 || gBattleManager->m6_subBattleId!=0)
+        return {};
+    auto* overlay=gBattleManager->m10_battleOverlay;
+    const auto epoch=vdp1OverlayEpoch.epoch(overlay);
+    if(!epoch || !linkedLive(overlay) || !linkedLive(overlay->m4_battleEngine))return {};
+    // Capture original bytes, not inferred screen state. No global graphics
+    // flag clearing: request acknowledgement belongs to the real consumer.
+    return {epoch,graphicEngineStatus.m4,graphicEngineStatus.m5_isTildeDown};
 }

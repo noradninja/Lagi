@@ -5,6 +5,9 @@
 #include "lagi/platform.h"
 #include "lagi/native_scene_mode.h"
 #include "lagi/battle_loading_cover.h"
+#if LAGI_BATTLE_BUILD_EXECUTE_A3
+#include "lagi/battle_startup.h"
+#endif
 #include "lagi/play_time_clock.h"
 #include "lagi/lagi_render_bridge.h"
 #include "lagi/lagi_scene_bridge.h"
@@ -1266,6 +1269,12 @@ void runtime_frame()
             // inside runTasks() cannot deadlock against movie presentation.
             lagi::platform::renderer::presentation_wait_frame_slot();
             lagi::azel_bridge::publish_frame(retainBattleLoadingScene);
+            lagi::NativeVdp1Control frameControl{};
+#if LAGI_BATTLE_BUILD_EXECUTE_A3
+            if(!retainBattleLoadingScene && gGameStatus.m0_gameMode!=-1)
+                frameControl=lagiCaptureNativeVdp1Control();
+#endif
+            lagi::platform::renderer::presentation_set_native_vdp1_control(frameControl);
             lagi::platform::renderer::presentation_publish_frame();
 
             static unsigned int sceneHeartbeat = 0;
@@ -1284,6 +1293,7 @@ void runtime_frame()
         lagi::platform::renderer::movie_clear_frame();
         lagi::platform::renderer::presentation_wait_frame_slot();
         lagi::azel_bridge::publish_frame();
+        lagi::platform::renderer::presentation_set_native_vdp1_control({});
         lagi::platform::renderer::presentation_publish_frame();
     } else if (gGameStatus.m0_gameMode != 0) {
         // Other native gameplay modes are not yet presented by Neptune.

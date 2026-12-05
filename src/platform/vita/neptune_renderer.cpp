@@ -1416,6 +1416,8 @@ static std::uint8_t g_vdp2Cram[kVdp2CramSnapshotBytes]{};
 static bool g_pendingVdp2TextValid = false;
 static lagi::MenuNbg2State g_pendingMenuNbg2{},g_menuNbg2{};
 static lagi::Vdp2SpriteColorState g_pendingSpriteColor{},g_spriteColor{};
+static lagi::NativeVdp1ControlMailbox g_pendingVdp1Control;
+static lagi::NativeVdp1PublishedControl g_sceneVdp1Control{};
 static std::uint32_t nativeSpriteMetadata(std::uint32_t rgba,unsigned code) {
     if(!LAGI_VDP2_SPRITE_COMPOSITE)return rgba;
     return (g_spriteColor.spctl&15)==0 ? lagi::spriteType0Metadata(rgba,code)
@@ -19047,9 +19049,15 @@ void presentation_wait_frame_slot()
     g_pendingPublishStartUs = waitEndUs;
 }
 
+void presentation_set_native_vdp1_control(lagi::NativeVdp1Control control)
+{
+    g_pendingVdp1Control.stage(control);
+}
+
 void presentation_publish_frame()
 {
     if (!g_pendingTownPresentationValid) {
+        g_pendingVdp1Control.discard();
         // presentation_wait_frame_slot() has already consumed the producer token.
         // Azel is allowed to spend startup frames without publishing Edge or
         // camera state, so return that token when there is no frame to queue.
@@ -19136,6 +19144,22 @@ void presentation_publish_frame()
     std::memcpy(g_sceneColorOffset, g_pendingSceneColorOffset, sizeof(g_sceneColorOffset));
     g_menuNbg2 = g_pendingMenuNbg2;
     g_spriteColor = g_pendingSpriteColor;
+    g_sceneVdp1Control=g_pendingVdp1Control.publish(azel_bridge::published_frame_number());
+    // Capture evidence from the same immutable publication as VDP1
+    // commands. Bound transition logging independently of other scenes.
+    static lagi::NativeVdp1Control previousVdp1Control{};
+    static unsigned vdp1ControlBudget=0;
+    const auto control=g_sceneVdp1Control.control;
+    if(control.epoch!=previousVdp1Control.epoch)vdp1ControlBudget=32;
+    if(vdp1ControlBudget && (control.epoch!=previousVdp1Control.epoch ||
+        control.inhibitSwap!=previousVdp1Control.inhibitSwap || control.retain!=previousVdp1Control.retain)) {
+        --vdp1ControlBudget;
+        logging::writef("[NativeVdp1Control] epoch=%llu publication=%llu inhibitSwap=%u retain=%u observedOnly=1\n",
+            static_cast<unsigned long long>(control.epoch),
+            static_cast<unsigned long long>(g_sceneVdp1Control.publication),
+            unsigned(control.inhibitSwap),unsigned(control.retain));
+    }
+    previousVdp1Control=control;
     if (g_pendingVdp2TextValid) {
         std::memcpy(
             g_vdp2TextVram,

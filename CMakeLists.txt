@@ -5477,7 +5477,7 @@ ${source_text}")
    if(cover_delete_found LESS 0)
     message(FATAL_ERROR "Native battle overlay cover teardown boundary changed")
    endif()
-   string(REPLACE "${cover_delete}" "${cover_delete}\n    lagi::battleLoadingCover = {};" source_text "${source_text}")
+   string(REPLACE "${cover_delete}" "${cover_delete}\n    lagiRetireNativeVdp1Overlay(pThis);\n    lagi::battleLoadingCover = {};" source_text "${source_text}")
    # Preflight before font stack mutation. Keep all native state decisions
    # and the authentic A3 entry; do not redirect unsupported overlays to A3.
    set(startup_anchor "        sBattleOverlayName = gCommonFile->battleOverlaySetup[gBattleManager->m2_currentBattleOverlayId].m4_prg;")
