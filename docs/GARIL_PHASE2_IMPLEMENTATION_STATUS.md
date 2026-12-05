@@ -729,3 +729,8 @@ Source b7e3991: original frame340 VDP2 follow-up decoded and bound, two host san
 ### 2026-12-05 — D regression closure
 
 f2c2920: original parent fixture and expanded thirteen-scenario regression PASS under strict ASan/UBSan; frame340 followup, frame346 restore, exact 92-tick phase4 exit, fault containment. Both original-data and extracted native VDP2 followup fixtures rerun PASS. D source/host complete; 10/10 source services; dispatcher inactive. Resume E, then F and integrated hardware gate.
+
+
+### 2026-12-05 — E dispatcher source activation / field continuity
+
+Source 5248bf8: Gigralyph remapped11/sub0 success dismissal now calls assembled native evolution services, original award counts and flag; ordinary battle route unchanged, rejected handoff retains result. Authored frame340 clear fixed. Permanent dragon CGB saved-return provenance repaired. Four scoped host suites rerun PASS (dispatcher, parent, followup, five CGB transitions); updated receipt integration fixtures still pending. E battle-side source complete, actual scripted field entry/return owner unresolved (Garil COMMON encounter tables contain no subbattle11); trace this before declaring E closed. F full native build and integrated regression, 8F hardware gate pending. No hardware request.
