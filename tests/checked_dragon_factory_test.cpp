@@ -5,6 +5,7 @@
 #include <string>
 #include <unordered_map>
 #include <limits>
+#include <cstring>
 #include "lagi/native_task_disposal.h"
 struct s_task;
 struct s_workArea{s_task* task{};s_task* getTask(){return task;}};
@@ -46,12 +47,34 @@ static void* allocateHeapForTask(s_dragonState* p,u32 bytes){if(rejectHeap)retur
 static void initRuntimeAnimData(sDragonAnimData* d,s_runtimeAnimData* p){assert(d==&data&&p);++runtimeInits;}
 #include "../src/integration/lagi_checked_dragon_factory.inc"
 static std::vector<u8> read(const std::string& file){std::ifstream f(file,std::ios::binary);return {std::istreambuf_iterator<char>(f),{}};}
+constexpr unsigned DR_LEVEL_MAX=9;
+struct FilePair{const char* MCB;const char* CGB;};
+struct FileConfig{FilePair m_base;};
+static FileConfig dragonFilenameTable[DR_LEVEL_MAX];
+static std::unordered_map<std::string,std::vector<u8>> fileBytes;
+static std::array<u8,0x18800> vram;
+static std::vector<unsigned> invalidated;
+static bool failMcb{},failCgb{};
+static u32 getFileSize(const char* file){return static_cast<u32>(fileBytes.at(file).size());}
+static int loadFile(const char* file,s_fileBundle** out,u32 units){
+    if(failMcb)return -1;
+    const auto& b=fileBytes.at(file);auto* raw=new u8[b.size()];std::copy(b.begin(),b.end(),raw);
+    *out=new s_fileBundle(raw);(*out)->setPatchFilePointers(units);return 0;
+}
+static int loadFile(const char* file,u8* out,u32){if(failCgb)return -1;const auto& b=fileBytes.at(file);std::copy(b.begin(),b.end(),out);return 0;}
+static u8* getVdp1Pointer(u32 addr){assert(addr==0x25c12000);return vram.data()+0x12000;}
+static void invalidateVdp1TextureRange(u32 addr,u32 size){assert(addr==0x12000);invalidated.push_back(size);}
+static void createDragon3DModel(s_workArea* parent,e_dragonLevel level){
+    auto* state=createSubTaskFromFunction<s_dragonState>(parent,nullptr);state->m0_pDragonModelBundle=gDragonModel;
+    state->m8_parentTask=parent;state->mC_dragonType=level;assert(gDragonModel->getAnimation(0x114));gDragonState=state;
+}
+#include "../src/integration/lagi_canonical_dragon_loader.inc"
 int main(int argc,char** argv){
     assert(argc==2);std::string dir=std::string(argv[1])+"/";auto common=read(dir+"COMMON.DAT");
     s_workArea parent;auto* parentTask=attach(&parent,nullptr);s_dragonState old;gDragonState=&old;
     auto dummy=read(dir+"DRAGON1.MCB");s_fileBundle oldBundle(dummy.data());gDragonModel=&oldBundle;
     int payload=0;AnimRow root{0,&payload};data.m0=&root;data.m4[0]={{0,&payload},{-1,nullptr}};
-    for(unsigned level=1;level<=5;++level){
+    for(unsigned level=0;level<=5;++level){
         auto row=0x65e8+92*level+8;auto& base=gDragonMorphDataPerLevel[level].m_m8[0];
         base={READ_BE_U16(common.data()+row),READ_BE_U16(common.data()+row+2),READ_BE_U16(common.data()+row+4),nullptr};
         std::array<u16,18> keys{};for(unsigned i=0;i<18;++i)keys[i]=u16(base.m4_poseModelIndex+8+4*i);dragonAnimOffsets[level]={keys.data(),18};
@@ -74,5 +97,37 @@ int main(int argc,char** argv){
         }
         rejectModel=rejectHeap=false;
     }
-    assert(modelInits==15&&runtimeInits==5);linked.clear();delete parentTask;
+    assert(modelInits==18&&runtimeInits==6);
+    // Adopt a fresh ordinary loadFile-style allocation, before cache reads.
+    auto* raw=new u8[dummy.size()];std::copy(dummy.begin(),dummy.end(),raw);
+    auto* bundle=new s_fileBundle(raw);bundle->setPatchFilePointers(0x2400);
+    auto owner=std::make_shared<lagi::NativeCanonicalDragonBundle>();
+    assert(owner->adoptFresh(bundle));assert(!owner->adoptFresh(bundle));
+    auto* original=new s_dragonState;attach(original,parentTask);original->m0_pDragonModelBundle=bundle;
+    registerCanonicalDragon(original,std::move(owner));gDragonState=original;gDragonModel=bundle;
+    assert(lagiCanonicalDragonOwns(original));assert(bundle->getAnimation(0x114));
+    s_workArea menu;auto* menuTask=attach(&menu,parentTask);
+    assert(lagiBeginDragonMenuBorrow(&menu));assert(!lagiBeginDragonMenuBorrow(&menu));
+    assert(lagiCanonicalDragonHasBorrower(original)&&lagiDragonMenuBorrowCurrent(&menu));
+    original->getTask()->markFinished();assert(!lagiDragonMenuBorrowCurrent(&menu));
+    dispose(original);assert(!gDragonState&&!gDragonModel&&animations==1);
+    gDragonState=&old;gDragonModel=&oldBundle;assert(!lagiDragonMenuBorrowCurrent(&menu));
+    lagiEndDragonMenuBorrow(&menu);assert(!animations&&!models&&!nodes&&!poses);
+    lagiEndDragonMenuBorrow(&menu);linked.erase(&menu);delete menuTask;
+    assert(canonicalOwners.empty()&&dragonMenuBorrows.empty());
+    // Execute the real ordinary-loader adapter with controlled file/factory calls.
+    dragonFilenameTable[1]={{"DRAGON1.MCB","DRAGON1.CGB"}};
+    fileBytes["DRAGON1.MCB"]=dummy;fileBytes["DRAGON1.CGB"]=read(dir+"DRAGON1.CGB");
+    vram.fill(0xa5);auto before=vram;
+    failMcb=true;assert(!lagiLoadCanonicalDragonFiles(&parent,static_cast<e_dragonLevel>(1)));failMcb=false;
+    failCgb=true;assert(!lagiLoadCanonicalDragonFiles(&parent,static_cast<e_dragonLevel>(1)));failCgb=false;
+    assert(gDragonState==&old&&gDragonModel==&oldBundle&&vram==before&&invalidated.empty());
+    assert(lagiLoadCanonicalDragonFiles(&parent,static_cast<e_dragonLevel>(1)));auto* first=gDragonState;
+    assert(lagiCanonicalDragonOwns(first)&&animations==1&&invalidated.size()==1&&invalidated.back()==13952);
+    assert(vram[0x16000]==0xa5);
+    assert(lagiLoadCanonicalDragonFiles(&parent,static_cast<e_dragonLevel>(1)));auto* second=gDragonState;auto* secondBundle=gDragonModel;
+    assert(second!=first&&lagiCanonicalDragonOwns(second)&&animations==2);
+    first->getTask()->markFinished();dispose(first);assert(gDragonState==second&&gDragonModel==secondBundle&&animations==1);
+    second->getTask()->markFinished();dispose(second);assert(!gDragonState&&!gDragonModel&&!animations&&canonicalOwners.empty());
+    linked.clear();delete parentTask;
 }

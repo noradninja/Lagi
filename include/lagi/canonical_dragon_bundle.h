@@ -22,6 +22,13 @@ public:
         if(textureUnits)bundle_->setPatchFilePointers(textureUnits);
         next_=head_;head_=this;return true;
     }
+    // Adopt only a fresh loadFile allocation before ANY decoder cache miss.
+    // Lagi's native file loader allocates its backing bytes with new u8[].
+    bool adoptFresh(Bundle* bundle){
+        if(bundle_ || !bundle || find(bundle) || !bundle->getRawBuffer())return false;
+        adoptedRaw_.reset(bundle->getRawBuffer());bundle_.reset(bundle);
+        next_=head_;head_=this;return true;
+    }
     Bundle* get()const{return bundle_.get();}
     static void recordModel(Bundle* b,Model* m){if(auto* o=find(b))remember(o->models_,m);}
     static void recordHierarchy(Bundle* b,Node* n){if(auto* o=find(b))remember(o->roots_,n);}
@@ -39,7 +46,7 @@ public:
         for(auto* m:models_)destroyModel(m);
         for(auto* n:roots_)destroyTree(n);
         animations_.clear();poses_.clear();models_.clear();roots_.clear();
-        bundle_.reset();raw_.clear();
+        bundle_.reset();raw_.clear();adoptedRaw_.reset();
     }
 private:
     static CanonicalDragonBundle* find(Bundle* b){
@@ -60,6 +67,7 @@ private:
     inline static CanonicalDragonBundle* head_{};
     CanonicalDragonBundle* next_{};
     std::vector<std::uint8_t> raw_;
+    std::unique_ptr<std::uint8_t[]> adoptedRaw_;
     std::unique_ptr<Bundle> bundle_;
     std::vector<Model*> models_;
     std::vector<Node*> roots_;

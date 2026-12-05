@@ -4,18 +4,9 @@
 #include "lagi/garil_boss_growth_replacement.h"
 #include "lagi/native_task_disposal.h"
 #include <memory>
+#include "lagi_canonical_dragon_publication.inc"
 
 namespace {
-struct LagiCanonicalDragonState : s_dragonState {
-    std::unique_ptr<lagi::NativeCanonicalDragonBundle> canonical;
-};
-void disposeCanonicalDragon(void* area){
-    auto* state=static_cast<LagiCanonicalDragonState*>(area);
-    // Destroy the concrete state and its model vectors before freeing the
-    // decoded animation/pose/model objects they refer to.
-    auto owner=std::move(state->canonical);
-    delete state;
-}
 bool checkedDragonAnimCount(const sDragonAnimData& data,unsigned& count){
     if(!data.m0 || !data.m0->m_data)return false;
     unsigned total=1;
@@ -35,7 +26,7 @@ bool checkedDragonAnimCount(const sDragonAnimData& data,unsigned& count){
 s_dragonState* lagiCreateCheckedCanonicalDragon(s_workArea* parent,unsigned level,
     const lagi::BossGrowthResourcePair& resources){
     auto* parentTask=lagi::tasks::find_linked_work_area_task(parent);
-    if(!parent || !parentTask || parentTask->isFinished() || level<1 || level>5)return nullptr;
+    if(!parent || !parentTask || parentTask->isFinished() || level>5)return nullptr;
     const auto& base=gDragonMorphDataPerLevel[level].m_m8[0];
     const auto& offsets=dragonAnimOffsets[level];
     if(!offsets.m_data || offsets.m_count!=18)return nullptr;
@@ -48,7 +39,7 @@ s_dragonState* lagiCreateCheckedCanonicalDragon(s_workArea* parent,unsigned leve
     auto* animData=getDragonDataByIndex(static_cast<e_dragonLevel>(level));
     unsigned expectedCount=0;
     if(!animData || !checkedDragonAnimCount(*animData,expectedCount))return nullptr;
-    auto owner=std::make_unique<lagi::NativeCanonicalDragonBundle>();
+    auto owner=std::make_shared<lagi::NativeCanonicalDragonBundle>();
     if(!owner->prepare(resources.mcb,lagi::bossGrowthCanonicalTextureOffset/8))return nullptr;
     auto* bundle=owner->get();
     // Decode all factory animation keys before attaching the work area.
@@ -62,12 +53,11 @@ s_dragonState* lagiCreateCheckedCanonicalDragon(s_workArea* parent,unsigned leve
     auto* shadow=bundle->getModelHierarchy(base.m2_shadowModelIndex);
     if(!pose || pose->m0_bones.size()!=info.bones || !body || !shadow || body==shadow ||
        body->countNumberOfBones()!=info.bones || shadow->countNumberOfBones()!=info.bones)return nullptr;
-    auto* state=createSubTaskFromFunction<LagiCanonicalDragonState>(parent,nullptr);
+    auto* state=createSubTaskFromFunction<s_dragonState>(parent,nullptr);
     if(!state)return nullptr;
-    state->canonical=std::move(owner);
-    lagi::tasks::register_work_area_disposer(state,&disposeCanonicalDragon);
     auto fail=[&]()->s_dragonState*{state->getTask()->markFinished();return nullptr;};
     state->m0_pDragonModelBundle=bundle;state->m4_vdp1Allocation=nullptr;
+    registerCanonicalDragon(state,std::move(owner));
     state->m8_parentTask=parent;state->mC_dragonType=static_cast<s32>(level);
     state->m14_modelIndex=base.m0_modelIndex;state->m18_shadowModelIndex=base.m2_shadowModelIndex;
     state->m20_dragonAnimOffsets=offsets.m_data;state->m24_dragonAnimCount=offsets.m_count;state->m88=1;
