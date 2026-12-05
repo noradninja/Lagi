@@ -5605,6 +5605,9 @@ ${source_text}")
    message(FATAL_ERROR "Native fade source-color correction did not apply")
   endif()
  elseif(relative_path STREQUAL "kernel/fileBundle.cpp")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_canonical_dragon_cache.cmake")
+  include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_canonical_dragon_cache.cmake")
+  lagi_adapt_canonical_dragon_cache("${source_text}" source_text)
   # Relocate addresses, never immediate colors. The reconstructed helper adds
   # the allocation base to CMDCOLR even for untextured RGB555 polygons.
   string(REPLACE
