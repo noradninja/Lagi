@@ -17344,9 +17344,13 @@ static void renderBasicWingViewer()
     sceGxmFinish(g_probeContext);
 #if NEPTUNE_RESIDENT_MODEL_GEOMETRY
     geometryEpochScope.finish(geometryEndResult>=0);
-#else
-    (void)geometryEndResult;
 #endif
+    // The GPU has retired the attempted frame, but a failed scene end is
+    // not a valid color store. Leave the previously displayed buffer front.
+    if(geometryEndResult<0) {
+        logging::writef("[NativeScenePresent] finalEndFailed=%08X\n",unsigned(geometryEndResult));
+        return;
+    }
     g_profileGxmFinishUs = static_cast<unsigned int>(
         sceKernelGetProcessTimeWide() - finishStartUs);
     if(g_gpuPassSample) {
@@ -17749,7 +17753,13 @@ static void renderBasicWingViewer()
 
     const std::uint64_t presentStartUs = sceKernelGetProcessTimeWide();
     waitForPresentSlot(nativeSceneMode ? g_nativeFrameVblanks : 2u);
-    sceDisplaySetFrameBuf(&fb, SCE_DISPLAY_SETBUF_NEXTFRAME);
+    const int displayResult=sceDisplaySetFrameBuf(&fb, SCE_DISPLAY_SETBUF_NEXTFRAME);
+    if(displayResult<0) {
+        // Scanout still owns the old front buffer. In particular, do not
+        // XOR the draw index or mark this publication presented.
+        logging::writef("[NativeScenePresent] displayFailed=%08X\n",unsigned(displayResult));
+        return;
+    }
     sceDisplayWaitVblankStart();
     markPresented();
     g_profilePresentUs = static_cast<unsigned int>(
