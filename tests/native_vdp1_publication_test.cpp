@@ -18,18 +18,18 @@ int main() {
     std::uint64_t publication=1;
     unsigned cases=0;
     for(unsigned a=0;a<256;++a)for(unsigned r=0;r<256;++r) {
-        NativeVdp1Control source{epoch,std::uint8_t(a),std::uint8_t(r)};
+        NativeVdp1Control source{epoch,std::uint8_t(a),std::uint8_t(r),publication};
         mailbox.stage(source);mailbox.discard();
         assert(!mailbox.publish(publication++).control.epoch);
         // Staging does not consume or mutate the producer's one-shot bytes.
         assert(source.epoch==epoch&&source.inhibitSwap==a&&source.retain==r);
         mailbox.stage(source);auto queued=mailbox.publish(publication++);
         assert(queued.publication==publication-1&&queued.control.epoch==epoch);
-        assert(queued.control.inhibitSwap==a&&queued.control.retain==r);
+        assert(queued.control.inhibitSwap==a&&queued.control.retain==r&&queued.control.request==source.request);
         assert(!mailbox.publish(publication++).control.epoch);
-        mailbox.stage({0,std::uint8_t(a),std::uint8_t(r)});
+        mailbox.stage({0,std::uint8_t(a),std::uint8_t(r),publication});
         auto inactive=mailbox.publish(publication++);
-        assert(!inactive.control.epoch&&!inactive.control.inhibitSwap&&!inactive.control.retain);
+        assert(!inactive.control.epoch&&!inactive.control.inhibitSwap&&!inactive.control.retain&&!inactive.control.request);
         ++cases;
     }
     mailbox.stage({epoch,1,1});assert(!mailbox.publish(0).publication);

@@ -41,10 +41,16 @@ public:
         return true;
     }
     // Call only after opening the world scene on the selected destination.
-    bool replay() {return !source_ || drawVdp1Replay(*source_,*g_spriteLayerBank);}
+    bool replay() {
+        if(!source_)return true;
+        if(replayAttempted_)return false;
+        replayAttempted_=true;
+        replayed_=drawVdp1Replay(*source_,*g_spriteLayerBank);
+        return replayed_;
+    }
     void cancel() {
         if(pending_)g_vdp1RenderHistory.finish(ticket_,false);
-        pending_=false;source_=nullptr;
+        pending_=false;source_=nullptr;replayAttempted_=replayed_=false;
         g_vdp1RenderHistory.reset();g_spriteLayerBank=&g_vdp1ColorBanks[0];
     }
     // Called only after world/final scene stores, GPU retirement and accepted
@@ -52,6 +58,7 @@ public:
     // the draw destination; exchange the retired descriptors without copying.
     bool accept() {
         if(!pending_)return false;
+        if(source_ && !replayed_) {cancel();return false;}
         accepted_=g_vdp1RenderHistory.finish(ticket_,true);
         const bool retained=accepted_ && source_;
         if(retained)std::swap(*source_,g_vdp1ReplayScratch);
@@ -61,5 +68,5 @@ public:
 private:
     lagi::NativeVdp1RenderHistory::Ticket ticket_{};
     NeptuneVdp1ColorBank* source_{};
-    bool pending_{},accepted_{};
+    bool pending_{},accepted_{},replayAttempted_{},replayed_{};
 };

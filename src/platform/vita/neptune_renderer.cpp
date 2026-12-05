@@ -16530,8 +16530,11 @@ static bool renderMovieFrame()
 static void renderBasicWingViewer()
 {
     NeptuneVdp1FrameScope vdp1Frame;
-    if (renderMovieFrame())
+    if (renderMovieFrame()) {
+        retireVdp1HistoryExtras();
         return;
+    }
+    if(!g_sceneVdp1Control.control.epoch)retireVdp1HistoryExtras();
 
     if (!g_viewerReady || !g_gxmInitialized || !g_probeContext ||
         !g_probeRenderTarget || !g_probeColorBuffer || !g_probeColorBuffer2 ||
@@ -19080,7 +19083,12 @@ lagi::NativeVdp1RetentionReceipt presentation_wait_vdp1_retention_receipt(lagi::
     if(!slot)return rejected;
     if(g_sceneVdp1Receipt.epoch!=control.epoch || g_sceneVdp1Receipt.serial!=control.request)
         return rejected;
-    return g_sceneVdp1Receipt;
+    const auto receipt=g_sceneVdp1Receipt;
+    // The render thread has retired this immutable snapshot. Do not leave a
+    // consumed one-shot in a subsequent non-native/multi-present route.
+    g_sceneVdp1Control.control.request=0;
+    g_sceneVdp1Receipt={};
+    return receipt;
 }
 
 void presentation_publish_frame()

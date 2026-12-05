@@ -64,6 +64,12 @@ int main(){
     {NeptuneVdp1FrameScope s;assert(!s.begin(frame(4,7),3,true));}
     failReplayPrepare=false;
     releaseVdp1HistoryFrameResources();
+    normal(5,1,0,0x80112233u);normal(5,2,1,0xFF556677u);
+    {NeptuneVdp1FrameScope s;assert(s.begin(frame(5,3),3,true));
+     assert(!s.accept());} // a store without replay is not retention
+    assert(g_vdp1ColorBanks[0].pixel==0x80112233u);
+    {NeptuneVdp1FrameScope s;assert(!s.begin(frame(5,4),3,true));}
+    releaseVdp1HistoryFrameResources();
     assert(g_spriteLayerBank==&g_vdp1ColorBanks[0]);
     std::puts("PASS live bank selection, exact metadata replay model, accepted exchange, failure/reset containment");
 }

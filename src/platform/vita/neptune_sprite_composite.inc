@@ -3,6 +3,15 @@
 #include "neptune_vdp1_color_banks.inc"
 #include "neptune_vdp1_replay.inc"
 #include "neptune_vdp1_history_frame.inc"
+// Called at an inactive native publication or movie boundary, on the render
+// thread. Keep the legacy bank zero; retire the additional boss-only storage.
+static void retireVdp1HistoryExtras() {
+    if(!g_probeContext || (!g_vdp1ColorBanks[1].pixels && !g_vdp1ReplayScratch.pixels && !g_vdp1ReplayProgram))return;
+    sceGxmFinish(g_probeContext);
+    releaseVdp1HistoryFrameResources();
+    releaseVdp1Replay();
+    releaseVdp1ColorBank(g_vdp1ColorBanks[1]);
+}
 static SceGxmFragmentProgram* g_spriteCompositeProgram=nullptr;
 static SceGxmShaderPatcherId g_spriteCompositeId{};
 static bool g_spriteCompositeRegistered=false;
