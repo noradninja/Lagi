@@ -91,7 +91,15 @@ struct LagiBossGrowthParent : s_workAreaTemplate<LagiBossGrowthParent> {
     }
     void triggerDragonEffect(){if(!services.triggerDragonEffect(*overlay))timeline.fault=true;}
     void playPulseSound(){playSystemSoundEffect(0x19);}
-    bool beginGrowthEffect(){return services.beginGrowthEffect(this);}
+    bool beginGrowthEffect(){
+        auto* effect=services.beginGrowthEffect(this);
+        auto* effectTask=lagi::tasks::find_linked_work_area_task(effect);
+        if(!effectTask || effectTask->isFinished())return false;
+        for(auto* child=getTask()->m4_pSubTask;child;child=child->m0_pNextTask){
+            if(child==effectTask)return true;
+        }
+        return false;
+    }
     bool beginReplacement(){return model && resources.beginReplacement();}
     bool replacementReady(){return resources.replacementReady();}
     void clearDragonChangeFlag(){if(!services.clearDragonChangeFlag(*overlay))timeline.fault=true;}

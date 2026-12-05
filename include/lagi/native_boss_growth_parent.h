@@ -16,7 +16,8 @@ struct LagiBossGrowthServices {
     bool (*takeFrameRetention)(std::uint64_t){};
     void (*cancelFrameRetention)(std::uint64_t){};
     bool (*triggerDragonEffect)(sBattleOverlayTask&){};
-    bool (*beginGrowthEffect)(s_workArea*){}; // child of the growth task
+    // Return the newly linked, live direct child owned by the growth task.
+    s_workArea* (*beginGrowthEffect)(s_workArea*){};
     bool (*clearDragonChangeFlag)(sBattleOverlayTask&){};
     // Preflight replacement before releasing the old model context. On
     // success install the new linked gDragonState and consume model (null).
