@@ -709,3 +709,8 @@ Authored completion receipt and actual scheduler-body host regression, capacity 
 ### 2026-12-05 — C replacement asset preflight and private staging
 
 Source 9574785: original DRAGON1..5 MCB/CGB factory input preflight, wired into native staging; scoped exact texture write/rollback and private decoded-bundle ownership helpers. Four host fixtures passed ASan/UBSan, including actual supplied Azel decoder-body extraction. 65 corrupted input cases, 25 texture-pair cases, 15 decoder prepare/retire cycles. Texture and bundle helpers not yet bound to live commit; permanent canonical ownership and factory/publication still pending. Eight of ten mandatory services remain; victory dispatcher intentionally inactive. No new full native compile or hardware acceptance. See latest victory audit/handoff.
+
+
+### 2026-12-05 — C canonical owner / checked candidate factory
+
+Source 57526ee: opt-in ownership tracks all native lazy bundle cache entries; generated cache hook host regression 256 cycles. Checked unpublished dragon candidate factory and concrete disposer, original Disc1 five-model fixture with ten injected post-attach failures passed ASan/UBSan. Existing ordinary canonical loader still unregistered; published owner lifetime, global swap and transaction binding remain pending. Eight of ten services; dispatcher inactive. Actual native build/hardware not performed. Next C live ownership/commit, D/E/F; 8F remains pending. See latest audit/handoff.
