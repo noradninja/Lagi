@@ -9,6 +9,7 @@
 #include "lagi/rbg_decoded_page.h"
 #include "lagi/native_scene_mode.h"
 #include "lagi/native_vdp1_sprite_slots.h"
+#include "lagi/native_vdp1_render_history.h"
 #include "neptune/subdivision_topology.h"
 #include "neptune/subdivision_streams.h"
 #if NEPTUNE_RESIDENT_MODEL_GEOMETRY

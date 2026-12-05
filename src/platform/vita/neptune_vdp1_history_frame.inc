@@ -3,7 +3,6 @@
 // explicit retain-with-swap requests are supported here; physical +4 holds
 // require a separate display scheduling decision and are NOT inferred from
 // the observed (unconsumed) Azel bytes.
-#include "lagi/native_vdp1_render_history.h"
 static lagi::NativeVdp1RenderHistory g_vdp1RenderHistory;
 static NeptuneVdp1ColorBank g_vdp1ReplayScratch;
 static NeptuneVdp1ColorBank* g_spriteLayerBank=&g_vdp1ColorBanks[0];
