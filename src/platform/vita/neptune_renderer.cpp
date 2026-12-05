@@ -17278,7 +17278,8 @@ static void renderBasicWingViewer()
 #if NEPTUNE_RESIDENT_MODEL_GEOMETRY
                 faultGeometryEpoch();
 #endif
-                sceGxmEndScene(g_probeContext,nullptr,nullptr);
+                // finishSpriteComposite has already closed any scene it
+                // opened on failure (or BeginScene itself was rejected).
                 sceGxmFinish(g_probeContext);
                 return;
             }

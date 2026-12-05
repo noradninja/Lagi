@@ -476,9 +476,10 @@ static bool finishSpriteComposite(SceGxmRenderTarget* target,SceGxmColorSurface*
     const int worldEndResult=sceGxmEndScene(g_probeContext,nullptr,nullptr);
 #if NEPTUNE_RESIDENT_MODEL_GEOMETRY
     if (worldEndResult<0) faultGeometryEpoch();
-#else
-    (void)worldEndResult;
 #endif
+    // EndScene is attempted exactly once for the world layer. Do not
+    // sample an unsuccessful store or open a final scene after failure.
+    if(worldEndResult<0)return false;
     // Camp circle depth A/B: the ONLY state changed between two adjacent
     // frames is the depth policy of polygons 626..637. Compare the completed
     // VDP1 world surface, before RBG0 composition, within their projected
@@ -629,6 +630,12 @@ static bool finishSpriteComposite(SceGxmRenderTarget* target,SceGxmColorSurface*
         g_gpuPassFinalStartUs=sceKernelGetProcessTimeWide();
     }
     if(sceGxmBeginScene(g_probeContext,0,target,nullptr,nullptr,sync,destination,nullptr)<0)return false;
+    // A false return after BeginScene owns cleanup of this final scene.
+    // The caller only retires GPU work, never ends an unknown scene.
+    const auto abortFinalScene=[]() {
+        sceGxmEndScene(g_probeContext,nullptr,nullptr);
+        return false;
+    };
     sceGxmSetVertexProgram(g_probeContext,g_textureVertexProgram);
     const bool diagnostic=g_rbgRatioCompositeFrame &&
         (g_viewMode==13 || g_viewMode==14 || g_viewMode==15 || g_viewMode==16 || g_viewMode==17) && g_rbgDiagnosticProgram;
@@ -644,7 +651,7 @@ static bool finishSpriteComposite(SceGxmRenderTarget* target,SceGxmColorSurface*
     sceGxmSetDefaultRegionClipAndViewport(g_probeContext,kWidth-1,kHeight-1);
     void *v=nullptr,*f=nullptr;
     if(sceGxmReserveVertexDefaultUniformBuffer(g_probeContext,&v)<0 || !v ||
-        sceGxmReserveFragmentDefaultUniformBuffer(g_probeContext,&f)<0 || !f)return false;
+        sceGxmReserveFragmentDefaultUniformBuffer(g_probeContext,&f)<0 || !f)return abortFinalScene();
     const auto identity=viewerIdentity();
     sceGxmSetUniformDataF(v,g_textureWvpParam,0,16,identity.m);
     const float geometry[4]={float(kWidth)/kGxmPitch,1,g_sceneRbg0Enabled?1.f:0.f,float(g_spriteColor.prir&7)};
@@ -685,5 +692,7 @@ static bool finishSpriteComposite(SceGxmRenderTarget* target,SceGxmColorSurface*
     sceGxmSetFragmentTexture(g_probeContext,1,g_sceneRbg0Enabled?&g_sceneRbg0ResolvedTexture:&g_spriteLayerTexture);
     sceGxmSetFragmentTexture(g_probeContext,2,&g_spriteLookupTexture);
     sceGxmSetVertexStream(g_probeContext,0,g_sceneVdp2Vertices);
-    return sceGxmDraw(g_probeContext,SCE_GXM_PRIMITIVE_TRIANGLES,SCE_GXM_INDEX_FORMAT_U16,g_sceneVdp2Indices,6)>=0;
+    if(sceGxmDraw(g_probeContext,SCE_GXM_PRIMITIVE_TRIANGLES,SCE_GXM_INDEX_FORMAT_U16,g_sceneVdp2Indices,6)<0)
+        return abortFinalScene();
+    return true; // caller owns the open final scene
 }
