@@ -20,6 +20,7 @@ bool drawSpecialGrowthFollowup(s_workArea* owner,sBattleOverlayTask& overlay){
     // same two-row glyph encoding as Azel's large-font routine. Keep the
     // debug print cursor/palette private to this synchronous operation.
     const auto saved=vdp2PrintStatus;
+    clearVdp2TextMemory(); // original frame340 clears the preceding text
     lagi::drawGrowthFollowup(data,[](unsigned x,unsigned y,unsigned palette,const char* text){
         vdp2PrintStatus.m10_palette=static_cast<u16>(palette<<12);
         vdp2DebugPrintSetPosition(x,y);vdp2PrintfLargeFont("%s",text);
