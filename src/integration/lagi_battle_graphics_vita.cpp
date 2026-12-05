@@ -2,6 +2,8 @@
 #include "lagi/battle_graphics.h"
 #include "lagi/battle_loading_cover.h"
 #include "lagi/resident_video.h"
+#include "lagi/battle_dragon_texture_return.h"
+#include "lagi/disc_image.h"
 #include "lightSetup.h"
 #include <new>
 #include <cstring>
@@ -27,6 +29,10 @@ struct BattleGraphics {
     bool includeFade, hasLocal, hasClip;
 };
 
+// A native field encounter has one graphics backup owner. Never rebase a
+// foreign or retired snapshot on a later battle's evolution.
+BattleGraphics* activeFieldBackup{};
+
 bool ownedTransfer(const sVdpVar1* pointer)
 {
     if(!pointer)return true;
@@ -39,6 +45,7 @@ void* lagiCaptureBattleGraphics(bool includeFade)
 {
     // Refuse an invalid owner graph before field state is changed. These are
     // pointers into permanent native owners, never into the snapshot itself.
+    if(activeFieldBackup)return nullptr;
     int pending=-1;
     for(int i=0;i<2;++i)
         if(vdp2Controls.m4_pendingVdp2Regs==&vdp2Controls.m20_registers[i])pending=i;
@@ -77,8 +84,20 @@ void* lagiCaptureBattleGraphics(bool includeFade)
     }
     saved->backColor=getVdp2VramU16((vdp2Controls.m4_pendingVdp2Regs->mAC_BKTA&0x7FFFF)*2);
     saved->lineColor=getVdp2VramU16((vdp2Controls.m4_pendingVdp2Regs->mA8_LCTA&0x7FFFF)*2);
+    activeFieldBackup=saved;
     lagi::battleLoadingCover.begin();
     return saved;
+}
+
+bool lagiPreserveBattleDragonTexture(const char* filename,std::size_t bytes)
+{
+    if(!filename || !*filename || !bytes || bytes>0x4000)return false;
+    if(activeFieldBackup && !lagi::resident_video::retainCanonicalDragonTexture(
+        activeFieldBackup->resident,lagi::disc::selected_disc(),filename,bytes))return false;
+    // The checked commit copied the staged CGB directly instead of loadFile.
+    // Publish that provenance too (including debug battles without a backup).
+    lagi::resident_video::record_load(filename,getVdp1Pointer(0x25C12000),bytes);
+    return true;
 }
 
 bool lagiPrepareBattleGraphicsRestore(void* backup)
@@ -126,6 +145,7 @@ bool lagiRestoreBattleGraphics(void*& backup)
 
 void lagiDiscardBattleGraphics(void*& backup)
 {
+    if(backup==activeFieldBackup)activeFieldBackup=nullptr;
     if(backup)lagi::battleLoadingCover={};
     delete static_cast<BattleGraphics*>(backup);
     backup=nullptr;

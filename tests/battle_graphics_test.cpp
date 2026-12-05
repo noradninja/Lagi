@@ -17,6 +17,9 @@ struct sFadeControls {int value; } g_fadeControls{};
 struct sVdpVar1 {void* m0_source[2];u8* m8_destination;int mC_size;bool mE_isDoubleBuffered,mF_isPending;sVdpVar1* m10_nextTransfert;};
 std::array<sVdpVar1,14> vdpVar1{};sVdpVar1* vdpVar2=nullptr; sVdpVar1* vdpVar3=nullptr;
 struct s_lightSetup {int m0,m4,m8,mC;unsigned m10,m14,m18;int m1C_pointLightX,m20_pointLightY,m24_pointLightZ;unsigned m28_pointLightParam;} lightSetup{};
+std::array<u8,0x80000> vdp1{};
+u8* getVdp1Pointer(unsigned at){return vdp1.data()+at-0x25c00000;}
+namespace lagi::disc {int selected_disc(){return 1;}}
 std::array<u8,0x100000> vram{};std::array<u8,0x1000> cram{};
 u8* getVdp2Vram(unsigned at){assert(at<vram.size());return vram.data()+at;}
 u8* getVdp2Cram(unsigned at){return cram.data()+at;}
@@ -29,7 +32,9 @@ void dragonFieldTaskDrawSub1Sub1(int a,int b,int c,unsigned d){assert(lightCall+
 void lagiDiscardBattleGraphics(void*&);
 namespace lagi::resident_video {
 struct Snapshot {};
-bool resourceReady=true; int captures=0,restores=0;
+bool resourceReady=true; int captures=0,restores=0,preserved=0,recorded=0;
+bool retainCanonicalDragonTexture(Snapshot&,int disc,const char*,std::size_t bytes){assert(disc==1&&bytes==13952);if(!resourceReady)return false;++preserved;return true;}
+void record_load(const char*,u8* dest,std::size_t bytes){assert(dest==vdp1.data()+0x12000&&bytes==13952);++recorded;}
 void capture(Snapshot&){++captures;}
 bool prepare(Snapshot&){return resourceReady;}
 bool restore(Snapshot&){if(!resourceReady)return false;++restores;return true;}
@@ -56,11 +61,15 @@ int main(){
         setVdp2VramU16(0x240,0x1234);setVdp2VramU16(0x280,0x5678);
         void* saved=lagiCaptureBattleGraphics(optional!=0);assert(saved);
         assert(lagi::battleLoadingCover.active && !lagi::battleLoadingCover.loading);
+        assert(!lagiCaptureBattleGraphics(false)); // single active field owner
+        auto before=lagi::resident_video::preserved;
         lagi::resident_video::resourceReady=false;
+        assert(!lagiPreserveBattleDragonTexture("DRAGON1.CGB",13952)&&lagi::resident_video::preserved==before);
         assert(!lagiPrepareBattleGraphicsRestore(saved));
         assert(!lagiRestoreBattleGraphics(saved) && saved);
         assert(lightCall==0); // no graphics mutation after failed resource stage
         lagi::resident_video::resourceReady=true;
+        assert(lagiPreserveBattleDragonTexture("DRAGON1.CGB",13952)&&lagi::resident_video::preserved==before+1);
         assert(lagiPrepareBattleGraphicsRestore(saved));
         s_vdp1Command newLocal{},newClip{};
         graphicEngineStatus.m405C={99,&newClip,&newLocal};
@@ -88,6 +97,7 @@ int main(){
         assert(g_fadeControls.value==(optional?25:77));
         assert(getVdp2VramU16(0x240)==0x1234 && getVdp2VramU16(0x280)==0x5678);
         lagiRestoreBattleGraphics(saved);assert(lightCall==3);
+        assert(lagiPreserveBattleDragonTexture("DRAGON1.CGB",13952)&&lagi::resident_video::preserved==before+1); // debug battle, no saved field
         saved=lagiCaptureBattleGraphics(false);assert(saved);lagiDiscardBattleGraphics(saved);assert(!saved);
     }
     vdp2Controls.m4_pendingVdp2Regs=nullptr;assert(!lagiCaptureBattleGraphics(false));

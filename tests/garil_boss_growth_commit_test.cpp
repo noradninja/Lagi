@@ -80,7 +80,13 @@ struct s_loadRiderWorkArea:s_workArea{s_fileBundle* m0_riderBundle{};};
 static s_loadRiderWorkArea *pRider1State{},*pRider2State{};
 struct s_gameStats{e_dragonLevel m1_dragonLevel{};int m1A_dragonCursorX{42},m1C_dragonCursorY{-33},mB6_dragonArchetype{2};int m10_currentHP{10},m14_currentBP{3},mB8_maxHP{700},mBA_maxBP{140};};
 struct MainGameState{s_gameStats gameStats;} mainGameState;
-static unsigned recalcs{},sounds{},ends{};
+static unsigned recalcs{},sounds{},ends{},preserved{};
+static bool rejectPreserve{};
+bool lagiPreserveBattleDragonTexture(const char* name,std::size_t size){
+    assert(name&&fileBytes.at(name).size()==size);
+    if(rejectPreserve)return false;
+    ++preserved;return true;
+}
 void updateDragonStatsFromLevel(){++recalcs;auto& s=mainGameState.gameStats;assert(!s.m1A_dragonCursorX&&!s.m1C_dragonCursorY);s.mB6_dragonArchetype=0;s.mB8_maxHP=820;s.mBA_maxBP=150;}
 void loadDragonSoundBank(e_dragonLevel){++sounds;}
 struct LagiBossGrowthModelContext{
@@ -117,8 +123,8 @@ int main(int argc,char** argv){
         lagi::BossGrowthResources resources;lagi::BossGrowthFilePlan plan{current,next,{modelsNames[current].c_str(),texturesNames[current].c_str()},{nullptr,nullptr},{modelsNames[next].c_str(),texturesNames[next].c_str()}};
         assert(resources.prepare(plan,[](const char* n,auto& b){b=fileBytes.at(n);return true;}));
         assert(!resources.sourceReady()&&resources.sourceReady()&&resources.beginReplacement()&&!resources.replacementReady()&&resources.replacementReady());
-        auto originalEnds=ends,originalRecalcs=recalcs,originalSounds=sounds;
-        auto unchanged=[&]{auto& s=mainGameState.gameStats;assert(s.m1_dragonLevel==beforeStats.m1_dragonLevel&&s.m1A_dragonCursorX==42&&s.m1C_dragonCursorY==-33&&s.m10_currentHP==10&&s.m14_currentBP==3);assert(gDragonState==source&&gDragonModel==oldBundle&&model&&!source->getTask()->isFinished()&&vram==beforeVram&&ends==originalEnds&&recalcs==originalRecalcs&&sounds==originalSounds);};
+        auto originalEnds=ends,originalRecalcs=recalcs,originalSounds=sounds,originalPreserved=preserved;
+        auto unchanged=[&]{auto& s=mainGameState.gameStats;assert(s.m1_dragonLevel==beforeStats.m1_dragonLevel&&s.m1A_dragonCursorX==42&&s.m1C_dragonCursorY==-33&&s.m10_currentHP==10&&s.m14_currentBP==3);assert(gDragonState==source&&gDragonModel==oldBundle&&model&&!source->getTask()->isFinished()&&vram==beforeVram&&ends==originalEnds&&recalcs==originalRecalcs&&sounds==originalSounds&&preserved==originalPreserved);};
         overlayLive=false;assert(!services.commitDragon(overlay,next,resources,model));overlayLive=true;unchanged();
         assert(!services.commitDragon(overlay,current,resources,model));unchanged();
         s_workArea menu;auto* menuTask=attach(&menu,nullptr);assert(lagiBeginDragonMenuBorrow(&menu));assert(!services.commitDragon(overlay,next,resources,model));unchanged();lagiEndDragonMenuBorrow(&menu);linked.erase(&menu);delete menuTask;
@@ -128,14 +134,18 @@ int main(int argc,char** argv){
             s_workArea* cancelled=nullptr;for(const auto& d:disposers)if(d.first!=source){cancelled=static_cast<s_workArea*>(d.first);break;}
             assert(cancelled&&cancelled->getTask()->isFinished());dispose(cancelled);assert(canonicalOwners.size()==1);
         }
-        rejectModel=rejectHeap=false;assert(services.commitDragon(overlay,next,resources,model));auto* candidate=gDragonState;
+        rejectModel=rejectHeap=false;rejectPreserve=true;
+        assert(!services.commitDragon(overlay,next,resources,model));unchanged();rejectPreserve=false;
+        s_workArea* rejected=nullptr;for(const auto& d:disposers)if(d.first!=source){rejected=static_cast<s_workArea*>(d.first);break;}
+        assert(rejected&&rejected->getTask()->isFinished());dispose(rejected);
+        assert(services.commitDragon(overlay,next,resources,model));auto* candidate=gDragonState;
         assert(candidate!=source&&gDragonModel==candidate->m0_pDragonModelBundle&&lagiCanonicalDragonOwns(candidate)&&source->getTask()->isFinished()&&!model);
         assert(candidate->mC_dragonType==s32(next)&&candidate->m88==1&&!candidate->m10_cursorX&&!candidate->m12_cursorY&&!candidate->m1C_dragonArchetype);
         assert(mainGameState.gameStats.m10_currentHP==820&&mainGameState.gameStats.m14_currentBP==150&&unsigned(mainGameState.gameStats.m1_dragonLevel)==next);
-        assert(ends==originalEnds+1&&recalcs==originalRecalcs+1&&sounds==originalSounds+1);
+        assert(ends==originalEnds+1&&recalcs==originalRecalcs+1&&sounds==originalSounds+1&&preserved==originalPreserved+1);
         auto expected=beforeVram;const auto& cgb=resources.replacement().cgb;std::copy(cgb.begin(),cgb.end(),expected.begin()+0x12000);assert(vram==expected);
         assert(!services.commitDragon(overlay,next,resources,model));dispose(source);assert(gDragonState==candidate&&gDragonModel==candidate->m0_pDragonModelBundle);
         candidate->getTask()->markFinished();dispose(candidate);assert(!gDragonState&&!gDragonModel&&canonicalOwners.empty()&&!animations&&!models&&!poses&&!nodes);
     }
-    assert(ends==5&&sounds==5&&recalcs==5);linked.clear();delete battleTask;delete parentTask;
+    assert(ends==5&&sounds==5&&recalcs==5&&preserved==5);linked.clear();delete battleTask;delete parentTask;
 }

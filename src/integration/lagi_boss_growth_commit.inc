@@ -3,6 +3,7 @@
 #include "lagi/native_dragon_publication.h"
 #include "lagi/garil_boss_growth_stats.h"
 #include "lagi/garil_boss_growth_canonical_texture.h"
+#include "lagi/battle_graphics.h"
 #include "mainMenuDebugTasks.h"
 #include "3dEngine_textureCache.h"
 void loadDragonSoundBank(e_dragonLevel);
@@ -58,7 +59,14 @@ bool commitGrowthDragon(sBattleOverlayTask& overlay,unsigned level,
        gDragonModel!=context->originalBundle || candidate->m0_pDragonModelBundle==gDragonModel)return fail();
     // The existing native stat routine only reads/writes gameStats; no
     // global dragon publication is needed to recalculate its maxima.
-    if(!stats.commit(*candidate,[]{updateDragonStatsFromLevel();}))return fail();
+    // All conditions of StatsTransaction::commit are now established.
+    // Rebase the field's saved canonical CGB only at this commit boundary,
+    // never during a failed model/heap candidate or an earlier texture write.
+    if(unsigned(mainGameState.gameStats.m1_dragonLevel)!=level ||
+       !lagiPreserveBattleDragonTexture(dragonFilenameTable[level].m_base.CGB,
+           resources.replacement().cgb.size()))return fail();
+    const bool statsCommitted=stats.commit(*candidate,[]{updateDragonStatsFromLevel();});
+    assert(statsCommitted);(void)statsCommitted;
     // No fallible operation after the commit point. The existing factory's
     // sound-bank hook is still the authored native service (currently a no-op).
     loadDragonSoundBank(static_cast<e_dragonLevel>(level));
