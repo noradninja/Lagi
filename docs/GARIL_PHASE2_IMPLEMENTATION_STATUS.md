@@ -714,3 +714,8 @@ Source 9574785: original DRAGON1..5 MCB/CGB factory input preflight, wired into 
 ### 2026-12-05 — C canonical owner / checked candidate factory
 
 Source 57526ee: opt-in ownership tracks all native lazy bundle cache entries; generated cache hook host regression 256 cycles. Checked unpublished dragon candidate factory and concrete disposer, original Disc1 five-model fixture with ten injected post-attach failures passed ASan/UBSan. Existing ordinary canonical loader still unregistered; published owner lifetime, global swap and transaction binding remain pending. Eight of ten services; dispatcher inactive. Actual native build/hardware not performed. Next C live ownership/commit, D/E/F; 8F remains pending. See latest audit/handoff.
+
+
+### 2026-12-05 — C permanent replacement source binding
+
+Source ad849cb: native canonical ownership for ordinary base levels0..5, menu borrower pin and identity guard, checked replacement service bound with exact texture/rollback and native stats/refill. Host combined adapter fixture PASS five sequential transitions, ten injected factory failures and precommit guards under strict sanitizers. Nine of ten mandatory service groups implemented; D authored followup, E dispatcher/return, F regression pending. Actual native compile, original model init integration, ordinary loader/menu behavior, sound-bank service and hardware unverified. See latest victory audit/handoff; no dispatcher activation or hardware request.
