@@ -1388,6 +1388,15 @@ function(lagi_prepare_upstream_azel_source relative_path out_var)
    "if (false)"
    source_text "${source_text}")
 
+  if(LAGI_WORLD_MAP_BRINGUP AND LAGI_BATTLE_EXECUTE_A3 AND LAGI_BATTLE_NATIVE_BUILD)
+   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_garil_story_exit.cmake"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/integration/lagi_garil_story_exit.inc")
+   include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_garil_story_exit.cmake")
+   file(READ "${CMAKE_CURRENT_SOURCE_DIR}/src/integration/lagi_garil_story_exit.inc" garil_story_exit_service)
+   lagi_adapt_garil_story_exit("${source_text}" "${garil_story_exit_service}" source_text)
+  endif()
+
  # Correct two incomplete VDP2 color-offset reconstructions in the generated
  # Vita copy. Saturn CLOFEN bit 0 is NBG0; m45_COEN must control that bit,
  # not the unrelated CCRNA ratio register.
