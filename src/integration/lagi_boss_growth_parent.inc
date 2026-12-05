@@ -4,6 +4,7 @@
 #include "lagi/garil_boss_result_route.h"
 #include "lagi/native_boss_growth_camera.h"
 #include "lagi/native_task_disposal.h"
+#include "lagi/native_dragon_publication.h"
 #include "lagi/disc_image.h"
 #include "audio/systemSounds.h"
 #include "battle/battleEnd.h"
@@ -23,6 +24,8 @@ struct LagiBossGrowthParent : s_workAreaTemplate<LagiBossGrowthParent> {
     s_battleEngine* engine{};
     s_battleGrid* grid{};
     s_dragonState* sourceDragon{};
+    s_dragonState* replacementDragon{};
+    s_task* replacementTask{};
     unsigned sourceLevel{};
     std::uint64_t retentionSerial{};
     bool faultContained{},cameraNeedsRestore{},replacementCommitted{};
@@ -40,7 +43,13 @@ struct LagiBossGrowthParent : s_workAreaTemplate<LagiBossGrowthParent> {
         return overlay && liveGrowthCameraOverlay()==overlay && linkedLive(overlay) &&
             overlay->m4_battleEngine==engine && overlay->m8_gridTask==grid && linkedLive(engine) && linkedLive(grid);
     }
-    bool liveSource() const {return sourceDragon==gDragonState && linkedLive(sourceDragon);}
+    bool liveSource() const {return sourceDragon==gDragonState && linkedLive(sourceDragon) && lagiCanonicalDragonOwns(sourceDragon);}
+    bool liveReplacement() const {
+        if(!replacementCommitted || !replacementDragon || replacementDragon!=gDragonState)return false;
+        auto* task=lagi::tasks::find_linked_work_area_task(replacementDragon);
+        return task && task==replacementTask && !task->isFinished() &&
+            lagiCanonicalDragonOwns(replacementDragon) && replacementDragon->mC_dragonType==timeline.stagedLevel;
+    }
     bool cameraOwned() const {
         auto* engine=overlay->m4_battleEngine;
         return cameraNeedsRestore && (!engine->m3D0 || engine->m3D0==camera) &&
@@ -137,10 +146,11 @@ struct LagiBossGrowthParent : s_workAreaTemplate<LagiBossGrowthParent> {
             resources.nextFileLevel()!=level)return false;
         if(!services.commitDragon(*overlay,level,resources,model) || model || !linkedLive(gDragonState) ||
            gDragonState->mC_dragonType!=static_cast<s32>(level))return false;
-        replacementCommitted=true;sourceDragon=nullptr;return true;
+        replacementDragon=gDragonState;replacementTask=lagi::tasks::find_linked_work_area_task(replacementDragon);
+        replacementCommitted=true;sourceDragon=nullptr;return liveReplacement();
     }
     void playGrowthCompleteSound(){playSystemSoundEffect(0x1b);}
-    bool specialResultFollowup(){return replacementCommitted && services.specialResultFollowup(this,*overlay);}
+    bool specialResultFollowup(){return liveReplacement() && services.specialResultFollowup(this,*overlay);}
     bool restoreCamera(){
         if(!cameraLive() || !lagiStopBossGrowthCamera(camera))return false;
         if(!services.restoreCamera(*overlay))return false;
@@ -153,7 +163,7 @@ struct LagiBossGrowthParent : s_workAreaTemplate<LagiBossGrowthParent> {
     bool beginBattleEnd(){
         // BattleEnd is appended as our sibling by the existing native
         // service. Do not cascade-retire a newly created exit task.
-        if(!replacementCommitted || model || camera || cameraNeedsRestore || getTask()->m4_pSubTask)return false;
+        if(!liveReplacement() || model || camera || cameraNeedsRestore || getTask()->m4_pSubTask)return false;
         auto* tail=getTask();while(tail->m0_pNextTask)tail=tail->m0_pNextTask;
         createBattleEndTask(this,0);
         return tail->m0_pNextTask!=nullptr;
@@ -183,7 +193,7 @@ struct LagiBossGrowthParent : s_workAreaTemplate<LagiBossGrowthParent> {
             // Never advance the timeline on an unpresented retention request.
             if(!self->acceptRetention())self->timeline.fault=true;
             if(!self->observeGrowthEffect())self->timeline.fault=true;
-            if(!self->replacementCommitted && !self->liveSource())self->timeline.fault=true;
+            if(self->replacementCommitted ? !self->liveReplacement() : !self->liveSource())self->timeline.fault=true;
             if(self->timeline.phase==3 && !self->cameraLive())self->timeline.fault=true;
             if(!self->timeline.fault)lagi::stepBossGrowthTimeline(self->timeline,*self);
         }
@@ -201,6 +211,7 @@ s_workArea* lagiCreateBossGrowthParent(s_workArea* resultTask,const LagiBossGrow
     auto* dragon=lagi::tasks::find_linked_work_area_task(gDragonState);
     if(lagi::tasks::find_linked_work_area_task(activeBossGrowthParent) ||
        !services.complete() || !result || result->isFinished() || !overlay || !dragon || dragon->isFinished() ||
+       !lagiCanonicalDragonOwns(gDragonState) || lagiCanonicalDragonHasBorrower(gDragonState) ||
        gBattleManager->m2_currentBattleOverlayId!=0x11 || gBattleManager->m6_subBattleId!=0 ||
        gDragonState->mC_dragonType<0 || gDragonState->mC_dragonType>=5)return nullptr;
     auto* task=createSiblingTask<LagiBossGrowthParent>(resultTask);

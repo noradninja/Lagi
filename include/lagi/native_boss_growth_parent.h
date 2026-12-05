@@ -48,3 +48,6 @@ void lagiBindBossGrowthEffectServices(LagiBossGrowthServices& services);
 
 // Install the checked canonical model/texture/stat replacement service.
 void lagiBindBossGrowthReplacementServices(LagiBossGrowthServices& services);
+
+// Install the authored frame340 VDP2 message and berserk item display.
+void lagiBindBossGrowthFollowupServices(LagiBossGrowthServices& services);

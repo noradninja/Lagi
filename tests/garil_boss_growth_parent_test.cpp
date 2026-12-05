@@ -34,6 +34,9 @@ struct Manager {int m2_currentBattleOverlayId=0x11,m6_subBattleId{};} manager;
 static Manager* gBattleManager=&manager;
 static sBattleOverlayTask* activeOverlay{};
 static s_dragonState* gDragonState{};
+static bool canonicalOwned=true,menuBorrowed=false;
+bool lagiCanonicalDragonOwns(const s_dragonState* s){return canonicalOwned&&linked.count(s)&&!linked.at(s)->isFinished();}
+bool lagiCanonicalDragonHasBorrower(const s_dragonState*){return menuBorrowed;}
 static sBattleOverlayTask* liveGrowthCameraOverlay(){return activeOverlay;}
 static void PDS_Log(const char*,...){}
 namespace lagi {s32 formationAdd(s32 a,s32 b){return static_cast<s32>(std::uint32_t(a)+std::uint32_t(b));}}
@@ -79,7 +82,7 @@ static LagiBossGrowthServices makeServices(){
     s.restoreCamera=[](sBattleOverlayTask& o){assert(!o.m4_battleEngine->m3D0);++restores;return true;};
     s.containFault=[](sBattleOverlayTask&,bool owned){++faults;ownedFault=owned;};return s;
 }
-static void scenario(bool fail,bool rejectReceipt=false,bool foreignEffect=false,bool stalledEffect=false,bool cancelledEffect=false,bool unlinkedEffect=false){
+static void scenario(bool fail,bool rejectReceipt=false,bool foreignEffect=false,bool stalledEffect=false,bool cancelledEffect=false,bool unlinkedEffect=false,unsigned lostReplacement=0){
     s_task* root=nullptr;auto* result=new s_workArea;attach(result,&root);
     activeOverlay=new sBattleOverlayTask;attach(activeOverlay,&root);
     activeOverlay->m4_battleEngine=new s_battleEngine;attach(activeOverlay->m4_battleEngine,&root);
@@ -88,11 +91,14 @@ static void scenario(bool fail,bool rejectReceipt=false,bool foreignEffect=false
     auto services=makeServices();auto partial=services;partial.commitDragon=nullptr;
     assert(!lagiCreateBossGrowthParent(result,partial));
     manager.m2_currentBattleOverlayId=0x12;assert(!lagiCreateBossGrowthParent(result,services));manager.m2_currentBattleOverlayId=0x11;
+    canonicalOwned=false;assert(!lagiCreateBossGrowthParent(result,services));canonicalOwned=true;
+    menuBorrowed=true;assert(!lagiCreateBossGrowthParent(result,services));menuBorrowed=false;
     auto* task=static_cast<LagiBossGrowthParent*>(lagiCreateBossGrowthParent(result,services));assert(task&&result->task->m4_pSubTask==nullptr);
     assert(!lagiCreateBossGrowthParent(result,services)); // result input and timeout on same tick
     result->task->markFinished();drain(root);assert(linked.count(task));
     auto tick=[&]{LagiBossGrowthParent::Update(task);};
     auto oldStarts=starts,oldSteps=steps,oldReleases=releases,oldEnds=ends,oldFaults=faults;
+    const auto oldCommits=commits,oldFollowups=followups,oldRestores=restores,oldFlashes=flashes,oldPulses=pulses,oldPalette=palette;
     for(unsigned i=0;i<4;++i){tick();}assert(task->timeline.phase==3&&task->timeline.frame==0&&!task->model&&task->camera);
     tick();tick();assert(!task->model&&task->timeline.frame==2);
     failMorph=fail;tick();assert(starts==oldStarts+1&&steps==oldSteps+1);
@@ -138,24 +144,35 @@ static void scenario(bool fail,bool rejectReceipt=false,bool foreignEffect=false
         auto* effect=task->task->m4_pSubTask->m0_pNextTask;
         assert(effect&&!effect->isFinished());
         for(unsigned i=0;i<3;++i)tick();
-        assert(task->timeline.subphase==8&&task->model&&commits==0);
+        assert(task->timeline.subphase==8&&task->model&&commits==oldCommits);
         assert(task->completeGrowthEffect(effect->area));
         assert(!task->completeGrowthEffect(effect->area));
         effect->markFinished();
         tick();
-        assert(task->timeline.subphase==8&&task->model&&commits==0);
+        assert(task->timeline.subphase==8&&task->model&&commits==oldCommits);
         drain(task->task->m4_pSubTask);
+        if(lostReplacement){
+            while(!task->replacementCommitted){tick();assert(!task->timeline.fault);}
+            if(lostReplacement==1)destination->getTask()->markFinished();
+            else if(lostReplacement==2)gDragonState=nullptr;
+            else if(lostReplacement==3)destination->mC_dragonType=3;
+            else canonicalOwned=false;
+            tick();assert(task->timeline.fault&&faults==oldFaults+1&&followups==oldFollowups&&ends==oldEnds);
+            canonicalOwned=true;
+            drain(task->task->m4_pSubTask);
+        }else{
         while(task->timeline.phase==3){
             tick();
             drain(task->task->m4_pSubTask);
             assert(!task->timeline.fault);
         }
-        assert(task->timeline.phase==4&&commits==1&&restores==1&&followups==1&&flashes==1&&pulses==4&&palette==201);
+        assert(task->timeline.phase==4&&commits==oldCommits+1&&restores==oldRestores+1&&followups==oldFollowups+1&&flashes==oldFlashes+1&&pulses==oldPulses+4&&palette==oldPalette+201);
         assert(!task->model&&!task->camera&&releases==oldReleases+1);
         for(unsigned i=0;i<92;++i){tick();}assert(task->timeline.finished&&task->task->finished&&ends==oldEnds+1);
         assert(task->task->m0_pNextTask);drain(root);assert(!linked.count(task)); // exit sibling survives
+        }
     }
     for(auto* p=root;p;p=p->m0_pNextTask){p->markFinished();}drain(root);assert(!root&&linked.empty()&&disposers.empty());
     activeOverlay=nullptr;gDragonState=nullptr;destination=nullptr;
 }
-int main(int argc,char** argv){assert(argc==2);std::ifstream f(argv[1],std::ios::binary);cameraData.assign(std::istreambuf_iterator<char>(f),{});assert(cameraData.size()==4924);scenario(false);scenario(true);scenario(false,true);scenario(false,false,true);scenario(false,false,false,true);scenario(false,false,false,false,true);scenario(false,false,false,false,false,true);}
+int main(int argc,char** argv){assert(argc==2);std::ifstream f(argv[1],std::ios::binary);cameraData.assign(std::istreambuf_iterator<char>(f),{});assert(cameraData.size()==4924);scenario(false);scenario(true);scenario(false,true);scenario(false,false,true);scenario(false,false,false,true);scenario(false,false,false,false,true);scenario(false,false,false,false,false,true);for(unsigned loss=1;loss<=4;++loss)scenario(false,false,false,false,false,false,loss);}

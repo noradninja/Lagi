@@ -57,5 +57,6 @@ void createExplosionAtPosition(sVec3_FP*,sVec3_FP*,int,u8);
 #include "menu_dragonMorph.h"
 #include "lagi_boss_growth_effect.inc"
 #include "lagi_boss_growth_commit.inc"
+#include "lagi_boss_growth_followup.inc"
 
 
