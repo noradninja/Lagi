@@ -704,3 +704,8 @@ Growth effect and particle tasks implemented in production battle-model source t
 ### 2026-12-04 — B.5 lifecycle / C stat foundation
 
 Authored completion receipt and actual scheduler-body host regression, capacity counters and original replacement stats transaction integrated at source/host checkpoint 2a5d133. B.5 scoped lifecycle verified with mocks; C model/VRAM commit remains outstanding. Stats helper not bound; eight of ten mandatory services remain. Parent regression updated but not rerun, actual native compile/SGX/hardware and raw reset behavior unverified. See latest victory audit and handoff. Next C replacement preflight/commit, D followup, E dispatcher, F integrated regression; no intermediate hardware request.
+
+
+### 2026-12-05 — C replacement asset preflight and private staging
+
+Source 9574785: original DRAGON1..5 MCB/CGB factory input preflight, wired into native staging; scoped exact texture write/rollback and private decoded-bundle ownership helpers. Four host fixtures passed ASan/UBSan, including actual supplied Azel decoder-body extraction. 65 corrupted input cases, 25 texture-pair cases, 15 decoder prepare/retire cycles. Texture and bundle helpers not yet bound to live commit; permanent canonical ownership and factory/publication still pending. Eight of ten mandatory services remain; victory dispatcher intentionally inactive. No new full native compile or hardware acceptance. See latest victory audit/handoff.
