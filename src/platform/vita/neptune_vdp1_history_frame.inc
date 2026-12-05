@@ -51,11 +51,13 @@ public:
     // Called only after world/final scene stores, GPU retirement and accepted
     // display submission. The old source was never sampled while attached as
     // the draw destination; exchange the retired descriptors without copying.
-    void accept() {
-        if(!pending_)return;
+    bool accept() {
+        if(!pending_)return false;
         accepted_=g_vdp1RenderHistory.finish(ticket_,true);
-        if(accepted_ && source_)std::swap(*source_,g_vdp1ReplayScratch);
+        const bool retained=accepted_ && source_;
+        if(retained)std::swap(*source_,g_vdp1ReplayScratch);
         pending_=false;source_=nullptr;
+        return retained;
     }
 private:
     lagi::NativeVdp1RenderHistory::Ticket ticket_{};

@@ -22,6 +22,7 @@ private:
 struct NativeVdp1Control {
     std::uint64_t epoch{};
     std::uint8_t inhibitSwap{},retain{};
+    std::uint64_t request{}; // explicit authored +5 service, NOT a raw flag
 };
 struct NativeVdp1PublishedControl {
     NativeVdp1Control control{};

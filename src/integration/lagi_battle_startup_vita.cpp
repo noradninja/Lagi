@@ -20,6 +20,7 @@ namespace {
 std::string startupError;
 int genericDisc=-1;
 lagi::NativeVdp1OverlayEpoch vdp1OverlayEpoch;
+lagi::NativeVdp1Retention vdp1Retention;
 bool reject(const std::string& error)
 {
     if(startupError!=error){
@@ -100,6 +101,7 @@ bool lagiEnterNativeA3Battle(s_workArea* parent)
     else return reject("overlay entry not integrated: "+name);
     if(!task)
         return reject("native battle main-task allocation failed: "+name);
+    vdp1Retention.reset();
     vdp1OverlayEpoch.enter(parent,name=="BTL_A5_2.PRG" &&
         gBattleManager->m2_currentBattleOverlayId==0x11 && gBattleManager->m6_subBattleId==0);
     lagi::platform::logging::writef("[BattleStartup] enter %s overlay=%d sub=%d parent=%p\n",name.c_str(),
@@ -110,6 +112,7 @@ bool lagiEnterNativeA3Battle(s_workArea* parent)
 
 void lagiRetireNativeVdp1Overlay(const s_workArea* owner)
 {
+    if(vdp1OverlayEpoch.epoch(owner))vdp1Retention.reset();
     vdp1OverlayEpoch.retire(owner);
 }
 
@@ -127,5 +130,24 @@ lagi::NativeVdp1Control lagiCaptureNativeVdp1Control()
     if(!epoch || !linkedLive(overlay) || !linkedLive(overlay->m4_battleEngine))return {};
     // Capture original bytes, not inferred screen state. No global graphics
     // flag clearing: request acknowledgement belongs to the real consumer.
-    return {epoch,graphicEngineStatus.m4,graphicEngineStatus.m5_isTildeDown};
+    return {epoch,static_cast<std::uint8_t>(graphicEngineStatus.m4),
+        static_cast<std::uint8_t>(graphicEngineStatus.m5_isTildeDown),vdp1Retention.pending(epoch)};
+}
+
+std::uint64_t lagiRequestNativeVdp1Retention()
+{
+    const auto control=lagiCaptureNativeVdp1Control();
+    return vdp1Retention.request(control.epoch);
+}
+void lagiCompleteNativeVdp1Retention(const lagi::NativeVdp1RetentionReceipt& receipt)
+{
+    vdp1Retention.complete(receipt);
+}
+bool lagiTakeNativeVdp1Retention(std::uint64_t serial)
+{
+    return vdp1Retention.take(serial);
+}
+void lagiCancelNativeVdp1Retention(std::uint64_t serial)
+{
+    vdp1Retention.cancel(serial);
 }

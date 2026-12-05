@@ -6,6 +6,7 @@
 #include "lagi/vdp2_sprite_color.h"
 #include "lagi/rbg_coefficient_address.h"
 #include "lagi/native_vdp1_publication.h"
+#include "lagi/native_vdp1_retention.h"
 
 namespace lagi::azel { struct StaticRoomDebugMesh; struct BasicWingDebugMesh; }
 namespace lagi::platform {
@@ -21,6 +22,7 @@ void presentation_profile_field_phase(bool sceneTransition, bool battleCover,
     bool fieldPaused, bool fadeActive);
 void presentation_set_sprite_color_state(const lagi::Vdp2SpriteColorState& state);
 void presentation_set_native_vdp1_control(lagi::NativeVdp1Control control);
+lagi::NativeVdp1RetentionReceipt presentation_wait_vdp1_retention_receipt(lagi::NativeVdp1Control control);
 // Native scene cadence; title and Cinepak retain their separate schedulers.
 void presentation_set_native_frame_vblanks(unsigned int count);
 struct FrontendRbg0State {

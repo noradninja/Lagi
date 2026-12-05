@@ -466,14 +466,14 @@ static bool prepareSpriteComposite(bool native,bool menu,NeptuneVdp1FrameScope& 
             unsigned(g_spriteUiPriorityFrame),g_spriteColor.prina,g_spriteColor.prinb,
             g_spriteColor.priority[0],g_spriteColor.priority[1]);
     }
-    // Only the validated boss overlay in FULL mode warms history. Continue
-    // the existing immediate-display mapping; raw +4/+5 observations are
-    // not requests yet. A failed warm-up falls back to the ordinary bank.
+    // Raw +4/+5 observations do not authorize replay. Only a scoped
+    // authored request enables retain-with-swap on this publication.
+    const bool retain=g_sceneVdp1Control.control.request!=0;
     if(g_viewMode==7 && g_sceneVdp1Control.control.epoch) {
         const unsigned layout=(g_spriteColor.spctl&15u) |
             (unsigned(rbgRatio)<<4) | (unsigned(g_spriteUiPriorityFrame)<<5);
-        frame.begin(g_sceneVdp1Control,layout,false);
-    }
+        if(!frame.begin(g_sceneVdp1Control,layout,retain) && retain)return false;
+    } else if(retain)return false;
     if(!clearNativeSceneColorBuffer(static_cast<std::uint32_t*>(g_spriteLayerBank->pixels),kWidth,kHeight,kGxmPitch)) {
         frame.cancel();return false;
     }

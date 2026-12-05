@@ -1276,6 +1276,13 @@ void runtime_frame()
 #endif
             lagi::platform::renderer::presentation_set_native_vdp1_control(frameControl);
             lagi::platform::renderer::presentation_publish_frame();
+#if LAGI_BATTLE_BUILD_EXECUTE_A3
+            // The effect belongs to THIS pose. Wait for its receipt only
+            // after releasing the producer slot; normal frames stay pipelined.
+            if(frameControl.request)
+                lagiCompleteNativeVdp1Retention(
+                    lagi::platform::renderer::presentation_wait_vdp1_retention_receipt(frameControl));
+#endif
 
             static unsigned int sceneHeartbeat = 0;
             if ((sceneHeartbeat++ % 60u) == 0u) {

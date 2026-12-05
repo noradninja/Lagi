@@ -1418,6 +1418,8 @@ static lagi::MenuNbg2State g_pendingMenuNbg2{},g_menuNbg2{};
 static lagi::Vdp2SpriteColorState g_pendingSpriteColor{},g_spriteColor{};
 static lagi::NativeVdp1ControlMailbox g_pendingVdp1Control;
 static lagi::NativeVdp1PublishedControl g_sceneVdp1Control{};
+// Written under the frame-slot protocol; read only after reacquiring it.
+static lagi::NativeVdp1RetentionReceipt g_sceneVdp1Receipt{};
 static std::uint32_t nativeSpriteMetadata(std::uint32_t rgba,unsigned code) {
     if(!LAGI_VDP2_SPRITE_COMPOSITE)return rgba;
     return (g_spriteColor.spctl&15)==0 ? lagi::spriteType0Metadata(rgba,code)
@@ -17073,6 +17075,8 @@ static void renderBasicWingViewer()
     const std::uint64_t clearStartUs = sceKernelGetProcessTimeWide();
     const bool spriteComposite=prepareSpriteComposite(nativeSceneMode &&
         (roomAuthenticLitMode || roomAuthenticTexturedMode),nativeMenuFrame,vdp1Frame);
+    // A requested retained frame cannot silently fall back to direct drawing.
+    if(g_sceneVdp1Control.control.request && !spriteComposite)return;
     // The compositor writes every final-target pixel, including transparent
     // VDP1 holes resolved to RBG0/BACK. Only its input surface needs clearing.
     if (!spriteComposite && !clearNativeSceneColorBuffer(colorBuffer, viewerRenderWidth(), viewerRenderHeight(), gxmPitch))
@@ -17772,7 +17776,11 @@ static void renderBasicWingViewer()
         return;
     }
     const int vblankResult=sceDisplayWaitVblankStart();
-    if(spriteComposite && vblankResult>=0)vdp1Frame.accept();
+    if(spriteComposite && vblankResult>=0) {
+        const bool retained=vdp1Frame.accept();
+        if(g_sceneVdp1Control.control.request && retained)
+            g_sceneVdp1Receipt.accepted=true;
+    }
     markPresented();
     g_profilePresentUs = static_cast<unsigned int>(
         sceKernelGetProcessTimeWide() - presentStartUs);
@@ -19063,8 +19071,20 @@ void presentation_set_native_vdp1_control(lagi::NativeVdp1Control control)
     g_pendingVdp1Control.stage(control);
 }
 
+lagi::NativeVdp1RetentionReceipt presentation_wait_vdp1_retention_receipt(lagi::NativeVdp1Control control)
+{
+    lagi::NativeVdp1RetentionReceipt rejected{control.epoch,control.request,0,false};
+    if(!control.epoch || !control.request)return rejected;
+    MovieRenderSlotGuard slot;
+    if(!slot)return rejected;
+    if(g_sceneVdp1Receipt.epoch!=control.epoch || g_sceneVdp1Receipt.serial!=control.request)
+        return rejected;
+    return g_sceneVdp1Receipt;
+}
+
 void presentation_publish_frame()
 {
+    g_sceneVdp1Receipt={};
     if (!g_pendingTownPresentationValid) {
         g_pendingVdp1Control.discard();
         // presentation_wait_frame_slot() has already consumed the producer token.
@@ -19159,6 +19179,8 @@ void presentation_publish_frame()
     static lagi::NativeVdp1Control previousVdp1Control{};
     static unsigned vdp1ControlBudget=0;
     const auto control=g_sceneVdp1Control.control;
+    // Fail closed on every early return, skipped render, or failed submit.
+    g_sceneVdp1Receipt={control.epoch,control.request,g_sceneVdp1Control.publication,false};
     if(control.epoch!=previousVdp1Control.epoch)vdp1ControlBudget=32;
     if(vdp1ControlBudget && (control.epoch!=previousVdp1Control.epoch ||
         control.inhibitSwap!=previousVdp1Control.inhibitSwap || control.retain!=previousVdp1Control.retain)) {
