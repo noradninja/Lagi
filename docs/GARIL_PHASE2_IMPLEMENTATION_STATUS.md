@@ -699,3 +699,8 @@ Scoped morph frame retention request/receipt and GPU history replay consumer imp
 ### 2026-12-04 — 2D.4B.3/B.4 source/host checkpoint
 
 Growth effect and particle tasks implemented in production battle-model source through 78c51f8; full original effect arithmetic, line lifetime/projection and controlled native-adapter fixtures passed ASan/UBSan. Eight of ten mandatory service groups now implemented. See victory audit 183047e and current handoff for exact source/fixture hashes and remaining lifecycle checks. No full Vita compile, actual scheduler or SGX validation; live dispatcher remains intentionally inactive. Next B.5 lifecycle, C replacement/stat commit, D followup, E dispatcher/return, F integrated regression. 8F hardware validation remains pending; no intermediate test requested.
+
+
+### 2026-12-04 — B.5 lifecycle / C stat foundation
+
+Authored completion receipt and actual scheduler-body host regression, capacity counters and original replacement stats transaction integrated at source/host checkpoint 2a5d133. B.5 scoped lifecycle verified with mocks; C model/VRAM commit remains outstanding. Stats helper not bound; eight of ten mandatory services remain. Parent regression updated but not rerun, actual native compile/SGX/hardware and raw reset behavior unverified. See latest victory audit and handoff. Next C replacement preflight/commit, D followup, E dispatcher, F integrated regression; no intermediate hardware request.
