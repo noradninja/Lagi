@@ -4342,6 +4342,9 @@ string(REPLACE "${weak_weight_anchor}"
   # Keep declarations scoped to phase 6 rather than crossing case labels.
   string(REPLACE "    case 6:\n        const bool dismiss" "    case 6: {\n        const bool dismiss" source_text "${source_text}")
   string(REPLACE "        break;\n    case 7:" "        break;\n    }\n    case 7:" source_text "${source_text}")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_boss_result_dispatch.cmake")
+  include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_boss_result_dispatch.cmake")
+  lagi_adapt_boss_result_dispatch("${source_text}" source_text)
  elseif(relative_path STREQUAL "battle/battleHud.cpp" AND LAGI_BATTLE_NATIVE_BUILD)
   # BTL_A3 060726B6..CA / 0607271E..26: native position is
   # -(-163 - 16 - part1Y + 112), hence 67 + part1Y, not 67 - part1Y.
