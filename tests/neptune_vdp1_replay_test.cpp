@@ -22,7 +22,7 @@ static bool g_rgbaPresentRegistered=true;static int g_rgbaPresentId=1;
 static const unsigned char _binary_lagi_texture_v_gxp_start[1]={0};
 static SceGxmFragmentProgram fp;
 static int failAllocation=0,allocations=0,frees=0,creates=0,releases=0,draws=0;
-static bool failProgram=false,failVertexUniform=false,failFragmentUniform=false,failStream=false,failDraw=false;
+static bool failProgram=false,failVertexUniform=false,failFragmentUniform=false,failStream=false,failDraw=false,failUniformWrite=false,failTextureBind=false;
 static int sceGxmShaderPatcherCreateFragmentProgram(int*,int id,int fmt,int ms,const void* blend,const SceGxmProgram*,SceGxmFragmentProgram** out){
     assert(id==1&&fmt==1&&ms==0&&!blend);++creates;if(failProgram)return -1;*out=&fp;return 0;
 }
@@ -43,8 +43,8 @@ static void sceGxmSetBackDepthWriteEnable(int*,int m){assert(m==0);}
 static void sceGxmSetDefaultRegionClipAndViewport(int*,int x,int y){assert(x==959&&y==543);}
 static int sceGxmReserveVertexDefaultUniformBuffer(int*,void** p){*p=failVertexUniform?nullptr:vbuf;return failVertexUniform?-1:0;}
 static int sceGxmReserveFragmentDefaultUniformBuffer(int*,void** p){*p=failFragmentUniform?nullptr:fbuf;return failFragmentUniform?-1:0;}
-static void sceGxmSetUniformDataF(void* dst,int* param,unsigned offset,unsigned count,const float* data){assert(!offset);assert((param==&wp&&count==16)||(param==&infoParam&&count==4));std::memcpy(dst,data,count*sizeof(float));}
-static void sceGxmSetFragmentTexture(int*,unsigned i,const SceGxmTexture* p){assert(i==0);boundTexture=p;}
+static int sceGxmSetUniformDataF(void* dst,int* param,unsigned offset,unsigned count,const float* data){assert(!offset);assert((param==&wp&&count==16)||(param==&infoParam&&count==4));if(failUniformWrite)return -1;std::memcpy(dst,data,count*sizeof(float));return 0;}
+static int sceGxmSetFragmentTexture(int*,unsigned i,const SceGxmTexture* p){assert(i==0);if(failTextureBind)return -1;boundTexture=p;return 0;}
 static int sceGxmSetVertexStream(int*,unsigned i,void* p){assert(i==0);boundStream=p;return failStream?-1:0;}
 static int sceGxmDraw(int*,int,int,const void* indices,unsigned n){
     assert(n==6&&boundTexture&&boundStream&&fbuf[0]==1&&vbuf[0]==1&&vbuf[15]==1);
@@ -63,6 +63,8 @@ int main(){
     assert(!drawVdp1Replay(source,source));assert(!drawVdp1Replay(source,{nullptr,{nullptr}}));
     failVertexUniform=true;assert(!drawVdp1Replay(source,destination));failVertexUniform=false;
     failFragmentUniform=true;assert(!drawVdp1Replay(source,destination));failFragmentUniform=false;
+    failUniformWrite=true;assert(!drawVdp1Replay(source,destination));failUniformWrite=false;
+    failTextureBind=true;assert(!drawVdp1Replay(source,destination));failTextureBind=false;
     failStream=true;assert(!drawVdp1Replay(source,destination));failStream=false;assert(draws==0);
     failDraw=true;assert(!drawVdp1Replay(source,destination));failDraw=false;
     assert(drawVdp1Replay(source,destination)&&boundTexture==&source.texture&&draws==2);

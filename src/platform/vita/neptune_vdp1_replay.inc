@@ -14,7 +14,7 @@ static void releaseVdp1Replay() {
         sceGxmShaderPatcherReleaseFragmentProgram(g_probeShaderPatcher,g_vdp1ReplayProgram);
     g_vdp1ReplayProgram=nullptr;
 }
-static bool prepareVdp1Replay() {
+[[maybe_unused]] static bool prepareVdp1Replay() {
     if(!g_probeShaderPatcher || !g_rgbaPresentRegistered || !g_rgbaPresentInfo ||
         !g_textureVertexProgram || !g_textureWvpParam)return false;
     if(!g_vdp1ReplayProgram) {
@@ -43,7 +43,7 @@ static bool prepareVdp1Replay() {
     }
     return true;
 }
-static bool drawVdp1Replay(const NeptuneVdp1ColorBank& source,const NeptuneVdp1ColorBank& destination) {
+[[maybe_unused]] static bool drawVdp1Replay(const NeptuneVdp1ColorBank& source,const NeptuneVdp1ColorBank& destination) {
     if(!source.pixels || !destination.pixels || source.pixels==destination.pixels ||
        !g_vdp1ReplayProgram || !g_vdp1ReplayVertices || !g_vdp1ReplayIndices || !g_probeContext)return false;
     sceGxmSetVertexProgram(g_probeContext,g_textureVertexProgram);
@@ -61,9 +61,9 @@ static bool drawVdp1Replay(const NeptuneVdp1ColorBank& source,const NeptuneVdp1C
        sceGxmReserveFragmentDefaultUniformBuffer(g_probeContext,&f)<0 || !f)return false;
     const auto identity=viewerIdentity();
     const float info[4]={1.f,0.f,0.f,0.f};
-    sceGxmSetUniformDataF(v,g_textureWvpParam,0,16,identity.m);
-    sceGxmSetUniformDataF(f,g_rgbaPresentInfo,0,4,info);
-    sceGxmSetFragmentTexture(g_probeContext,0,&source.texture);
+    if(sceGxmSetUniformDataF(v,g_textureWvpParam,0,16,identity.m)<0 ||
+       sceGxmSetUniformDataF(f,g_rgbaPresentInfo,0,4,info)<0 ||
+       sceGxmSetFragmentTexture(g_probeContext,0,&source.texture)<0)return false;
     if(sceGxmSetVertexStream(g_probeContext,0,g_vdp1ReplayVertices)<0)return false;
     return sceGxmDraw(g_probeContext,SCE_GXM_PRIMITIVE_TRIANGLES,SCE_GXM_INDEX_FORMAT_U16,
         g_vdp1ReplayIndices,6)>=0;

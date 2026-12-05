@@ -1,6 +1,7 @@
 // Completed-VDP1 composition: accepted type3 RBG0/BACK route, or the
 // register-gated type0 RBG0-ratio/NBG0/BACK route. Never per primitive.
 #include "neptune_vdp1_color_banks.inc"
+#include "neptune_vdp1_replay.inc"
 // The existing compositor remains on bank 0 until a native frame-control
 // transaction explicitly selects a bank. No extra allocation on this path.
 static void*& g_spriteLayerPixels=g_vdp1ColorBanks[0].pixels;
@@ -301,6 +302,7 @@ static void releaseSpriteComposite() {
     if(g_probeShaderPatcher && g_spriteUiPriorityRegistered)
         sceGxmShaderPatcherUnregisterProgram(g_probeShaderPatcher,g_spriteUiPriorityId);
     g_spriteUiPriorityRegistered=false;
+    releaseVdp1Replay();
     releaseVdp1ColorBanks();
     freeMovieMappedBlock(g_spriteLookupUid,g_spriteLookupPixels);
     if(g_probeShaderPatcher && g_spriteCompositeProgram)
