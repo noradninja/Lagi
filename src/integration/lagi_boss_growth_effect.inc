@@ -15,11 +15,13 @@ struct GrowthParticleMatrix {
     }
     void pop(){popMatrix();}
 };
+struct GrowthEffectCounters { unsigned attempts{},allocationDrops{},packetDrops{},submitted{}; };
 struct LagiBossGrowthParticleTask : s_workAreaTemplate<LagiBossGrowthParticleTask> {
     lagi::BossGrowthParticleState state;
     // Borrowed from direct effect parent. The scheduler retires children
     // before disposing the parent; only the parent publishes scroll each tick.
     const lagi::BossGrowthEffectVec* scroll{};
+    GrowthEffectCounters* counters{};
     static void Update(LagiBossGrowthParticleTask* self){
         if(!self->scroll){self->getTask()->markFinished();return;}
         lagi::stepBossGrowthParticle(self->state,*self->scroll);
@@ -37,7 +39,10 @@ struct LagiBossGrowthParticleTask : s_workAreaTemplate<LagiBossGrowthParticleTas
         if(!lagi::projectBossGrowthLine(line,projection,screen))return;
         auto& ctx=graphicEngineStatus.m14_vdp1Context[0];
         if(ctx.mC>=1018 || ctx.m0_currentVdp1WriteEA==mainContextVdp1[0].end() ||
-           ctx.m20_pCurrentVdp1Packet>=ctx.m24_vdp1Packets+1024)return;
+           ctx.m20_pCurrentVdp1Packet>=ctx.m24_vdp1Packets+1024){
+            if(self->counters)++self->counters->packetDrops;
+            return;
+        }
         auto& cmd=*ctx.m0_currentVdp1WriteEA;cmd={};
         cmd.m0_CMDCTRL=lagi::bossGrowthParticleControl;cmd.m4_CMDPMOD=lagi::bossGrowthParticleMode;
         cmd.m6_CMDCOLR=lagi::bossGrowthParticleColors[self->state.type];
@@ -47,6 +52,7 @@ struct LagiBossGrowthParticleTask : s_workAreaTemplate<LagiBossGrowthParticleTas
         ctx.m20_pCurrentVdp1Packet->m4_bucketTypes=lagi::bossGrowthParticleBucket;
         ctx.m20_pCurrentVdp1Packet->m6_vdp1EA=&cmd;
         ++ctx.m20_pCurrentVdp1Packet;++ctx.m0_currentVdp1WriteEA;++ctx.m1C;++ctx.mC;
+        if(self->counters)++self->counters->submitted;
     }
     static TypedTaskDefinition* getTypedTaskDefinition(){
         static TypedTaskDefinition def={nullptr,&Update,&Draw,nullptr};return &def;
@@ -54,6 +60,7 @@ struct LagiBossGrowthParticleTask : s_workAreaTemplate<LagiBossGrowthParticleTas
 };
 struct LagiBossGrowthEffectTask : s_workAreaTemplate<LagiBossGrowthEffectTask> {
     lagi::BossGrowthEffectState state;
+    GrowthEffectCounters counters;
     lagi::BossGrowthEffectVec scroll{};
     LagiBossGrowthParent* parent{};
     s_battleDragon* dragon{};
@@ -62,10 +69,11 @@ struct LagiBossGrowthEffectTask : s_workAreaTemplate<LagiBossGrowthEffectTask> {
         return parent && activeBossGrowthParent==parent && task && !task->isFinished();
     }
     void spawn(const lagi::BossGrowthEffectParticle& record){
+        ++counters.attempts;
         auto* child=createSubTask<LagiBossGrowthParticleTask>(this);
-        if(!child)return; // authored factory allocation failure drops this attempt, not RNG calls
+        if(!child){++counters.allocationDrops;return;} // preserve RNG calls on failure
         lagi::tasks::register_work_area_disposer(child,[](void* p){delete static_cast<LagiBossGrowthParticleTask*>(p);});
-        child->scroll=&scroll;
+        child->scroll=&scroll;child->counters=&counters;
         child->state=lagi::makeBossGrowthParticle(record,[](const auto& v){
             sVec3_FP angles{};computeLookAt(growthParticleNativeVec(v),angles);return growthParticleRawVec(angles);
         });
@@ -87,8 +95,13 @@ struct LagiBossGrowthEffectTask : s_workAreaTemplate<LagiBossGrowthEffectTask> {
             self->getTask()->markFinished();
         }
     }
+    static void Delete(LagiBossGrowthEffectTask* self){
+        const auto& c=self->counters;
+        PDS_Log("[GarilGrowthEffect] natural=%u attempts=%u allocationDrops=%u packetDrops=%u submitted=%u\n",
+            unsigned(self->state.finished),c.attempts,c.allocationDrops,c.packetDrops,c.submitted);
+    }
     static TypedTaskDefinition* getTypedTaskDefinition(){
-        static TypedTaskDefinition def={nullptr,&Update,nullptr,nullptr};return &def;
+        static TypedTaskDefinition def={nullptr,&Update,nullptr,&Delete};return &def;
     }
 };
 s_workArea* lagiBeginBossGrowthEffect(s_workArea* area){

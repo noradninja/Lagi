@@ -54,6 +54,7 @@ struct Packet{unsigned m4_bucketTypes{};Cmd* m6_vdp1EA{};};
 static std::vector<Cmd> mainContextVdp1[2]={std::vector<Cmd>(1024),{}};
 struct Context{std::vector<Cmd>::iterator m0_currentVdp1WriteEA;unsigned mC{},m1C{};Packet m24_vdp1Packets[1024]{};Packet* m20_pCurrentVdp1Packet{m24_vdp1Packets};};
 static struct{struct{FP m10_nearClipDistance{65536},m14_farClipDistance{4*65536},m18_widthScale{176},m1C_heightScale{112};s16 mC{-176},mE{176},mA{-112},m8{112};}m405C;Context m14_vdp1Context[2];}graphicEngineStatus;
+static void PDS_Log(const char*,...){}
 #include "../src/integration/lagi_boss_growth_effect.inc"
 static void resetPackets(){auto& c=graphicEngineStatus.m14_vdp1Context[0];c.mC=c.m1C=0;c.m0_currentVdp1WriteEA=mainContextVdp1[0].begin();c.m20_pCurrentVdp1Packet=c.m24_vdp1Packets;}
 int main(){
@@ -84,11 +85,22 @@ int main(){
             for(unsigned i=0;i<ctx.mC;++i){const auto& cmd=mainContextVdp1[0][i];assert(cmd.m0_CMDCTRL==0x1006 && cmd.m4_CMDPMOD==0x04c0 && cmd.m6_CMDCOLR==0xc3e0);assert(ctx.m24_vdp1Packets[i].m6_vdp1EA==&cmd && ctx.m24_vdp1Packets[i].m4_bucketTypes==0);}
         }
         assert(rngCalls==4840 && allocations==606 && lookAtCalls==605-failed && !p.timeline.fault);
-        assert(e->task->finished && p.effectCompleted && peak<=390);if(scenario==2)assert(!draws);else assert(draws>0);
+        assert(e->task->finished && p.effectCompleted && peak<=390);
+        assert(e->counters.attempts==605 && e->counters.allocationDrops==failed && e->counters.packetDrops==0);
+        if(scenario==2)assert(!e->counters.submitted);else assert(e->counters.submitted>0);if(scenario==2)assert(!draws);else assert(draws>0);
         retire(e->task);pt.children.clear();p.growthEffect=nullptr;assert(linked.size()==2);
     }
     p.effectCompleted=false;failEvery=0;auto* e=static_cast<LagiBossGrowthEffectTask*>(s.beginGrowthEffect(&p));assert(e);p.growthEffect=e;ov.m18_dragon=nullptr;
     LagiBossGrowthEffectTask::Update(e);assert(p.timeline.fault && !p.effectCompleted && e->task->finished && e->task->children.empty());
+    // Saturated command list: report the dropped line without mutating the list.
+    LagiBossGrowthParticleTask particle;s_task particleTask;particle.task=&particleTask;
+    GrowthEffectCounters counters;particle.counters=&counters;
+    particle.state.position={0,0,2*65536};particle.state.extent=409;particle.state.type=3;
+    resetPackets();auto& context=graphicEngineStatus.m14_vdp1Context[0];context.mC=1018;
+    LagiBossGrowthParticleTask::Draw(&particle);
+    assert(counters.packetDrops==1 && counters.submitted==0 && context.mC==1018 && context.m1C==0);
+    resetPackets();LagiBossGrowthParticleTask::Draw(&particle);
+    assert(counters.packetDrops==1 && counters.submitted==1 && context.mC==1 && context.m1C==1);
     retire(e->task);pt.children.clear();p.growthEffect=nullptr;assert(!s.beginGrowthEffect(&p));
     linked.clear();activeBossGrowthParent=nullptr;
 }
