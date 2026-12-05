@@ -724,3 +724,8 @@ Source ad849cb: native canonical ownership for ordinary base levels0..5, menu bo
 ### 2026-12-05 — D authored followup
 
 Source b7e3991: original frame340 VDP2 follow-up decoded and bound, two host sanitizer fixtures passed (13 ordered operations, 216 exact tile writes using actual supplied Azel font/icon bodies). Parent admission and postcommit identity checks added; expanded parent fixture not rerun. Ten of ten mandatory service groups now source-implemented, no live dispatcher activation. E result route06061318 and field return, F regression and native/hardware gate remain. See latest victory audit/handoff.
+
+
+### 2026-12-05 — D regression closure
+
+f2c2920: original parent fixture and expanded thirteen-scenario regression PASS under strict ASan/UBSan; frame340 followup, frame346 restore, exact 92-tick phase4 exit, fault containment. Both original-data and extracted native VDP2 followup fixtures rerun PASS. D source/host complete; 10/10 source services; dispatcher inactive. Resume E, then F and integrated hardware gate.
