@@ -13,3 +13,4 @@
 #include "lagi_e021_shared_script.inc"
 #include "lagi_e021_camera_script.inc"
 #include "lagi_e021_tasks.inc"
+#include "lagi_e021_palette_task.inc"
