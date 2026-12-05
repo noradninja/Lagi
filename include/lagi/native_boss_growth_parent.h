@@ -45,3 +45,6 @@ void lagiBindBossGrowthFrameServices(LagiBossGrowthServices& services);
 
 // Install the original visual emitter and native line-particle service.
 void lagiBindBossGrowthEffectServices(LagiBossGrowthServices& services);
+
+// Install the checked canonical model/texture/stat replacement service.
+void lagiBindBossGrowthReplacementServices(LagiBossGrowthServices& services);

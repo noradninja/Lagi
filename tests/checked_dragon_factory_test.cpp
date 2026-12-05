@@ -24,7 +24,7 @@ struct Row{Base m_m8[7];};
 static Row gDragonMorphDataPerLevel[9];
 struct Offsets{const u16* m_data{};unsigned m_count{};};
 static Offsets dragonAnimOffsets[9];
-enum e_dragonLevel{TestLevel=0};
+enum e_dragonLevel{TestLevel=0,TestMax=9};
 struct AnimRow{s32 count{};void* m_data{};};
 struct sDragonAnimData{AnimRow* m0{};std::array<std::vector<AnimRow>,3> m4;};
 struct s_runtimeAnimData{unsigned value;};
