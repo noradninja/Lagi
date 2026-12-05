@@ -694,3 +694,8 @@ Next planned source work: 2D.4B.2B actual isolated VDP1 color/coverage history b
 ### 2026-12-04 — 2D.4B.2B source checkpoint
 
 Scoped morph frame retention request/receipt and GPU history replay consumer implemented through afb3c5c, host regression passed (201 authored requests in parent timeline; explicit failure containment). Source-level seven of ten mandatory original service groups implemented. Live victory dispatch is still intentionally inactive; remaining B.3/B.4 effect and particle, B.5 lifecycle, C permanent replacement, D special followup, E dispatcher and F regression. Actual Vita compile, SGX replay/metadata/latency and 8F rolled-camera gradient/performance hardware validation pending. No acceptance claim for the current hardware build.
+
+
+### 2026-12-04 — 2D.4B.3/B.4 source/host checkpoint
+
+Growth effect and particle tasks implemented in production battle-model source through 78c51f8; full original effect arithmetic, line lifetime/projection and controlled native-adapter fixtures passed ASan/UBSan. Eight of ten mandatory service groups now implemented. See victory audit 183047e and current handoff for exact source/fixture hashes and remaining lifecycle checks. No full Vita compile, actual scheduler or SGX validation; live dispatcher remains intentionally inactive. Next B.5 lifecycle, C replacement/stat commit, D followup, E dispatcher/return, F integrated regression. 8F hardware validation remains pending; no intermediate test requested.
