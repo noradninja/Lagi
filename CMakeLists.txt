@@ -8460,6 +8460,7 @@ target_link_libraries(lagi m SceAudio_stub SceCtrl_stub SceDisplay_stub SceGxm_s
 target_link_libraries(lagi "-Wl,--whole-archive" pthread "-Wl,--no-whole-archive")
 if(LAGI_BATTLE_NATIVE_BUILD)
  target_sources(lagi PRIVATE src/integration/lagi_battle_projectile_vita.cpp)
+ target_sources(lagi PRIVATE src/integration/lagi_e021_tasks_vita.cpp)
  target_sources(lagi PRIVATE src/integration/lagi_garil_story_worm.cpp)
  target_sources(lagi PRIVATE src/integration/lagi_native_field_cells.cpp src/integration/lagi_garil_mound.cpp)
  target_sources(lagi PRIVATE src/integration/lagi_native_vector_transition.cpp)
