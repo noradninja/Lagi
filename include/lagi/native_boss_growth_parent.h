@@ -42,3 +42,6 @@ s_workArea* lagiCreateBossGrowthParent(s_workArea* resultTask,const LagiBossGrow
 
 // Install the scoped request/receipt service; no live dispatcher activation.
 void lagiBindBossGrowthFrameServices(LagiBossGrowthServices& services);
+
+// Install the original visual emitter and native line-particle service.
+void lagiBindBossGrowthEffectServices(LagiBossGrowthServices& services);
