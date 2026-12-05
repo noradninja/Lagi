@@ -35,6 +35,7 @@ int main(int argc,char** argv){
         bad=mcb;set32(bad,k.firstAnimation,0);reject(bad,cgb,k);
         bad=mcb;set32(bad,u32(bad,k.firstAnimation)+8,0xffffffffu);reject(bad,cgb,k);
         bad=mcb;auto a=u32(bad,k.firstAnimation);auto h=a+u32(bad,a+8);bad[h]=0x80;reject(bad,cgb,k);
+        bad=mcb;assert(u16(bad,h+12)==0);set32(bad,h+20+6*4,0xffffffffu);reject(bad,cgb,k);
         bad=mcb;bad.resize(bad.size()-4);reject(bad,cgb,k);
         bad=cgb;bad.pop_back();reject(mcb,bad,k);bad.resize(bossGrowthCanonicalTextureCapacity+1);reject(mcb,bad,k);
         auto keys=k;keys.animationCount=19;reject(mcb,cgb,keys);

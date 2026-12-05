@@ -86,7 +86,8 @@ inline bool animation(const Reader& r,std::size_t o,unsigned& bones){
         for(unsigned t=0;t<9;++t){
             const auto length=r.u16(p+2*t),offset=r.u32(p+20+4*t);
             if(length&0x8000)return false;
-            if(length && (offset>r.b.size()-o || !r.span(o+offset,std::size_t(length)*2)))return false;
+            // The upstream decoder forms the track pointer even for length zero.
+            if(offset>r.b.size()-o || !r.span(o+offset,std::size_t(length)*2))return false;
         }
     }
     return true;
