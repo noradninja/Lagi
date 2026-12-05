@@ -21,9 +21,11 @@ struct LagiBossGrowthParent : s_workAreaTemplate<LagiBossGrowthParent> {
     s_battleGrid* grid{};
     s_dragonState* sourceDragon{};
     unsigned sourceLevel{};
+    std::uint64_t retentionSerial{};
     bool faultContained{},cameraNeedsRestore{},replacementCommitted{};
 
     ~LagiBossGrowthParent() {
+        cancelRetention();
         lagiEndBossGrowthModel(model);
         if(activeBossGrowthParent==this)activeBossGrowthParent=nullptr;
     }
@@ -71,7 +73,22 @@ struct LagiBossGrowthParent : s_workAreaTemplate<LagiBossGrowthParent> {
         if(!model)model=lagiBeginBossGrowthModel(sourceDragon,resources);
         if(!model || !lagiStepBossGrowthModel(model,weight))timeline.fault=true;
     }
-    void requestPaletteRefresh(){if(!liveSource() || !services.requestPaletteRefresh(*sourceDragon))timeline.fault=true;}
+    void requestFrameRetention(){
+        if(!liveSource() || retentionSerial){timeline.fault=true;return;}
+        retentionSerial=services.requestFrameRetention(*sourceDragon);
+        if(!retentionSerial)timeline.fault=true;
+    }
+    void cancelRetention(){
+        if(retentionSerial)services.cancelFrameRetention(retentionSerial);
+        retentionSerial=0;
+    }
+    bool acceptRetention(){
+        if(!retentionSerial)return true;
+        const auto serial=retentionSerial;retentionSerial=0;
+        const bool accepted=services.takeFrameRetention(serial);
+        if(!accepted)services.cancelFrameRetention(serial);
+        return accepted;
+    }
     void triggerDragonEffect(){if(!services.triggerDragonEffect(*overlay))timeline.fault=true;}
     void playPulseSound(){playSystemSoundEffect(0x19);}
     bool beginGrowthEffect(){return services.beginGrowthEffect(this);}
@@ -108,6 +125,7 @@ struct LagiBossGrowthParent : s_workAreaTemplate<LagiBossGrowthParent> {
     void containFault(){
         if(!faultContained){
             faultContained=true;
+            cancelRetention();
             const bool owned=cameraOwned();
             if(cameraLive())lagiStopBossGrowthCamera(camera);
             for(auto* child=getTask()->m4_pSubTask;child;child=child->m0_pNextTask)child->markFinished();
@@ -122,8 +140,11 @@ struct LagiBossGrowthParent : s_workAreaTemplate<LagiBossGrowthParent> {
         if(!getTask()->m4_pSubTask){lagiEndBossGrowthModel(model);releaseChangeResource();}
     }
     static void Update(LagiBossGrowthParent* self){
-        if(!self->liveOverlay()){self->getTask()->markFinished();return;}
+        if(!self->liveOverlay()){self->cancelRetention();self->getTask()->markFinished();return;}
         if(!self->timeline.fault){
+            // The producer waited for the exact authored frame outside runTasks.
+            // Never advance the timeline on an unpresented retention request.
+            if(!self->acceptRetention())self->timeline.fault=true;
             if(!self->replacementCommitted && !self->liveSource())self->timeline.fault=true;
             if(self->timeline.phase==3 && !self->cameraLive())self->timeline.fault=true;
             if(!self->timeline.fault)lagi::stepBossGrowthTimeline(self->timeline,*self);

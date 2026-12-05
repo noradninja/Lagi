@@ -8,7 +8,7 @@ struct Hooks {
     lagi::BossGrowthTimeline& s;
     bool changeReady{},nextReady{},replaceReady{},allowCommit=true;
     unsigned begins{},prepares{},cameras{},replacements{},clears{},commits{},completeSounds{},restores{},ends{},releases{},exitTicks{};
-    std::vector<int> pulseFrames,soundFrames,paletteFrames,flashFrames,followups;
+    std::vector<int> pulseFrames,soundFrames,retentionFrames,flashFrames,followups;
     std::vector<std::pair<int,int>> morphs;
     explicit Hooks(lagi::BossGrowthTimeline& t):s(t){}
     bool beginChangeResource(){++begins;return true;}
@@ -17,7 +17,7 @@ struct Hooks {
     bool nextDragonReady(){return nextReady;}
     bool beginCameraAndMorph(){++cameras;return true;}
     void morph(int w){assert(w>=0 && w<=0x10000);morphs.emplace_back(s.frame,w);}
-    void requestPaletteRefresh(){paletteFrames.push_back(s.frame);}
+    void requestFrameRetention(){retentionFrames.push_back(s.frame);}
     void triggerDragonEffect(){pulseFrames.push_back(s.frame);}
     void playPulseSound(){soundFrames.push_back(s.frame);}
     bool beginGrowthEffect(){flashFrames.push_back(s.frame);return true;}
@@ -53,7 +53,7 @@ int main(int argc,char** argv){
     for(int i=0;i<220;++i){tick();}assert(s.subphase==7&&s.frame==220&&!s.fault);
     assert((h.pulseFrames==std::vector<int>{3,46,91,136}));assert((h.soundFrames==std::vector<int>{46,91,136}));
     assert((h.flashFrames==std::vector<int>{180}));assert(h.morphs.front()==std::make_pair(3,0x10000)&&h.morphs.back()==std::make_pair(220,0));
-    assert(h.paletteFrames.size()==41+40+40+80);
+    assert(h.retentionFrames.size()==41+40+40+80);
     tick();assert(h.replacements==1&&s.subphase==8&&s.frame==221);
     for(int i=0;i<10;++i){tick();}assert(!h.clears&&!h.commits);
     h.replaceReady=true;tick();assert(h.clears==1&&s.subphase==9&&!h.commits);

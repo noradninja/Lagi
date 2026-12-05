@@ -1,5 +1,6 @@
 #include "lagi/lagi_azel_upstream_prelude.h"
 #include "lagi/battle_startup.h"
+#include "lagi/native_boss_growth_parent.h"
 #include "lagi/battle_loading_cover.h"
 #include "lagi/platform.h"
 #include "lagi/disc_image.h"
@@ -150,4 +151,13 @@ bool lagiTakeNativeVdp1Retention(std::uint64_t serial)
 void lagiCancelNativeVdp1Retention(std::uint64_t serial)
 {
     vdp1Retention.cancel(serial);
+}
+
+void lagiBindBossGrowthFrameServices(LagiBossGrowthServices& services)
+{
+    services.requestFrameRetention=[](s_dragonState&) {
+        return lagiRequestNativeVdp1Retention();
+    };
+    services.takeFrameRetention=&lagiTakeNativeVdp1Retention;
+    services.cancelFrameRetention=&lagiCancelNativeVdp1Retention;
 }

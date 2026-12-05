@@ -25,7 +25,7 @@ void stepBossGrowthTimeline(BossGrowthTimeline& s,Hooks& h) {
     if(s.finished || s.fault)return;
     auto morph=[&](int elapsed,int duration){
         h.morph(bossGrowthMorphWeight(elapsed,duration));
-        if(!s.fault)h.requestPaletteRefresh();
+        if(!s.fault)h.requestFrameRetention();
     };
     auto pulse=[&](bool sound){h.triggerDragonEffect();if(sound && !s.fault)h.playPulseSound();};
     switch(s.phase) {

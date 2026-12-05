@@ -11,7 +11,10 @@ struct s_dragonState;
 struct LagiBossGrowthServices {
     bool (*prepareCamera)(sBattleOverlayTask&){}; // retire previous result camera if needed
     bool (*beginEngineGrowth)(sBattleOverlayTask&){}; // 0606BA44, after camera start
-    bool (*requestPaletteRefresh)(s_dragonState&){};
+    // Original graphics+5 request is a presentation service, not a CRAM write.
+    std::uint64_t (*requestFrameRetention)(s_dragonState&){};
+    bool (*takeFrameRetention)(std::uint64_t){};
+    void (*cancelFrameRetention)(std::uint64_t){};
     bool (*triggerDragonEffect)(sBattleOverlayTask&){};
     bool (*beginGrowthEffect)(s_workArea*){}; // child of the growth task
     bool (*clearDragonChangeFlag)(sBattleOverlayTask&){};
@@ -24,7 +27,8 @@ struct LagiBossGrowthServices {
     // ownsCamera permits restoring only the growth camera, not a successor.
     void (*containFault)(sBattleOverlayTask&,bool ownsCamera){};
     bool complete() const {
-        return prepareCamera && beginEngineGrowth && requestPaletteRefresh && triggerDragonEffect &&
+        return prepareCamera && beginEngineGrowth && requestFrameRetention &&
+            takeFrameRetention && cancelFrameRetention && triggerDragonEffect &&
             beginGrowthEffect && clearDragonChangeFlag && commitDragon && specialResultFollowup &&
             restoreCamera && containFault;
     }
@@ -33,3 +37,6 @@ struct LagiBossGrowthServices {
 // Initially scoped to Gigralyph 11/0 and transition-capable dragon levels.
 // No live callers until remaining services and dispatcher are integrated.
 s_workArea* lagiCreateBossGrowthParent(s_workArea* resultTask,const LagiBossGrowthServices& services);
+
+// Install the scoped request/receipt service; no live dispatcher activation.
+void lagiBindBossGrowthFrameServices(LagiBossGrowthServices& services);

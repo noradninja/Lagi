@@ -2,7 +2,7 @@
 #include <cassert>
 #include <vector>
 using namespace lagi;
-enum Action { Pulse=1,Sound,Morph,Palette,Effect,Clear,Commit,Complete,Followup,Restore,Exit,End,Release };
+enum Action { Pulse=1,Sound,Morph,Retention,Effect,Clear,Commit,Complete,Followup,Restore,Exit,End,Release };
 struct Hooks {
     BossGrowthTimeline& s;
     Action fail;
@@ -14,7 +14,7 @@ struct Hooks {
     bool nextDragonReady(){return true;}
     bool beginCameraAndMorph(){return true;}
     void morph(int){call(Morph);}
-    void requestPaletteRefresh(){call(Palette);}
+    void requestFrameRetention(){call(Retention);}
     void triggerDragonEffect(){call(Pulse);}
     void playPulseSound(){call(Sound);}
     bool beginGrowthEffect(){call(Effect);return !s.fault;}
@@ -41,8 +41,8 @@ int main(){
     check(3,1,45,Pulse,{Pulse});
     check(3,1,45,Sound,{Pulse,Sound});
     check(3,6,179,Morph,{Morph});
-    check(3,6,179,Palette,{Morph,Palette});
-    check(3,6,179,Effect,{Morph,Palette,Effect});
+    check(3,6,179,Retention,{Morph,Retention});
+    check(3,6,179,Effect,{Morph,Retention,Effect});
     check(3,8,222,Clear,{Clear});
     check(3,9,223,Commit,{Commit});
     check(3,9,223,Complete,{Commit,Complete});
