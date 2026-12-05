@@ -48,7 +48,7 @@ bool read_file(const char*,std::vector<std::uint8_t>& b){b=cameraData;return tru
 }
 namespace lagi {bool prepareNativeBossGrowthResources(BossGrowthResources& r,unsigned level){BossGrowthFilePlan p{level,level+1,{"base","tex"},{"change","ctex"},{"new","ntex"}};return r.prepare(p,[](const char*,auto& b){b.resize(12,1);return true;});}}
 static unsigned starts{},steps{},releases{},palette{},pulses{},flashes{},commits{},followups{},restores{},faults{},ends{};
-static bool failMorph{},ownedFault{},failReceipt{},returnForeignEffect{};
+static bool failMorph{},ownedFault{},failReceipt{},returnForeignEffect{},failFollowup{};
 static std::uint64_t pendingRetention{},retentionSequence{};
 static std::vector<int> sounds;
 struct LagiBossGrowthModelContext{};
@@ -78,11 +78,20 @@ static LagiBossGrowthServices makeServices(){
     };
     s.clearDragonChangeFlag=[](sBattleOverlayTask&){return true;};
     s.commitDragon=[](sBattleOverlayTask&,unsigned level,const lagi::BossGrowthResources& r,LagiBossGrowthModelContext*& m){assert(r.stage()==lagi::BossGrowthResources::Stage::ReplacementReady&&level==2);lagiEndBossGrowthModel(m);destination->mC_dragonType=level;gDragonState=destination;++commits;return true;};
-    s.specialResultFollowup=[](s_workArea*,sBattleOverlayTask&){++followups;return true;};
-    s.restoreCamera=[](sBattleOverlayTask& o){assert(!o.m4_battleEngine->m3D0);++restores;return true;};
+    s.specialResultFollowup=[](s_workArea* owner,sBattleOverlayTask&){
+        auto* parent=static_cast<LagiBossGrowthParent*>(owner);
+        assert(parent->timeline.phase==3&&parent->timeline.subphase==10&&parent->timeline.frame==340);
+        assert(parent->liveReplacement()&&!parent->timeline.followupDone);
+        ++followups;return !failFollowup;
+    };
+    s.restoreCamera=[](sBattleOverlayTask& o){
+        auto* parent=static_cast<LagiBossGrowthParent*>(activeBossGrowthParent);
+        assert(!o.m4_battleEngine->m3D0&&parent->timeline.phase==3&&parent->timeline.frame==346&&parent->timeline.followupDone);
+        ++restores;return true;
+    };
     s.containFault=[](sBattleOverlayTask&,bool owned){++faults;ownedFault=owned;};return s;
 }
-static void scenario(bool fail,bool rejectReceipt=false,bool foreignEffect=false,bool stalledEffect=false,bool cancelledEffect=false,bool unlinkedEffect=false,unsigned lostReplacement=0){
+static void scenario(bool fail,bool rejectReceipt=false,bool foreignEffect=false,bool stalledEffect=false,bool cancelledEffect=false,bool unlinkedEffect=false,unsigned lostReplacement=0,bool rejectFollowup=false,bool loseDuringExit=false){
     s_task* root=nullptr;auto* result=new s_workArea;attach(result,&root);
     activeOverlay=new sBattleOverlayTask;attach(activeOverlay,&root);
     activeOverlay->m4_battleEngine=new s_battleEngine;attach(activeOverlay->m4_battleEngine,&root);
@@ -160,6 +169,13 @@ static void scenario(bool fail,bool rejectReceipt=false,bool foreignEffect=false
             tick();assert(task->timeline.fault&&faults==oldFaults+1&&followups==oldFollowups&&ends==oldEnds);
             canonicalOwned=true;
             drain(task->task->m4_pSubTask);
+        }else if(rejectFollowup){
+            failFollowup=true;
+            while(!task->timeline.fault){tick();assert(task->timeline.frame<=340);}
+            failFollowup=false;
+            assert(task->timeline.frame==340&&task->replacementCommitted&&!task->timeline.followupDone);
+            assert(followups==oldFollowups+1&&restores==oldRestores&&ends==oldEnds&&faults==oldFaults+1);
+            drain(task->task->m4_pSubTask);tick();assert(followups==oldFollowups+1&&ends==oldEnds);
         }else{
         while(task->timeline.phase==3){
             tick();
@@ -168,11 +184,18 @@ static void scenario(bool fail,bool rejectReceipt=false,bool foreignEffect=false
         }
         assert(task->timeline.phase==4&&commits==oldCommits+1&&restores==oldRestores+1&&followups==oldFollowups+1&&flashes==oldFlashes+1&&pulses==oldPulses+4&&palette==oldPalette+201);
         assert(!task->model&&!task->camera&&releases==oldReleases+1);
-        for(unsigned i=0;i<92;++i){tick();}assert(task->timeline.finished&&task->task->finished&&ends==oldEnds+1);
-        assert(task->task->m0_pNextTask);drain(root);assert(!linked.count(task)); // exit sibling survives
+        if(loseDuringExit){
+            for(unsigned i=0;i<91;++i){tick();assert(!task->timeline.fault&&ends==oldEnds);}
+            destination->getTask()->markFinished();tick();
+            assert(task->timeline.fault&&!task->timeline.finished&&ends==oldEnds&&faults==oldFaults+1);
+        }else{
+            for(unsigned i=0;i<91;++i){tick();assert(!task->timeline.finished&&ends==oldEnds);}
+            tick();assert(task->timeline.frame==92&&task->timeline.finished&&task->task->finished&&ends==oldEnds+1);
+            assert(task->task->m0_pNextTask);drain(root);assert(!linked.count(task)); // exit sibling survives
+        }
         }
     }
     for(auto* p=root;p;p=p->m0_pNextTask){p->markFinished();}drain(root);assert(!root&&linked.empty()&&disposers.empty());
     activeOverlay=nullptr;gDragonState=nullptr;destination=nullptr;
 }
-int main(int argc,char** argv){assert(argc==2);std::ifstream f(argv[1],std::ios::binary);cameraData.assign(std::istreambuf_iterator<char>(f),{});assert(cameraData.size()==4924);scenario(false);scenario(true);scenario(false,true);scenario(false,false,true);scenario(false,false,false,true);scenario(false,false,false,false,true);scenario(false,false,false,false,false,true);for(unsigned loss=1;loss<=4;++loss)scenario(false,false,false,false,false,false,loss);}
+int main(int argc,char** argv){assert(argc==2);std::ifstream f(argv[1],std::ios::binary);cameraData.assign(std::istreambuf_iterator<char>(f),{});assert(cameraData.size()==4924);scenario(false);scenario(true);scenario(false,true);scenario(false,false,true);scenario(false,false,false,true);scenario(false,false,false,false,true);scenario(false,false,false,false,false,true);for(unsigned loss=1;loss<=4;++loss)scenario(false,false,false,false,false,false,loss);scenario(false,false,false,false,false,false,0,true);scenario(false,false,false,false,false,false,0,false,true);}
