@@ -21,8 +21,8 @@ with tempfile.TemporaryDirectory(prefix="lagi-canonical-cache-") as temp:
     script = p / "generate.cmake"
     script.write_text(f'''include("{(repo / 'cmake/native_canonical_dragon_cache.cmake').as_posix()}")
 file(READ "{(source / 'fileBundle.cpp').as_posix()}" input)
-lagi_adapt_canonical_dragon_cache("{{input}}" output)
-file(WRITE "{(p / 'fileBundle.cpp').as_posix()}" "{{output}}")
+lagi_adapt_canonical_dragon_cache("${{input}}" output)
+file(WRITE "{(p / 'fileBundle.cpp').as_posix()}" "${{output}}")
 ''')
     subprocess.run(["cmake", "-P", str(script)], check=True)
     exe = p / "test"
