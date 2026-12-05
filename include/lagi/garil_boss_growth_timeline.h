@@ -23,6 +23,7 @@ constexpr std::int32_t bossGrowthMorphWeight(std::int32_t elapsed,std::int32_t d
 template<class Hooks>
 void stepBossGrowthTimeline(BossGrowthTimeline& s,Hooks& h) {
     if(s.finished || s.fault)return;
+    constexpr int followupFrame=340;
     auto morph=[&](int elapsed,int duration){
         h.morph(bossGrowthMorphWeight(elapsed,duration));
         if(!s.fault)h.requestFrameRetention();
@@ -86,6 +87,8 @@ void stepBossGrowthTimeline(BossGrowthTimeline& s,Hooks& h) {
             if(!h.beginReplacement()){s.fault=true;return;}
             ++s.subphase;return;
         case 8: // 060610D4: original two-file poll has a latched extra tick
+            // Leave one tick for the commit before the scheduled followup.
+            if(s.frame>=followupFrame-1){s.fault=true;return;}
             if(!h.replacementReady() || s.fault)return;
             ++s.subphase;h.clearDragonChangeFlag();return;
         case 9: // 060610FE: commit only AFTER readiness
@@ -95,10 +98,10 @@ void stepBossGrowthTimeline(BossGrowthTimeline& s,Hooks& h) {
         case 10:
             // Exact equality in original. A late async load can miss these
             // boundaries; report that as a fault instead of skipping scenes.
-            if(s.frame==340) {
+            if(s.frame==followupFrame) {
                 if(!h.specialResultFollowup()){s.fault=true;return;}
                 s.followupDone=!s.fault;
-            } else if(s.frame>340 && !s.followupDone) {s.fault=true;return;} else if(s.frame==346) {
+            } else if(s.frame>followupFrame && !s.followupDone) {s.fault=true;return;} else if(s.frame==346) {
                 if(!h.restoreCamera()){s.fault=true;return;}
                 if(s.fault)return;
                 s.phase=4;s.frame=0;

@@ -79,7 +79,7 @@ static LagiBossGrowthServices makeServices(){
     s.restoreCamera=[](sBattleOverlayTask& o){assert(!o.m4_battleEngine->m3D0);++restores;return true;};
     s.containFault=[](sBattleOverlayTask&,bool owned){++faults;ownedFault=owned;};return s;
 }
-static void scenario(bool fail,bool rejectReceipt=false,bool foreignEffect=false){
+static void scenario(bool fail,bool rejectReceipt=false,bool foreignEffect=false,bool stalledEffect=false){
     s_task* root=nullptr;auto* result=new s_workArea;attach(result,&root);
     activeOverlay=new sBattleOverlayTask;attach(activeOverlay,&root);
     activeOverlay->m4_battleEngine=new s_battleEngine;attach(activeOverlay->m4_battleEngine,&root);
@@ -109,20 +109,35 @@ static void scenario(bool fail,bool rejectReceipt=false,bool foreignEffect=false
         assert(!destination->task->isFinished());
         assert(!pendingRetention&&!task->retentionSerial);
     }
-    if(fail||rejectReceipt||foreignEffect){
+    if(stalledEffect){
+        auto oldCommits=commits;
+        while(!task->timeline.fault && task->timeline.frame<340)tick();
+        assert(task->timeline.fault&&task->timeline.frame==339&&commits==oldCommits);
+        assert(task->task->m4_pSubTask->m0_pNextTask->isFinished());
+    }
+    if(fail||rejectReceipt||foreignEffect||stalledEffect){
         assert(task->timeline.fault&&faults==oldFaults+1&&ownedFault&&ends==oldEnds);
         assert(releases==oldReleases&&task->model); // child deletion not yet drained
         drain(task->task->m4_pSubTask);tick();assert(!task->model&&releases==oldReleases+1);
         tick();assert(faults==oldFaults+1&&ends==oldEnds&&!task->task->finished);
     }else{
-        while(task->timeline.phase==3){tick();
-            if(task->timeline.frame==180){
-                auto* effect=task->task->m4_pSubTask->m0_pNextTask;
-                assert(effect&&!effect->isFinished());
-                effect->markFinished();
-            }
+        while(task->timeline.subphase<8){
+            tick();
+            assert(!task->timeline.fault);
+        }
+        auto* effect=task->task->m4_pSubTask->m0_pNextTask;
+        assert(effect&&!effect->isFinished());
+        for(unsigned i=0;i<3;++i)tick();
+        assert(task->timeline.subphase==8&&task->model&&commits==0);
+        effect->markFinished();
+        tick();
+        assert(task->timeline.subphase==8&&task->model&&commits==0);
+        drain(task->task->m4_pSubTask);
+        while(task->timeline.phase==3){
+            tick();
             drain(task->task->m4_pSubTask);
-            assert(!task->timeline.fault);}
+            assert(!task->timeline.fault);
+        }
         assert(task->timeline.phase==4&&commits==1&&restores==1&&followups==1&&flashes==1&&pulses==4&&palette==201);
         assert(!task->model&&!task->camera&&releases==oldReleases+1);
         for(unsigned i=0;i<92;++i){tick();}assert(task->timeline.finished&&task->task->finished&&ends==oldEnds+1);
@@ -131,4 +146,4 @@ static void scenario(bool fail,bool rejectReceipt=false,bool foreignEffect=false
     for(auto* p=root;p;p=p->m0_pNextTask){p->markFinished();}drain(root);assert(!root&&linked.empty()&&disposers.empty());
     activeOverlay=nullptr;gDragonState=nullptr;destination=nullptr;
 }
-int main(int argc,char** argv){assert(argc==2);std::ifstream f(argv[1],std::ios::binary);cameraData.assign(std::istreambuf_iterator<char>(f),{});assert(cameraData.size()==4924);scenario(false);scenario(true);scenario(false,true);scenario(false,false,true);}
+int main(int argc,char** argv){assert(argc==2);std::ifstream f(argv[1],std::ios::binary);cameraData.assign(std::istreambuf_iterator<char>(f),{});assert(cameraData.size()==4924);scenario(false);scenario(true);scenario(false,true);scenario(false,false,true);scenario(false,false,false,true);}

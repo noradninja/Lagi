@@ -16,6 +16,7 @@ struct LagiBossGrowthParent : s_workAreaTemplate<LagiBossGrowthParent> {
     std::vector<std::uint8_t> cameraBytes;
     LagiBossGrowthModelContext* model{};
     s_workArea* camera{};
+    s_workArea* growthEffect{};
     sBattleOverlayTask* overlay{};
     s_battleEngine* engine{};
     s_battleGrid* grid{};
@@ -96,12 +97,20 @@ struct LagiBossGrowthParent : s_workAreaTemplate<LagiBossGrowthParent> {
         auto* effectTask=lagi::tasks::find_linked_work_area_task(effect);
         if(!effectTask || effectTask->isFinished())return false;
         for(auto* child=getTask()->m4_pSubTask;child;child=child->m0_pNextTask){
-            if(child==effectTask)return true;
+            if(child==effectTask){
+                growthEffect=effect;
+                return true;
+            }
         }
         return false;
     }
     bool beginReplacement(){return model && resources.beginReplacement();}
-    bool replacementReady(){return resources.replacementReady();}
+    bool replacementReady(){
+        const bool ready=resources.replacementReady();
+        if(lagi::tasks::find_linked_work_area_task(growthEffect))return false;
+        growthEffect=nullptr;
+        return ready;
+    }
     void clearDragonChangeFlag(){if(!services.clearDragonChangeFlag(*overlay))timeline.fault=true;}
     bool commitDragon(unsigned level){
         if(!liveSource() || !model || resources.stage()!=lagi::BossGrowthResources::Stage::ReplacementReady ||
