@@ -734,3 +734,8 @@ f2c2920: original parent fixture and expanded thirteen-scenario regression PASS 
 ### 2026-12-05 — E dispatcher source activation / field continuity
 
 Source 5248bf8: Gigralyph remapped11/sub0 success dismissal now calls assembled native evolution services, original award counts and flag; ordinary battle route unchanged, rejected handoff retains result. Authored frame340 clear fixed. Permanent dragon CGB saved-return provenance repaired. Four scoped host suites rerun PASS (dispatcher, parent, followup, five CGB transitions); updated receipt integration fixtures still pending. E battle-side source complete, actual scripted field entry/return owner unresolved (Garil COMMON encounter tables contain no subbattle11); trace this before declaring E closed. F full native build and integrated regression, 8F hardware gate pending. No hardware request.
+
+
+### 2026-12-05 — E corrected continuation owner
+
+a9767ce: actual hardware entry was status56->0B, direct story battle. MAIN0B exit authored bit58 and status0C, COMMON setup16 resolves TWN_E021.PRG (not a random-encounter return). Scoped native exit case and lifecycle/receipt guard queue0C once, explicitly hold pending because E021 native town absent. Original data and generated native gate fixtures PASS strict sanitizers, 960 decision combinations, repeat-update safety; prior parent/dispatcher/followup/return-span reruns pass. E021 native cinematic integration and updated combined receipt fixtures remain; F and hardware pending. See latest victory audit/handoff.
