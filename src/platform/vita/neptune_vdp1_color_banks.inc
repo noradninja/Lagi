@@ -19,9 +19,7 @@ static void releaseVdp1ColorBanks() {
 // Explicit logical bank number, never inferred from g_gxmDrawBuffer or the
 // Saturn command-list selector. Bank 1 is not allocated by normal rendering.
 // A failed allocation/descriptor setup must leave the other bank untouched.
-static NeptuneVdp1ColorBank* ensureVdp1ColorBank(unsigned index) {
-    if(index>=2)return nullptr;
-    auto& bank=g_vdp1ColorBanks[index];
+static NeptuneVdp1ColorBank* ensureVdp1ColorStorage(NeptuneVdp1ColorBank& bank,unsigned index) {
     if(bank.pixels)return &bank;
     const auto attribs=static_cast<SceGxmMemoryAttribFlags>(
         SCE_GXM_MEMORY_ATTRIB_READ|SCE_GXM_MEMORY_ATTRIB_WRITE);
@@ -44,4 +42,8 @@ static NeptuneVdp1ColorBank* ensureVdp1ColorBank(unsigned index) {
     sceGxmTextureSetMinFilter(&bank.texture,SCE_GXM_TEXTURE_FILTER_POINT);
     sceGxmTextureSetMagFilter(&bank.texture,SCE_GXM_TEXTURE_FILTER_POINT);
     return &bank;
+}
+
+static NeptuneVdp1ColorBank* ensureVdp1ColorBank(unsigned index) {
+    return index<2?ensureVdp1ColorStorage(g_vdp1ColorBanks[index],index):nullptr;
 }

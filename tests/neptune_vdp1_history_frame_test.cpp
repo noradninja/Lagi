@@ -1,0 +1,68 @@
+#include "lagi/native_vdp1_publication.h"
+#include <cassert>
+#include <cstdio>
+#include <utility>
+struct NeptuneVdp1ColorBank {unsigned id{};unsigned pixel{};bool allocated{};};
+static NeptuneVdp1ColorBank g_vdp1ColorBanks[2]{};
+static bool failStorage=false,failReplayPrepare=false,failReplayDraw=false;
+static unsigned nextId=0,replayCalls=0;
+static NeptuneVdp1ColorBank* ensureVdp1ColorStorage(NeptuneVdp1ColorBank& bank,unsigned) {
+    if(bank.allocated)return &bank;
+    if(failStorage)return nullptr;
+    bank={++nextId,0,true};return &bank;
+}
+static NeptuneVdp1ColorBank* ensureVdp1ColorBank(unsigned index) {
+    assert(index<2);return ensureVdp1ColorStorage(g_vdp1ColorBanks[index],index);
+}
+static void releaseVdp1ColorBank(NeptuneVdp1ColorBank& bank){bank={};}
+static bool prepareVdp1Replay(){return !failReplayPrepare;}
+static bool drawVdp1Replay(const NeptuneVdp1ColorBank& source,NeptuneVdp1ColorBank& destination) {
+    assert(source.allocated&&destination.allocated&&source.id!=destination.id);
+    ++replayCalls;if(failReplayDraw)return false;
+    destination.pixel=source.pixel;return true;
+}
+#include "../src/platform/vita/neptune_vdp1_history_frame.inc"
+static lagi::NativeVdp1PublishedControl frame(unsigned epoch,unsigned pub) {
+    return {{epoch,1,1},pub}; // observed bytes must never authorize retention
+}
+static void normal(unsigned epoch,unsigned pub,unsigned bank,unsigned pixel){
+    NeptuneVdp1FrameScope s;
+    assert(s.begin(frame(epoch,pub),3,false));assert(g_spriteLayerBank==&g_vdp1ColorBanks[bank]);
+    assert(s.replay());g_spriteLayerBank->pixel=pixel;s.accept();
+}
+int main(){
+    normal(1,1,0,0x81123456u);normal(1,2,1,0xFFABCDEFu);
+    assert(replayCalls==0 && nextId==2);
+    const auto old0=g_vdp1ColorBanks[0].id;
+    {
+        NeptuneVdp1FrameScope s;assert(s.begin(frame(1,3),3,true));
+        assert(g_spriteLayerBank==&g_vdp1ReplayScratch&&nextId==3);
+        assert(s.replay()&&g_spriteLayerBank->pixel==0x81123456u);
+        g_spriteLayerBank->pixel=0x80223344u;s.accept();
+    }
+    assert(g_vdp1ColorBanks[0].pixel==0x80223344u&&g_vdp1ReplayScratch.id==old0);
+    assert(g_vdp1ColorBanks[1].pixel==0xFFABCDEFu&&replayCalls==1);
+    {NeptuneVdp1FrameScope s;assert(s.begin(frame(1,4),3,true));failReplayDraw=true;
+     assert(!s.replay());failReplayDraw=false;} // abort before present
+    assert(g_vdp1ColorBanks[1].pixel==0xFFABCDEFu);
+    {NeptuneVdp1FrameScope s;assert(!s.begin(frame(1,5),3,true));}
+    normal(1,5,0,3);normal(1,6,1,4);
+    {NeptuneVdp1FrameScope s;assert(!s.begin(frame(1,8),3,true));} // gap
+    normal(1,8,0,5);normal(1,9,1,6);
+    {NeptuneVdp1FrameScope s;assert(!s.begin(frame(2,10),3,true));} // new overlay
+    normal(2,10,0,7);normal(2,11,1,8);
+    {NeptuneVdp1FrameScope s;assert(!s.begin(frame(2,12),0,true));} // new metadata layout
+    releaseVdp1HistoryFrameResources();assert(!g_vdp1ReplayScratch.allocated);
+    normal(3,1,0,9);normal(3,2,1,10);
+    failStorage=true;
+    {NeptuneVdp1FrameScope s;assert(!s.begin(frame(3,3),3,true));}
+    failStorage=false;
+    {NeptuneVdp1FrameScope s;assert(!s.begin(frame(3,4),3,false));} // blocked epoch
+    normal(4,5,0,11);normal(4,6,1,12);
+    failReplayPrepare=true;
+    {NeptuneVdp1FrameScope s;assert(!s.begin(frame(4,7),3,true));}
+    failReplayPrepare=false;
+    releaseVdp1HistoryFrameResources();
+    assert(g_spriteLayerBank==&g_vdp1ColorBanks[0]);
+    std::puts("PASS live bank selection, exact metadata replay model, accepted exchange, failure/reset containment");
+}
