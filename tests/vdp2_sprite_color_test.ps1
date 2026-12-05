@@ -14,4 +14,4 @@ $begin=$renderer.IndexOf('Vdp1UiPass::WorldEffects, &vdp1UiSpriteSlot);', $rende
 $finish=$renderer.IndexOf('finishSpriteComposite(renderTarget,colorSurface,syncObject)',$begin)
 $text=$renderer.IndexOf('drawAzelVdp2TextLayerGpu();',$begin)
 if($begin -lt 0 -or $finish -lt $begin -or $text -lt $finish){throw 'Sprite composition is not between completed world effects and NBG text'}
-if(!$renderer.Contains('spriteComposite ? &g_spriteLayerSurface : colorSurface')){throw 'No separate VDP1 color target'}
+if(!$renderer.Contains('spriteComposite ? &g_spriteLayerBank->surface : colorSurface')){throw 'No separate VDP1 color target'}

@@ -16526,6 +16526,7 @@ static bool renderMovieFrame()
 
 static void renderBasicWingViewer()
 {
+    NeptuneVdp1FrameScope vdp1Frame;
     if (renderMovieFrame())
         return;
 
@@ -17071,7 +17072,7 @@ static void renderBasicWingViewer()
 
     const std::uint64_t clearStartUs = sceKernelGetProcessTimeWide();
     const bool spriteComposite=prepareSpriteComposite(nativeSceneMode &&
-        (roomAuthenticLitMode || roomAuthenticTexturedMode),nativeMenuFrame);
+        (roomAuthenticLitMode || roomAuthenticTexturedMode),nativeMenuFrame,vdp1Frame);
     // The compositor writes every final-target pixel, including transparent
     // VDP1 holes resolved to RBG0/BACK. Only its input surface needs clearing.
     if (!spriteComposite && !clearNativeSceneColorBuffer(colorBuffer, viewerRenderWidth(), viewerRenderHeight(), gxmPitch))
@@ -17091,11 +17092,18 @@ static void renderBasicWingViewer()
     const int beginSceneResult = sceGxmBeginScene(
             g_probeContext, 0, renderTarget,
             nullptr, nullptr, spriteComposite ? nullptr : syncObject,
-            spriteComposite ? &g_spriteLayerSurface : colorSurface, depthSurface);
+            spriteComposite ? &g_spriteLayerBank->surface : colorSurface, depthSurface);
     g_profileBeginSceneUs = static_cast<unsigned int>(
         sceKernelGetProcessTimeWide() - beginSceneStartUs);
     if (beginSceneResult < 0)
         return;
+    // Retained color replay runs before any VDP1 geometry, with depth
+    // writes disabled. The scope invalidates history on an aborted replay.
+    if(spriteComposite && !vdp1Frame.replay()) {
+        sceGxmEndScene(g_probeContext,nullptr,nullptr);
+        sceGxmFinish(g_probeContext);
+        return;
+    }
 #if NEPTUNE_RESIDENT_MODEL_GEOMETRY
     GeometryFrameEpochScope geometryEpochScope;
 #endif
@@ -17763,7 +17771,8 @@ static void renderBasicWingViewer()
         logging::writef("[NativeScenePresent] displayFailed=%08X\n",unsigned(displayResult));
         return;
     }
-    sceDisplayWaitVblankStart();
+    const int vblankResult=sceDisplayWaitVblankStart();
+    if(spriteComposite && vblankResult>=0)vdp1Frame.accept();
     markPresented();
     g_profilePresentUs = static_cast<unsigned int>(
         sceKernelGetProcessTimeWide() - presentStartUs);

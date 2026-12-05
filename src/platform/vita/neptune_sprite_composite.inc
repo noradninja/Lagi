@@ -2,11 +2,7 @@
 // register-gated type0 RBG0-ratio/NBG0/BACK route. Never per primitive.
 #include "neptune_vdp1_color_banks.inc"
 #include "neptune_vdp1_replay.inc"
-// The existing compositor remains on bank 0 until a native frame-control
-// transaction explicitly selects a bank. No extra allocation on this path.
-static void*& g_spriteLayerPixels=g_vdp1ColorBanks[0].pixels;
-static SceGxmColorSurface& g_spriteLayerSurface=g_vdp1ColorBanks[0].surface;
-static SceGxmTexture& g_spriteLayerTexture=g_vdp1ColorBanks[0].texture;
+#include "neptune_vdp1_history_frame.inc"
 static SceGxmFragmentProgram* g_spriteCompositeProgram=nullptr;
 static SceGxmShaderPatcherId g_spriteCompositeId{};
 static bool g_spriteCompositeRegistered=false;
@@ -203,7 +199,7 @@ static bool setNbg1DotPass(unsigned pass,unsigned width,unsigned height) {
         }
         sceGxmSetUniformDataF(ub,g_nbg1SpecialBlendParams,0,4,params);
     }
-    sceGxmSetFragmentTexture(g_probeContext,2,&g_spriteLayerTexture);
+    sceGxmSetFragmentTexture(g_probeContext,2,&g_spriteLayerBank->texture);
     sceGxmSetFragmentTexture(g_probeContext,3,&g_spriteLookupTexture);
     return true;
 }
@@ -266,7 +262,7 @@ static bool setVdp2UiPriority(unsigned w,unsigned h,unsigned priority) {
         sceGxmSetFragmentTexture(g_probeContext,1,&g_ditherOffsetsTexture);
 #endif
     }
-    sceGxmSetFragmentTexture(g_probeContext,2,&g_spriteLayerTexture);
+    sceGxmSetFragmentTexture(g_probeContext,2,&g_spriteLayerBank->texture);
     sceGxmSetFragmentTexture(g_probeContext,3,&g_spriteLookupTexture);
     return true;
 }
@@ -302,6 +298,7 @@ static void releaseSpriteComposite() {
     if(g_probeShaderPatcher && g_spriteUiPriorityRegistered)
         sceGxmShaderPatcherUnregisterProgram(g_probeShaderPatcher,g_spriteUiPriorityId);
     g_spriteUiPriorityRegistered=false;
+    releaseVdp1HistoryFrameResources();
     releaseVdp1Replay();
     releaseVdp1ColorBanks();
     freeMovieMappedBlock(g_spriteLookupUid,g_spriteLookupPixels);
@@ -312,7 +309,7 @@ static void releaseSpriteComposite() {
         sceGxmShaderPatcherUnregisterProgram(g_probeShaderPatcher,g_spriteCompositeId);
     g_spriteCompositeRegistered=false;
 }
-static bool prepareSpriteComposite(bool native,bool menu) {
+static bool prepareSpriteComposite(bool native,bool menu,NeptuneVdp1FrameScope& frame) {
     g_spriteUiPriorityActive=g_spriteUiPriorityFrame=false;
     g_rbgRatioCompositeFrame=false;
     const bool rbgRatio=lagi::rbgLayerCompositeSupported(g_spriteColor) &&
@@ -425,7 +422,7 @@ static bool prepareSpriteComposite(bool native,bool menu) {
             releaseSpriteComposite();return false;
         }
     }
-    if(!g_spriteLayerPixels) {
+    if(!g_spriteLayerBank->pixels) {
         if(!ensureVdp1ColorBank(0))return false;
         logging::writef("[VDP2SpriteComposite] experimental type3 RBG0/BACK world pass ready; NBG1/3 UI retained separately\n");
     }
@@ -469,7 +466,17 @@ static bool prepareSpriteComposite(bool native,bool menu) {
             unsigned(g_spriteUiPriorityFrame),g_spriteColor.prina,g_spriteColor.prinb,
             g_spriteColor.priority[0],g_spriteColor.priority[1]);
     }
-    if(!clearNativeSceneColorBuffer(static_cast<std::uint32_t*>(g_spriteLayerPixels),kWidth,kHeight,kGxmPitch))return false;
+    // Only the validated boss overlay in FULL mode warms history. Continue
+    // the existing immediate-display mapping; raw +4/+5 observations are
+    // not requests yet. A failed warm-up falls back to the ordinary bank.
+    if(g_viewMode==7 && g_sceneVdp1Control.control.epoch) {
+        const unsigned layout=(g_spriteColor.spctl&15u) |
+            (unsigned(rbgRatio)<<4) | (unsigned(g_spriteUiPriorityFrame)<<5);
+        frame.begin(g_sceneVdp1Control,layout,false);
+    }
+    if(!clearNativeSceneColorBuffer(static_cast<std::uint32_t*>(g_spriteLayerBank->pixels),kWidth,kHeight,kGxmPitch)) {
+        frame.cancel();return false;
+    }
     g_rbgRatioCompositeFrame=rbgRatio;
     return true;
 }
@@ -491,7 +498,7 @@ static bool finishSpriteComposite(SceGxmRenderTarget* target,SceGxmColorSurface*
     // No additional render target, shader, or persistent output modification.
     if(g_viewMode==24 && g_circleDepthCompareActive &&
        g_circleDepthCompareScene==g_sceneGameMode &&
-       g_circleDepthCompareFrame<=8u && g_spriteLayerPixels) {
+       g_circleDepthCompareFrame<=8u && g_spriteLayerBank->pixels) {
         static std::vector<std::uint32_t> baseline;
         static int baselineX=0,baselineY=0,baselineW=0,baselineH=0;
         static unsigned baselineFrame=0;
@@ -503,7 +510,7 @@ static bool finishSpriteComposite(SceGxmRenderTarget* target,SceGxmColorSurface*
         if(width && height) {
             const auto start=sceKernelGetProcessTimeWide();
             sceGxmFinish(g_probeContext);
-            const auto* pixels=static_cast<const std::uint32_t*>(g_spriteLayerPixels);
+            const auto* pixels=static_cast<const std::uint32_t*>(g_spriteLayerBank->pixels);
             if(g_circleDepthComparePhase==0u) {
                 baseline.resize(std::size_t(width)*height);
                 for(int y=0;y<height;++y)
@@ -564,7 +571,7 @@ static bool finishSpriteComposite(SceGxmRenderTarget* target,SceGxmColorSurface*
     // Diagnostic-only sparse readback. The GPU must finish the world pass
     // before the CPU inspects the native selector bytes. Sample twice, well
     // after Camp has settled, then never force this stall again.
-    if(g_rbgRatioCompositeFrame && g_spriteLayerPixels) {
+    if(g_rbgRatioCompositeFrame && g_spriteLayerBank->pixels) {
         // The first eligible frames may precede late native object
         // submissions. A fixed 60/180-frame audit can therefore sample a
         // partial VDP1 image and incorrectly report that no lower-priority
@@ -586,7 +593,7 @@ static bool finishSpriteComposite(SceGxmRenderTarget* target,SceGxmColorSurface*
             const auto start=sceKernelGetProcessTimeWide();
             sceGxmFinish(g_probeContext);
             const auto a=lagi::auditVdp1SurfacePriorities(
-                static_cast<const std::uint32_t*>(g_spriteLayerPixels),
+                static_cast<const std::uint32_t*>(g_spriteLayerBank->pixels),
                 kWidth,kHeight,kGxmPitch,16u,g_spriteColor);
             logging::writef("[VDP1SurfacePriority] sample=%u frames=%u pixels=%u empty=%u half=%u indexed=%u direct=%u unknown=%u belowRbg=%u equalRbg=%u aboveRbg=%u noPriority=%u PRIR=%04X PRISA=%04X PRISB=%04X waitAndScanUs=%u\n",
                 ++readbacks,stableFrames,a.samples,a.empty,a.half,a.indexed,
@@ -600,7 +607,7 @@ static bool finishSpriteComposite(SceGxmRenderTarget* target,SceGxmColorSurface*
             // render passes, or per-frame CPU/GPU synchronization.
             if(g_vdp1CircleAuditCount &&
                 g_vdp1CircleAuditScene==g_sceneGameMode) {
-                const auto* pixels=static_cast<const std::uint32_t*>(g_spriteLayerPixels);
+                const auto* pixels=static_cast<const std::uint32_t*>(g_spriteLayerBank->pixels);
                 logging::writef("[VDP1CirclePixelAudit] sample=%u count=%u scene=%u PRIR=%04X SPCTL=%04X\n",
                     readbacks,g_vdp1CircleAuditCount,g_sceneGameMode,
                     g_spriteColor.prir,g_spriteColor.spctl);
@@ -688,10 +695,10 @@ static bool finishSpriteComposite(SceGxmRenderTarget* target,SceGxmColorSurface*
             sceGxmSetUniformDataF(f,g_diagInfo,0,4,info);
         }
         sceGxmSetFragmentTexture(g_probeContext,3,lineMode==3?&g_rbgLineColorLookupTexture:lineRows?&g_rbgLineColorRowsTexture:
-            lineActive?&g_sceneVdp2Texture:(g_spriteColor.bgon&1)?&g_sceneNbg0Texture:&g_spriteLayerTexture);
+            lineActive?&g_sceneVdp2Texture:(g_spriteColor.bgon&1)?&g_sceneNbg0Texture:&g_spriteLayerBank->texture);
     }
-    sceGxmSetFragmentTexture(g_probeContext,0,&g_spriteLayerTexture);
-    sceGxmSetFragmentTexture(g_probeContext,1,g_sceneRbg0Enabled?&g_sceneRbg0ResolvedTexture:&g_spriteLayerTexture);
+    sceGxmSetFragmentTexture(g_probeContext,0,&g_spriteLayerBank->texture);
+    sceGxmSetFragmentTexture(g_probeContext,1,g_sceneRbg0Enabled?&g_sceneRbg0ResolvedTexture:&g_spriteLayerBank->texture);
     sceGxmSetFragmentTexture(g_probeContext,2,&g_spriteLookupTexture);
     sceGxmSetVertexStream(g_probeContext,0,g_sceneVdp2Vertices);
     if(sceGxmDraw(g_probeContext,SCE_GXM_PRIMITIVE_TRIANGLES,SCE_GXM_INDEX_FORMAT_U16,g_sceneVdp2Indices,6)<0)

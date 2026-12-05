@@ -33,5 +33,5 @@ if(!$bridge.Contains('sprite.prina=regs->mF8_PRINA; sprite.prinb=regs->mFA_PRINB
 $service=Get-Content -Raw "$repo/src/platform/vita/neptune_sprite_composite.inc"
 $prepare=$service.Substring($service.IndexOf('static bool prepareSpriteUiPriority()'),$service.IndexOf('static void releaseSpriteComposite()')-$service.IndexOf('static bool prepareSpriteUiPriority()'))
 if($prepare -match 'probeGpuAlloc|probeCdramAlloc|sceGxmBeginScene|sceGxmFinish|sceGxmDraw'){throw 'Priority mask added a surface, scene or draw'}
-if(!$prepare.Contains('SetFragmentTexture(g_probeContext,2,&g_spriteLayerTexture)') -or !$prepare.Contains('SetFragmentTexture(g_probeContext,3,&g_spriteLookupTexture)')){throw 'Completed-image priority sampler bindings lost'}
+if(!$prepare.Contains('SetFragmentTexture(g_probeContext,2,&g_spriteLayerBank->texture)') -or !$prepare.Contains('SetFragmentTexture(g_probeContext,3,&g_spriteLookupTexture)')){throw 'Completed-image priority sampler bindings lost'}
 Write-Output 'PASS UI priority shader variants, bindings and completed-image submission order; device acceptance pending'
