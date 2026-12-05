@@ -719,3 +719,8 @@ Source 57526ee: opt-in ownership tracks all native lazy bundle cache entries; ge
 ### 2026-12-05 — C permanent replacement source binding
 
 Source ad849cb: native canonical ownership for ordinary base levels0..5, menu borrower pin and identity guard, checked replacement service bound with exact texture/rollback and native stats/refill. Host combined adapter fixture PASS five sequential transitions, ten injected factory failures and precommit guards under strict sanitizers. Nine of ten mandatory service groups implemented; D authored followup, E dispatcher/return, F regression pending. Actual native compile, original model init integration, ordinary loader/menu behavior, sound-bank service and hardware unverified. See latest victory audit/handoff; no dispatcher activation or hardware request.
+
+
+### 2026-12-05 — D authored followup
+
+Source b7e3991: original frame340 VDP2 follow-up decoded and bound, two host sanitizer fixtures passed (13 ordered operations, 216 exact tile writes using actual supplied Azel font/icon bodies). Parent admission and postcommit identity checks added; expanded parent fixture not rerun. Ten of ten mandatory service groups now source-implemented, no live dispatcher activation. E result route06061318 and field return, F regression and native/hardware gate remain. See latest victory audit/handoff.
