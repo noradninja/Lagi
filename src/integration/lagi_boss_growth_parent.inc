@@ -1,5 +1,6 @@
 #include "lagi/native_boss_growth_parent.h"
 #include "lagi/garil_boss_growth_timeline.h"
+#include "lagi/garil_boss_growth_effect_lifetime.h"
 #include "lagi/garil_boss_result_route.h"
 #include "lagi/native_boss_growth_camera.h"
 #include "lagi/native_task_disposal.h"
@@ -17,6 +18,7 @@ struct LagiBossGrowthParent : s_workAreaTemplate<LagiBossGrowthParent> {
     LagiBossGrowthModelContext* model{};
     s_workArea* camera{};
     s_workArea* growthEffect{};
+    lagi::BossGrowthEffectLifetime effectLifetime;
     sBattleOverlayTask* overlay{};
     s_battleEngine* engine{};
     s_battleGrid* grid{};
@@ -93,27 +95,45 @@ struct LagiBossGrowthParent : s_workAreaTemplate<LagiBossGrowthParent> {
     void triggerDragonEffect(){if(!services.triggerDragonEffect(*overlay))timeline.fault=true;}
     void playPulseSound(){playSystemSoundEffect(0x19);}
     bool beginGrowthEffect(){
+        if(effectLifetime.state!=lagi::BossGrowthEffectLifetime::State::NotStarted)return false;
         auto* effect=services.beginGrowthEffect(this);
         auto* effectTask=lagi::tasks::find_linked_work_area_task(effect);
         if(!effectTask || effectTask->isFinished())return false;
         for(auto* child=getTask()->m4_pSubTask;child;child=child->m0_pNextTask){
             if(child==effectTask){
                 growthEffect=effect;
-                return true;
+                return effectLifetime.start();
             }
         }
         return false;
     }
+    s_task* linkedGrowthEffect() {
+        auto* linked=lagi::tasks::find_linked_work_area_task(growthEffect);
+        if(!linked)return nullptr;
+        for(auto* child=getTask()->m4_pSubTask;child;child=child->m0_pNextTask)
+            if(child==linked)return linked;
+        return nullptr;
+    }
+    bool completeGrowthEffect(s_workArea* effect){
+        auto* task=linkedGrowthEffect();
+        return !timeline.fault && effect==growthEffect && task && !task->isFinished() && effectLifetime.complete();
+    }
+    bool observeGrowthEffect(){
+        auto* task=linkedGrowthEffect();
+        if(!effectLifetime.observe(task!=nullptr,task && task->isFinished()))return false;
+        if(effectLifetime.replacementAllowed())growthEffect=nullptr;
+        return true;
+    }
     bool beginReplacement(){return model && resources.beginReplacement();}
     bool replacementReady(){
+        if(!observeGrowthEffect()){timeline.fault=true;return false;}
         const bool ready=resources.replacementReady();
-        if(lagi::tasks::find_linked_work_area_task(growthEffect))return false;
-        growthEffect=nullptr;
-        return ready;
+        return ready && effectLifetime.replacementAllowed();
     }
     void clearDragonChangeFlag(){if(!services.clearDragonChangeFlag(*overlay))timeline.fault=true;}
     bool commitDragon(unsigned level){
-        if(!liveSource() || !model || resources.stage()!=lagi::BossGrowthResources::Stage::ReplacementReady ||
+        if(!liveSource() || !model || !effectLifetime.replacementAllowed() ||
+           linkedGrowthEffect() || resources.stage()!=lagi::BossGrowthResources::Stage::ReplacementReady ||
             resources.nextFileLevel()!=level)return false;
         if(!services.commitDragon(*overlay,level,resources,model) || model || !linkedLive(gDragonState) ||
            gDragonState->mC_dragonType!=static_cast<s32>(level))return false;
@@ -162,6 +182,7 @@ struct LagiBossGrowthParent : s_workAreaTemplate<LagiBossGrowthParent> {
             // The producer waited for the exact authored frame outside runTasks.
             // Never advance the timeline on an unpresented retention request.
             if(!self->acceptRetention())self->timeline.fault=true;
+            if(!self->observeGrowthEffect())self->timeline.fault=true;
             if(!self->replacementCommitted && !self->liveSource())self->timeline.fault=true;
             if(self->timeline.phase==3 && !self->cameraLive())self->timeline.fault=true;
             if(!self->timeline.fault)lagi::stepBossGrowthTimeline(self->timeline,*self);

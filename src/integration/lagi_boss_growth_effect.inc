@@ -82,7 +82,10 @@ struct LagiBossGrowthEffectTask : s_workAreaTemplate<LagiBossGrowthEffectTask> {
         for(unsigned i=0;i<points.size();++i)points[i]=growthParticleRawVec(self->dragon->mFC_hotpoints[i]);
         auto random=[](){return randomNumber();};auto emit=[&](const auto& record){self->spawn(record);};
         lagi::stepBossGrowthEffect(self->state,points,random,emit);
-        if(self->state.finished)self->getTask()->markFinished();
+        if(self->state.finished){
+            if(!p->completeGrowthEffect(self))p->timeline.fault=true;
+            self->getTask()->markFinished();
+        }
     }
     static TypedTaskDefinition* getTypedTaskDefinition(){
         static TypedTaskDefinition def={nullptr,&Update,nullptr,nullptr};return &def;

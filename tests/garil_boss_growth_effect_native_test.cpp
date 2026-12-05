@@ -33,6 +33,8 @@ struct Engine{sVec3_FP m1A0_battleAutoScrollDelta;};
 struct Overlay{s_battleDragon* m18_dragon{};};
 struct LagiBossGrowthParent:s_workArea{
     struct{bool fault{};}timeline;Overlay* overlay{};Engine* engine{};s_workArea* growthEffect{};void* model{};bool overlayLive{true},sourceLive{true};
+    bool effectCompleted{};
+    bool completeGrowthEffect(s_workArea* area){if(area!=growthEffect || effectCompleted)return false;effectCompleted=true;return true;}
     bool liveOverlay()const{return overlayLive;}bool liveSource()const{return sourceLive;}
     bool linkedLive(const void* a)const{auto* t=lagi::tasks::find_linked_work_area_task(a);return t&&!t->isFinished();}
 };
@@ -62,7 +64,7 @@ int main(){
     LagiBossGrowthServices s;lagiBindBossGrowthEffectServices(s);assert(s.beginGrowthEffect);
     assert(!s.beginGrowthEffect(&d));
     for(unsigned scenario=0;scenario<3;++scenario){
-        failEvery=0;allocations=failed=rngCalls=lookAtCalls=0;randomValue=scenario==2?0:25;
+        p.effectCompleted=false;failEvery=0;allocations=failed=rngCalls=lookAtCalls=0;randomValue=scenario==2?0:25;
         auto* e=static_cast<LagiBossGrowthEffectTask*>(s.beginGrowthEffect(&p));assert(e);p.growthEffect=e;
         assert(!s.beginGrowthEffect(&p));assert(pt.children.size()==1);
         if(scenario==1)failEvery=7;
@@ -82,11 +84,11 @@ int main(){
             for(unsigned i=0;i<ctx.mC;++i){const auto& cmd=mainContextVdp1[0][i];assert(cmd.m0_CMDCTRL==0x1006 && cmd.m4_CMDPMOD==0x04c0 && cmd.m6_CMDCOLR==0xc3e0);assert(ctx.m24_vdp1Packets[i].m6_vdp1EA==&cmd && ctx.m24_vdp1Packets[i].m4_bucketTypes==0);}
         }
         assert(rngCalls==4840 && allocations==606 && lookAtCalls==605-failed && !p.timeline.fault);
-        assert(e->task->finished && peak<=390);if(scenario==2)assert(!draws);else assert(draws>0);
+        assert(e->task->finished && p.effectCompleted && peak<=390);if(scenario==2)assert(!draws);else assert(draws>0);
         retire(e->task);pt.children.clear();p.growthEffect=nullptr;assert(linked.size()==2);
     }
-    failEvery=0;auto* e=static_cast<LagiBossGrowthEffectTask*>(s.beginGrowthEffect(&p));assert(e);p.growthEffect=e;ov.m18_dragon=nullptr;
-    LagiBossGrowthEffectTask::Update(e);assert(p.timeline.fault && e->task->finished && e->task->children.empty());
+    p.effectCompleted=false;failEvery=0;auto* e=static_cast<LagiBossGrowthEffectTask*>(s.beginGrowthEffect(&p));assert(e);p.growthEffect=e;ov.m18_dragon=nullptr;
+    LagiBossGrowthEffectTask::Update(e);assert(p.timeline.fault && !p.effectCompleted && e->task->finished && e->task->children.empty());
     retire(e->task);pt.children.clear();p.growthEffect=nullptr;assert(!s.beginGrowthEffect(&p));
     linked.clear();activeBossGrowthParent=nullptr;
 }
