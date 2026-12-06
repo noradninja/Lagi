@@ -31,6 +31,15 @@ int main(int argc,char** argv){
                 for(unsigned k=0;k<3;++k){auto av=e021MorphSigned(d.longword(a.pose+n*36+k*4)),bv=e021MorphSigned(d.longword(b.pose+n*36+k*4));auto v=av*std::int64_t(65536-t)+bv*std::int64_t(t);assert(out.localTranslation[n][k]==(n?(v>=0?v/65536:-((-v+65535)/65536)):0));}
             }
         }
+        // Each successive EPK actor starts at the authored template shape.
+        E021MorphFrame initial;assert(blendE021Morph(actor,tex,d,desc,0,initial)&&initial.mesh==Bytes(actor.data,actor.data+actor.size));
+        // A nominal 30Hz schedule ends at the EPK deletion boundary, not at
+        // an invented final blend tick. The incoming actor owns the endpoint.
+        E021MorphClock lifetime;const unsigned callback=starts[i]+2;
+        assert(lifetime.start((6900-callback)/2));std::vector<unsigned> liveWeights;
+        for(unsigned f=callback;f<ends[i];f+=2)assert(lifetime.update(desc,false,(6900-f)/2,0,[&](unsigned t){liveWeights.push_back(t);return true;},[]{}));
+        constexpr unsigned count[]={48,38,38,0},last[]={61603,60620,60620,0};
+        assert(liveWeights.size()==count[i]);if(!liveWeights.empty())assert(liveWeights.back()==last[i]);
         // Actual threshold and duration: no blend in threshold-crossing update,
         // then initial zero, inclusive endpoint and hold. Final descriptor stays phase0.
         E021MorphClock clock;assert(clock.start(i==3?730:desc.threshold+1));unsigned sounds=0;std::vector<unsigned> blends;auto blend=[&](unsigned t){blends.push_back(t);return true;};auto sound=[&]{++sounds;};
