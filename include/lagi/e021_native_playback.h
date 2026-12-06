@@ -8,15 +8,30 @@ class E021NativePlayback {
     E021SceneReceipt receipt_;
     E021SceneToken entry_{}, streamToken_{};
     const void* stream_{};
+    bool childFault_{};
+    bool matches(E021SceneToken token) const {return token.owner&&token.owner==entry_.owner&&token.generation==entry_.generation;}
     bool owns(const void* owner) const {return owner&&owner==entry_.owner;}
     bool bound(const void* stream) const {return stream&&stream==stream_;}
 public:
     E021SceneToken begin(const void* owner){
-        auto t=receipt_.begin(owner);if(t.owner)entry_=t;return t;
+        auto t=receipt_.begin(owner);if(t.owner){entry_=t;childFault_=false;}return t;
     }
     E021ScenePhase phase() const {return receipt_.phase();}
     bool hasAttachedStream() const {return stream_!=nullptr;}
     E021SceneToken tokenForOwner(const void* owner) const {return owns(owner)?entry_:E021SceneToken{};}
+    // Capture only during synchronous E021 factory/script admission. The
+    // child stores this token; a later callback must never recapture it.
+    E021SceneToken captureForChild() const {return entry_;}
+    bool reportChildFault(E021SceneToken token){
+        if(!matches(token))return false;
+        childFault_=true;
+        receipt_.fail(token); // accepted remains immutable; owner sees the latch
+        return true;
+    }
+    bool reportUnexpectedChildLoss(E021SceneToken token){
+        return (phase()==E021ScenePhase::entering||phase()==E021ScenePhase::playing)&&reportChildFault(token);
+    }
+    bool hasChildFault(E021SceneToken token) const {return matches(token)&&childFault_;}
     bool canAttach(const void* owner) const {return owns(owner)&&phase()==E021ScenePhase::entering;}
     bool requestAttach(const void* owner){
         if(canAttach(owner))return true;
@@ -44,10 +59,10 @@ public:
     bool acceptScript(const void* owner){return owns(owner)&&receipt_.accept(entry_);}
     bool retire(E021SceneToken token){
         if(!receipt_.retire(token))return false;
-        entry_={};return true;
+        entry_={};childFault_=false;return true;
     }
 };
 // One process-wide receipt, shared by the generated town script/stream TUs.
-// Entry and retirement are intentionally not wired until the town owner exists.
+// The unpublished town owner is the only entry/retirement authority.
 inline E021NativePlayback e021NativePlayback;
 }

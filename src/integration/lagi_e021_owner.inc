@@ -24,7 +24,7 @@ void e021OwnerUpdate(townDebugTask2Function* parent){
     const auto audio=lagiE021AudioPhase(e021Owner.entry.token.generation);
     // A worker failure may arrive after script acceptance; the explicit abort
     // keeps that accepted receipt from becoming a successful module exit.
-    if(audio==lagi::E021AudioPhase::Failed||
+    if(lagi::e021NativePlayback.hasChildFault(e021Owner.entry.token)||audio==lagi::E021AudioPhase::Failed||
         ((e021Owner.entry.completed&lagi::e021EntryBit(lagi::E021EntryStage::Audio))&&!lagiE021AudioWorkerAvailable()))e021Owner.abort=true;
     const auto result=lagiServiceE021TownTeardown(parent,e021Owner.entry,e021Owner.exit,e021Owner.abort);
     if(result==R::Blocked){
