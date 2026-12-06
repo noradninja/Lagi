@@ -16,7 +16,7 @@ public:
     CanonicalDragonBundle& operator=(const CanonicalDragonBundle&)=delete;
     ~CanonicalDragonBundle(){reset();}
     bool prepare(const std::vector<std::uint8_t>& bytes,unsigned textureUnits){
-        if(bundle_ || bytes.empty())return false;
+        if(get() || bytes.empty())return false;
         raw_=bytes;
         bundle_.reset(new Bundle(raw_.data()));
         if(textureUnits)bundle_->setPatchFilePointers(textureUnits);
@@ -25,11 +25,18 @@ public:
     // Adopt only a fresh loadFile allocation before ANY decoder cache miss.
     // Lagi's native file loader allocates its backing bytes with new u8[].
     bool adoptFresh(Bundle* bundle){
-        if(bundle_ || !bundle || find(bundle) || !bundle->getRawBuffer())return false;
+        if(get() || !bundle || find(bundle) || !bundle->getRawBuffer())return false;
         adoptedRaw_.reset(bundle->getRawBuffer());bundle_.reset(bundle);
         next_=head_;head_=this;return true;
     }
-    Bundle* get()const{return bundle_.get();}
+    // Track decoder allocations without taking the bundle or backing bytes.
+    // Register before the first decode; reset only immediately before the
+    // external owner destroys the wrapper (its cache keys become invalid).
+    bool borrowFresh(Bundle* bundle){
+        if(get() || !bundle || find(bundle) || !bundle->getRawBuffer())return false;
+        borrowed_=bundle;next_=head_;head_=this;return true;
+    }
+    Bundle* get()const{return bundle_?bundle_.get():borrowed_;}
     static void recordModel(Bundle* b,Model* m){if(auto* o=find(b))remember(o->models_,m);}
     static void recordHierarchy(Bundle* b,Node* n){if(auto* o=find(b))remember(o->roots_,n);}
     static void recordPose(Bundle* b,Pose* p){if(auto* o=find(b))remember(o->poses_,p);}
@@ -37,7 +44,7 @@ public:
     // Only call at a proven consumer-lifetime boundary. The native caches
     // contain non-owning pointer values and must not be read during reset.
     void reset(){
-        if(!bundle_)return;
+        if(!get())return;
         auto** link=&head_;while(*link && *link!=this)link=&(*link)->next_;
         if(*link)*link=next_;
         next_=nullptr;
@@ -46,11 +53,11 @@ public:
         for(auto* m:models_)destroyModel(m);
         for(auto* n:roots_)destroyTree(n);
         animations_.clear();poses_.clear();models_.clear();roots_.clear();
-        bundle_.reset();raw_.clear();adoptedRaw_.reset();
+        bundle_.reset();raw_.clear();adoptedRaw_.reset();borrowed_=nullptr;
     }
 private:
     static CanonicalDragonBundle* find(Bundle* b){
-        for(auto* o=head_;o;o=o->next_)if(o->bundle_.get()==b)return o;
+        for(auto* o=head_;o;o=o->next_)if(o->get()==b)return o;
         return nullptr;
     }
     template<class T>static void remember(std::vector<T*>& entries,T* p){
@@ -69,6 +76,7 @@ private:
     std::vector<std::uint8_t> raw_;
     std::unique_ptr<std::uint8_t[]> adoptedRaw_;
     std::unique_ptr<Bundle> bundle_;
+    Bundle* borrowed_{};
     std::vector<Model*> models_;
     std::vector<Node*> roots_;
     std::vector<Pose*> poses_;

@@ -24,7 +24,7 @@ struct E021TownTeardownServices {
     bool queueRetire(bool success){return lagiQueueE021RetireAudio(entry.token.generation,success);}
     bool releaseResources(){
         using Stage=lagi::E021EntryStage;
-        if(!childrenUnlinked()||gCurrentTownOverlay!=entry.overlay||gCutsceneTask||
+        if(!childrenUnlinked()||!lagi::e021DecodedBundles.empty()||gCurrentTownOverlay!=entry.overlay||gCutsceneTask||
             lagi::tasks::find_linked_work_area_task(currentResTask)||lagi::tasks::find_linked_work_area_task(twnMainLogicTask)||
             lagi::tasks::find_linked_work_area_task(cameraTaskPtr)||lagi::tasks::find_linked_work_area_task(townVar0))return false;
         const bool dramOwned=entry.dram&&entry.dram!=entry.previousDram;

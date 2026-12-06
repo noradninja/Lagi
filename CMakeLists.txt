@@ -3679,6 +3679,12 @@ ${source_text}")
   endif()
   string(REPLACE "${deleter_owner_guard}"
    "pThis->mC >= 0 && static_cast<size_t>(pThis->mC) < dramAllocatorEnd.size() && dramAllocatorEnd[pThis->mC].mC_fileBundle == pThis" source_text "${source_text}")
+  if(LAGI_BATTLE_NATIVE_BUILD)
+   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_e021_decoded_cache.cmake" "${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_e021_playback.cmake")
+   include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_e021_playback.cmake")
+   include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_e021_decoded_cache.cmake")
+   lagi_adapt_e021_npc_cache("${source_text}" source_text)
+  endif()
  elseif(relative_path STREQUAL "town/e014/twn_e014.cpp" AND LAGI_BATTLE_NATIVE_BUILD)
   set(source_text "extern \"C\" void lagiSetE011FatalStage(const char*);\n${source_text}")
   foreach(e014_stage IN ITEMS "initDramAllocator(pThis, townBuffer, sizeof(townBuffer), listOfFilesToLoad);" "initVdp1Ram(pThis, 0x25C18800, 0x63800);" "registerNpcs(gTWN_E014->mTownSetups, gTWN_E014->getSaturnPtr(0x605414c), arg);" "startScriptTask(pThis);" "startE014BackgroundTask(pThis);" "startMainLogic(pThis);" "startCameraTask(pThis);")
@@ -6456,6 +6462,9 @@ void pauseCutscene]=]
    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_e021_actor_admission.cmake")
    include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_e021_actor_admission.cmake")
    lagi_adapt_e021_actor_admission("${source_text}" source_text)
+   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_e021_decoded_cache.cmake")
+   include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_e021_decoded_cache.cmake")
+   lagi_adapt_e021_actor_cache("${source_text}" source_text)
   endif()
 
   # Validate this generated-source bridge as one unit so future upstream edits

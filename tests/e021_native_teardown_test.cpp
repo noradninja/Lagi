@@ -27,6 +27,7 @@ static P audio;
 static std::uint64_t gen;
 static unsigned closes{},queues{},dramPops{},vdpPops{},projections{},grids{};
 static bool completed{};
+namespace lagi {static std::vector<int> e021DecodedBundles;}
 namespace lagi::tasks{s_task* find_linked_work_area_task(const void* a){if(a==&owner)return &root;if(a==&foreign)return &other;if(root.m4_pSubTask&&(a==&script||a==&mainLogic||a==&camera||a==&grid))return &child1;return nullptr;}}
 bool lagiQuiesceE021Cutscene(s_workArea* p){assert(p==&owner&&(!root.m4_pSubTask||(child1.paused&&child2.paused)));if(!closeReady)return false;++closes;return true;}
 P lagiE021AudioPhase(std::uint64_t g){assert(g==gen);return audio;}
@@ -67,6 +68,7 @@ int main(){
     dramAllocatorHead=&foreignDram;assert(tick()==R::Blocked&&!dramPops&&!vdpPops);dramAllocatorHead=&newDram;
     vdp1AllocatorHead=&foreignVdp1;assert(tick()==R::Blocked&&!dramPops&&!vdpPops);vdp1AllocatorHead=&newVdp1;
     dramAllocatorEnd[4].m8_refcount=1;assert(tick()==R::Blocked&&!dramPops&&!vdpPops);dramAllocatorEnd[4].m8_refcount=0;
+    lagi::e021DecodedBundles.push_back(1);assert(tick()==R::Blocked&&!dramPops&&!vdpPops);lagi::e021DecodedBundles.clear();
     assert(tick()==R::Waiting&&dramPops==1&&vdpPops==1&&projections==1&&grids==1);
     assert(gCurrentTownOverlay==&previous&&dramAllocatorHead==&oldDram&&vdp1AllocatorHead==&oldVdp1&&!currentResTask&&!twnMainLogicTask&&!cameraTaskPtr&&!townVar0);
     assert(tick()==R::Succeeded&&tick()==R::Succeeded&&e021NativePlayback.phase()==E021ScenePhase::idle&&!root.finished);

@@ -30,5 +30,6 @@
 #include "kernel/graphicalObject.h"
 #include "kernel/fileBundle.h"
 #include "lagi_e021_entry.inc"
+#include "lagi/native_e021_bundle_cache.h"
 #include "lagi_e021_teardown.inc"
 #include "lagi_e021_owner.inc"
