@@ -6836,6 +6836,11 @@ static s32 lagiCampRandomChoice(s32 limit)
    message(FATAL_ERROR "Excavation VDP2 pattern endian adapter did not apply")
   endif()
  elseif(relative_path STREQUAL "town/townMainLogic.cpp")
+  if(LAGI_BATTLE_NATIVE_BUILD)
+   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_e021_main_logic.cmake")
+   include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_e021_main_logic.cmake")
+   lagi_adapt_e021_main_logic("${source_text}" source_text)
+  endif()
   string(REPLACE
    "#include \"lagi/lagi_azel_upstream_prelude.h\""
    "#include \"lagi/lagi_azel_upstream_prelude.h\"\n#include \"lagi/lagi_render_bridge.h\""
