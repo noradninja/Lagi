@@ -17,7 +17,7 @@ struct LagiE021StreamActor {
 };
 // Typed publication at the EPK default-actor construction boundary. Only
 // E021 entities0/1 are admitted. No guesses about a work area's C++ layout.
-void lagiPublishE021StreamActor(sStreamingFile* stream,unsigned entity,s_workArea* owner,
+bool lagiPublishE021StreamActor(sStreamingFile* stream,unsigned entity,s_workArea* owner,
     s_3dModel* model,const std::uint8_t* bytes,std::size_t modelBytes,std::size_t textureBytes,unsigned textureUnits);
 void lagiForgetE021StreamActor(s_workArea* owner);
 bool lagiQueryE021StreamActor(unsigned entity,LagiE021StreamActor& out);

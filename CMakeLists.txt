@@ -6453,6 +6453,9 @@ void pauseCutscene]=]
    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_e021_stream_header.cmake")
    include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_e021_stream_header.cmake")
    lagi_adapt_e021_stream_header("${source_text}" source_text)
+   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_e021_actor_admission.cmake")
+   include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_e021_actor_admission.cmake")
+   lagi_adapt_e021_actor_admission("${source_text}" source_text)
   endif()
 
   # Validate this generated-source bridge as one unit so future upstream edits

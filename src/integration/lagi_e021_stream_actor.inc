@@ -17,13 +17,13 @@ bool e021ActorMatches(const LagiE021StreamActor& a,const LagiE021StreamActor& b)
     return a.serial&&a.serial==b.serial&&a.stream==b.stream&&a.owner==b.owner&&a.task==b.task&&a.model==b.model&&a.entity==b.entity;
 }
 }
-void lagiPublishE021StreamActor(sStreamingFile* stream,unsigned entity,s_workArea* owner,
+bool lagiPublishE021StreamActor(sStreamingFile* stream,unsigned entity,s_workArea* owner,
     s_3dModel* model,const std::uint8_t* bytes,std::size_t modelBytes,std::size_t textureBytes,unsigned textureUnits){
     if(entity>=2||!bytes||modelBytes!=15964||(textureBytes!=13440&&textureBytes!=13472)||
-       textureUnits>0xffff||textureBytes>0x80000-textureUnits*8u)return;
+       textureUnits>0xffff||textureBytes>0x80000-textureUnits*8u)return false;
     LagiE021StreamActor a{stream,owner,lagi::tasks::find_linked_work_area_task(owner),model,bytes,modelBytes,textureBytes,textureUnits,entity,++e021ActorSerial};
-    if(!e021ActorCurrent(a))return;
-    e021ActorRecords[entity]={a,nullptr,nullptr};
+    if(!e021ActorCurrent(a))return false;
+    e021ActorRecords[entity]={a,nullptr,nullptr};return true;
 }
 void lagiForgetE021StreamActor(s_workArea* owner){
     for(auto& r:e021ActorRecords)if(r.actor.owner==owner)r={};
