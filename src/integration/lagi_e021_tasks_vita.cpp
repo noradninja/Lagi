@@ -23,3 +23,4 @@
 #include "lagi_e021_morph_task.inc"
 #include "lagi_e021_audio_script.inc"
 #include "lagi_e021_startup_audio.inc"
+#include "lagi_e021_bindings.inc"
