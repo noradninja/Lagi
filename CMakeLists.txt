@@ -6431,6 +6431,12 @@ void pauseCutscene]=]
 void pauseCutscene]=]
    source_text "${source_text}")
 
+  if(LAGI_BATTLE_NATIVE_BUILD)
+   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_e021_playback.cmake")
+   include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_e021_playback.cmake")
+   lagi_adapt_e021_playback("${source_text}" source_text)
+  endif()
+
   # Validate this generated-source bridge as one unit so future upstream edits
   # fail configuration rather than silently reverting to desktop/stub behavior.
   string(REGEX MATCHALL
@@ -6860,6 +6866,11 @@ static s32 lagiCampRandomChoice(s32 limit)
    "if (graphicEngineStatus.m4514.m0_inputDevices[0].m0_current.m8_newButtonDown & 2)"
    source_text "${source_text}")
  elseif(relative_path STREQUAL "town/townScript.cpp")
+  if(LAGI_BATTLE_NATIVE_BUILD)
+   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_e021_playback.cmake")
+   include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_e021_playback.cmake")
+   lagi_adapt_e021_termination("${source_text}" source_text)
+  endif()
   # On an unsupported authored opcode, retain the exact Saturn script cursor
   # and result in the synchronous Vita fatal trace before the existing assert.
   # No interpreter behavior or error handling is changed.
