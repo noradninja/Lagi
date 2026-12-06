@@ -30,3 +30,4 @@
 #include "kernel/graphicalObject.h"
 #include "kernel/fileBundle.h"
 #include "lagi_e021_entry.inc"
+#include "lagi_e021_teardown.inc"
