@@ -1,4 +1,5 @@
 #include "lagi/e021_morph.h"
+#include "lagi/e021_native_playback.h"
 #include "lagi/native_e021_stream_actor.h"
 #include "kernel/graphicalObject.h"
 #include "kernel/fileBundle.h"
@@ -8,6 +9,7 @@
 namespace {
 struct E021MorphTask final:s_workAreaTemplate<E021MorphTask>{
     sTownOverlay* overlay{};
+    lagi::E021SceneToken token{};
     LagiE021StreamActor actor;
     lagi::E021MorphDescriptor descriptor;
     lagi::E021MorphClock clock;
@@ -76,6 +78,7 @@ struct E021MorphTask final:s_workAreaTemplate<E021MorphTask>{
         const auto axis=self->actor.model->m2C_poseData[p.soundBone].mC_rotation[2].asS32();
         const bool done=townIsCutsceneDone()!=0;
         if(!self->clock.update(p,done,done?0:townGetCutsceneHalfPosition(),axis,[&](unsigned t){return self->blend(t);},[]{playSystemSoundEffect(0x0b);})){
+            lagi::e021NativePlayback.reportChildFault(self->token);
             lagi::platform::logging::writef("[E021] streamed morph update rejected\n");self->getTask()->markFinished();
         }
     }
@@ -105,6 +108,8 @@ s32 e021StartMorph(s32 address){
     if(slot.mFileName!="DRAGONM1.MCB"||slot.m4_fileSize!=101388||!e021Linked(owner)||owner->m8>=0||owner->mA>=0||!owner->m0_fileBundle||owner->m4_vd1Allocation)return -1;
     const auto* raw=owner->m0_fileBundle->getRawBuffer();if(!raw)return -1;
     auto* task=createSubTask<E021MorphTask>(actor.owner);
+    if(!task)return -1;
+    task->token=lagi::e021NativePlayback.captureForChild();
     task->overlay=overlay;task->descriptor=p;task->actor=actor;
     lagi::tasks::register_work_area_disposer(task,[](void* area){delete static_cast<E021MorphTask*>(area);});
     if(!task->prepare(actor,p,raw)||!lagiClaimE021StreamDraw(actor,task)){task->getTask()->markFinished();return -1;}

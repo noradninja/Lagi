@@ -1,6 +1,7 @@
 // E021060582B2/060581FC/060582A2. Resource-copy child of the scene's
 // slot2 NPC file owner. The future dispatcher must admit that owner first.
 #include "lagi/e021_effect_sprite.h"
+#include "lagi/e021_native_playback.h"
 #include "kernel/graphicalObject.h"
 #include "kernel/vdp1Allocator.h"
 namespace {
@@ -17,18 +18,23 @@ struct E021SpriteTask final:s_workAreaTemplateWithCopy<E021SpriteTask>{
     sTownOverlay* overlay{};
     npcFileDeleter* owner{};
     sCutsceneTask* stream{};
+    lagi::E021SceneToken token{};
     lagi::E021SpritePlan plan;
     lagi::E021SpriteClock clock;
     static bool live(E021SpriteTask* self){
         if(e021SceneLive(self->owner,self->overlay)&&e021EffectResourceOwner()==self->owner&&
            self->m0_fileBundle==self->owner->m0_fileBundle&&self->m4_vd1Allocation==self->owner->m4_vd1Allocation&&
            (!gCutsceneTask||gCutsceneTask==self->stream))return true;
+        lagi::e021NativePlayback.reportUnexpectedChildLoss(self->token);
         self->getTask()->markFinished();return false;
     }
     static void Update(E021SpriteTask* self){
         if(!live(self))return;
         bool done=!e021Linked(gCutsceneTask)||townIsCutsceneDone()!=0;
-        if(!self->clock.update(self->plan,done,done?0:townGetCutsceneHalfPosition())||self->clock.finished)self->getTask()->markFinished();
+        if(!self->clock.update(self->plan,done,done?0:townGetCutsceneHalfPosition())){
+            lagi::e021NativePlayback.reportChildFault(self->token);self->getTask()->markFinished();return;
+        }
+        if(self->clock.finished)self->getTask()->markFinished();
     }
     static void Draw(E021SpriteTask* self){
         if(self->getTask()->isFinished()||!live(self)||!self->clock.phase)return;
@@ -70,6 +76,8 @@ s_workArea* lagiCreateE021SpriteEffect(sTownOverlay* overlay,u32 address){
     if(!lagi::decodeE021Sprite(lagi::E021Bytes{overlay->m_data,overlay->m_dataSize,overlay->m_base},address,e021EffectTextureBytes,plan))return nullptr;
     lagi::E021SpriteClock clock;if(!clock.start(townGetCutsceneHalfPosition(),plan.repeat))return nullptr;
     auto* task=createSubTaskWithCopy<E021SpriteTask>(owner);
+    if(!task)return nullptr;
+    task->token=lagi::e021NativePlayback.captureForChild();
     task->owner=owner;task->overlay=overlay;task->stream=gCutsceneTask;task->plan=std::move(plan);task->clock=clock;
     lagi::tasks::register_work_area_disposer(task,[](void* area){delete static_cast<E021SpriteTask*>(area);});
     return task;

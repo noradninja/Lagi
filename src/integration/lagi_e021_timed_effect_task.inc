@@ -1,19 +1,25 @@
 // Original 060581DC allocates the scheduler under currentResTask (06052650).
 // The actual effect children are instead owned by resource slot2.
 #include "lagi/e021_timed_effects.h"
+#include "lagi/e021_native_playback.h"
 namespace {
 struct E021TimedEffectTask;
 E021TimedEffectTask* e021TimedEffects{};
 struct E021TimedEffectTask final:s_workAreaTemplate<E021TimedEffectTask>{
     sTownOverlay* overlay{};s_workArea* owner{};npcFileDeleter* resource{};sCutsceneTask* stream{};
+    lagi::E021SceneToken token{};
     std::vector<lagi::E021TimedEffect> rows;lagi::E021TimedEffectCursor cursor;bool faulted{};
     static void Update(E021TimedEffectTask* self){
         if(!e021SceneLive(self->owner,self->overlay)||currentResTask!=self->owner||
            e021EffectResourceOwner()!=self->resource||(gCutsceneTask&&gCutsceneTask!=self->stream)){
+            lagi::e021NativePlayback.reportUnexpectedChildLoss(self->token);
             self->getTask()->markFinished();return;
         }
         const bool done=!e021Linked(gCutsceneTask)||townIsCutsceneDone()!=0;
-        if(done){self->getTask()->markFinished();return;}
+        if(done){
+            if(self->cursor.index!=self->rows.size())lagi::e021NativePlayback.reportChildFault(self->token);
+            self->getTask()->markFinished();return;
+        }
         if(self->faulted)return; // retain failed receipt; never advance or replay children
         if(!self->cursor.update(self->rows,false,townGetCutsceneHalfPosition(),[&](const auto& row){
             if(row.factory==0x060582b2)return lagiCreateE021SpriteEffect(self->overlay,row.descriptor)!=nullptr;
@@ -21,6 +27,7 @@ struct E021TimedEffectTask final:s_workAreaTemplate<E021TimedEffectTask>{
             return false;
         })){
             self->faulted=true;
+            lagi::e021NativePlayback.reportChildFault(self->token);
             lagi::platform::logging::writef("[E021] timed effect dispatch rejected at row %u\n",unsigned(self->cursor.index));
             return;
         }
@@ -43,6 +50,8 @@ s32 e021StartTimedEffects(s32 address){
         else{lagi::E021ModelEffectPlan p;if(!lagi::decodeE021ModelEffect(prg,row.descriptor,p)||!lagi::preflightE021EffectModel(mcb,e021EffectTextureBytes,p))return -1;}
     }
     auto* task=createSubTask<E021TimedEffectTask>(currentResTask);
+    if(!task)return -1;
+    task->token=lagi::e021NativePlayback.captureForChild();
     task->overlay=overlay;task->owner=currentResTask;task->resource=resource;task->stream=gCutsceneTask;task->rows=std::move(rows);
     e021TimedEffects=task;
     lagi::tasks::register_work_area_disposer(task,[](void* area){auto* t=static_cast<E021TimedEffectTask*>(area);if(e021TimedEffects==t)e021TimedEffects=nullptr;delete t;});

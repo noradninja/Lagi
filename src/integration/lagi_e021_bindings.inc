@@ -1,5 +1,6 @@
 #include "lagi/e021_binding_contract.h"
 #include "lagi/e021_scene_preflight.h"
+#include "lagi_e021_fault_bindings.inc"
 extern sKernelScriptFunctions gKernelScriptFunctions;
 bool lagiAssembleE021ScriptFunctions(sTownOverlay& overlay){
     if(overlay.m_name!="TWN_E021.PRG")return false;
@@ -13,6 +14,7 @@ bool lagiAssembleE021ScriptFunctions(sTownOverlay& overlay){
     lagiBindE021MorphScriptFunctions(candidate);
     lagiBindE021AudioScriptFunctions(candidate);
     if(!lagi::validateE021Bindings(gKernelScriptFunctions,candidate,records))return false;
+    e021InstallFaultGuards(candidate);
     overlay.overlayScriptFunctions=std::move(candidate);
     return true;
 }
