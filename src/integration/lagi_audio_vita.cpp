@@ -185,7 +185,8 @@ enum class AudioEventType : std::uint8_t {
     CddaStop,
     E021ExitRamp,
     E021Prepare,
-    E021StartSound
+    E021StartSound,
+    E021Retire
 };
 
 struct AudioEvent {
@@ -194,6 +195,7 @@ struct AudioEvent {
     s32 b = 0;
     s32 c = 0;
     s32 d = 0;
+    std::uint32_t generation = 0; // E021 events only
 };
 
 constexpr unsigned kAudioEventCapacity = 256;
@@ -1197,6 +1199,8 @@ void worker_pop_sequence(s32 replay)
         saved.sequence,g_sequenceStack.index,int(g_resumeAfterLoad));
 }
 
+#include "lagi_e021_audio_worker.inc"
+
 void process_audio_events()
 {
     AudioEvent event{};
@@ -1229,29 +1233,10 @@ void process_audio_events()
                 PendingSound{event.a, event.b, event.c, event.d});
             break;
         case AudioEventType::E021Prepare:
-            // Single accepted event preserves the original stop/load pair
-            // without a partial producer enqueue when the queue is full.
-            lagi::prepareE021AudioBanks(g_sequenceNumber,[](int seq,int mode){worker_load_banks(seq,mode);});
-            break;
         case AudioEventType::E021StartSound:
-            if(g_sequenceNumber==0x0a && g_loadingState<0 && g_scspInitialized){
-                service_pending_sounds();
-                if(!lagi::startE021AudioSound(true,[](int id){return find_active_sound(id);},
-                    [](int id,int bank,int volume,int arg){submit_sound_request(PendingSound{id,bank,volume,arg});}))
-                    lagi::platform::logging::writef("[E021] startup sound100 route unavailable\n");
-            }else lagi::platform::logging::writef("[E021] startup sound100 worker not ready\n");
-            break;
         case AudioEventType::E021ExitRamp:
-            // Only the worker owns driver commands. Finish earlier logical
-            // SFX requests before the authored raw physical-slot ramp.
-            if(g_sequenceNumber==0x0a && g_loadingState<0 && g_scspInitialized){
-                service_pending_sounds();
-                lagi::emitE021ExitRamp(event.a,[](int type,int slot,int target,int duration){
-                    queue_command(static_cast<u8>(type),static_cast<u8>(slot),static_cast<u8>(target),static_cast<u8>(duration));
-                });
-            }else{
-                lagi::platform::logging::writef("[E021] exit ramp rejected by worker: sequence not ready\n");
-            }
+        case AudioEventType::E021Retire:
+            execute_e021_audio_event(event);
             break;
         case AudioEventType::FadeAll:
             worker_fade_all();
@@ -1316,6 +1301,7 @@ int audio_worker_thread(SceSize, void*)
         lagi_dsp_service_pending(&SCSP.DSP);
 
         g_cutscenePCM.service();
+        service_e021_audio_ack();
         const auto serviceUs = sample ? sceKernelGetSystemTimeWide() : 0;
         if (!lagi::audio::movieOwnsOutput.load(std::memory_order_acquire) &&
             ((g_gameplayRenderEnabled && g_sequence) || g_cutscenePCM.active() || g_cdda.active())) {
@@ -1546,35 +1532,7 @@ void loadSoundBanks(s8 musicNumber, s8 mode)
     push_audio_event(event);
 }
 
-bool lagiQueueE021PrepareAudio()
-{
-    if(!g_audioWorkerRunning.load(std::memory_order_acquire))return false;
-    AudioEvent event{};event.type=AudioEventType::E021Prepare;
-    return push_audio_event(event);
-}
-
-lagi::E021AudioReadiness lagiE021AudioReadiness()
-{
-    using State=lagi::E021AudioReadiness;
-    if(!g_audioWorkerRunning.load(std::memory_order_acquire))return State::Failed;
-    if(g_pendingSequenceEvents.load(std::memory_order_acquire)!=0 || !isSoundLoadingFinished())return State::Waiting;
-    return g_readySoundSequence.load(std::memory_order_acquire)==0x0a?State::Ready:State::Failed;
-}
-
-bool lagiQueueE021StartSound()
-{
-    if(lagiE021AudioReadiness()!=lagi::E021AudioReadiness::Ready)return false;
-    AudioEvent event{};event.type=AudioEventType::E021StartSound;
-    return push_audio_event(event);
-}
-
-bool lagiQueueE021ExitRamp(int duration)
-{
-    if(duration!=2 || !g_audioWorkerRunning.load(std::memory_order_acquire) ||
-       !isSoundLoadingFinished() || g_readySoundSequence.load(std::memory_order_acquire)!=0x0a)return false;
-    AudioEvent event{};event.type=AudioEventType::E021ExitRamp;event.a=duration;
-    return push_audio_event(event);
-}
+#include "lagi_e021_audio_producer.inc"
 
 void playPCM(p_workArea, u32 id)
 {

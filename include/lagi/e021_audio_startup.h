@@ -1,6 +1,6 @@
 #pragma once
+#include "lagi/e021_audio_fence.h"
 namespace lagi {
-enum class E021AudioReadiness {Waiting,Ready,Failed};
 // MAIN06054014: selection, not playback readiness, controls bank changes.
 template<class Load>void prepareE021AudioBanks(int selected,Load load){
     if(selected!=0x0a){load(-1,0);load(0x0a,0);}
@@ -13,11 +13,13 @@ template<class Find,class Play>bool startE021AudioSound(bool ready,Find find,Pla
     return find(100)>=0;
 }
 enum class E021StartupStep {Wait,Finish,Fault};
-template<class Find,class Queue>E021StartupStep e021StartupStep(E021AudioReadiness state,Find find,Queue queue){
-    if(state==E021AudioReadiness::Waiting)return E021StartupStep::Wait;
-    if(state==E021AudioReadiness::Failed)return E021StartupStep::Fault;
-    if(find(100)>=0)return E021StartupStep::Finish;
-    // Queue-full means nothing was accepted; retry only unaccepted requests.
-    return queue()?E021StartupStep::Finish:E021StartupStep::Wait;
+template<class Queue>E021StartupStep e021StartupStep(E021AudioPhase state,bool workerAvailable,Queue queue){
+    if(!workerAvailable)return E021StartupStep::Fault;
+    switch(state){
+    case E021AudioPhase::Preparing:case E021AudioPhase::Starting:return E021StartupStep::Wait;
+    case E021AudioPhase::Ready:queue();return E021StartupStep::Wait;
+    case E021AudioPhase::Started:return E021StartupStep::Finish;
+    default:return E021StartupStep::Fault;
+    }
 }
 }

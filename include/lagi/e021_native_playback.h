@@ -15,6 +15,7 @@ public:
         auto t=receipt_.begin(owner);if(t.owner)entry_=t;return t;
     }
     E021ScenePhase phase() const {return receipt_.phase();}
+    E021SceneToken tokenForOwner(const void* owner) const {return owns(owner)?entry_:E021SceneToken{};}
     bool canAttach(const void* owner) const {return owns(owner)&&phase()==E021ScenePhase::entering;}
     bool requestAttach(const void* owner){
         if(canAttach(owner))return true;

@@ -19,10 +19,13 @@ int main(int argc,char** argv){
     int active=-1;unsigned plays=0,attempts=0;auto find=[&](int id){assert(id==100);return active;};
     auto play=[&](int id,int bank,int vol,int arg){assert(id==100&&bank==1&&vol==127&&!arg);++plays;active=3;};
     assert(!startE021AudioSound(false,find,play)&&!plays);assert(startE021AudioSound(true,find,play)&&plays==1);assert(startE021AudioSound(true,find,play)&&plays==1);
-    active=-1;auto reject=[&]{++attempts;return false;};auto queue=[&]{++attempts;return true;};
-    for(int i=0;i<100;++i)assert(e021StartupStep(E021AudioReadiness::Waiting,find,queue)==E021StartupStep::Wait);
-    assert(e021StartupStep(E021AudioReadiness::Failed,find,queue)==E021StartupStep::Fault&&!attempts);
-    for(int i=0;i<100;++i)assert(e021StartupStep(E021AudioReadiness::Ready,find,reject)==E021StartupStep::Wait);
-    assert(e021StartupStep(E021AudioReadiness::Ready,find,queue)==E021StartupStep::Finish&&attempts==101);
-    active=2;assert(e021StartupStep(E021AudioReadiness::Ready,find,queue)==E021StartupStep::Finish&&attempts==101);
+    using P=E021AudioPhase;
+    auto reject=[&]{++attempts;return false;};auto queue=[&]{++attempts;return true;};
+    for(int i=0;i<100;++i)assert(e021StartupStep(P::Preparing,true,queue)==E021StartupStep::Wait);
+    assert(e021StartupStep(P::Failed,true,queue)==E021StartupStep::Fault&&!attempts);
+    assert(e021StartupStep(P::Ready,false,queue)==E021StartupStep::Fault&&!attempts);
+    for(int i=0;i<100;++i)assert(e021StartupStep(P::Ready,true,reject)==E021StartupStep::Wait);
+    assert(e021StartupStep(P::Ready,true,queue)==E021StartupStep::Wait&&attempts==101);
+    for(int i=0;i<100;++i)assert(e021StartupStep(P::Starting,true,queue)==E021StartupStep::Wait);
+    assert(e021StartupStep(P::Started,true,queue)==E021StartupStep::Finish&&attempts==101);
 }
