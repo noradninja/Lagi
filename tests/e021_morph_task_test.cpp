@@ -55,10 +55,12 @@ int main(int argc,char** argv){
     assert(argc==4);auto prg=read(argv[1]),epk=read(argv[3]);Bundle templates{read(argv[2])};overlay.m_data=prg.data();overlay.m_dataSize=prg.size();stream.m0=&data;linked[&stream]=&stream.task;linked[&resource]=&resource.task;resource.m0_fileBundle=&templates;dramAllocatorEnd[4]={"DRAGONM1.MCB",101388,&resource};
     sKernelScriptFunctions functions;lagiBindE021MorphScriptFunctions(functions);auto start=functions.m_oneArg.at(0x06059258).func;
     constexpr unsigned offsets[]={0x2bc,0x2323bc,0x3557d8,0x4182f8};lagi::E021Bytes e{epk.data(),epk.size(),0};
+    int sceneOwner;
     for(unsigned i=0;i<4;++i){
+        auto token=lagi::e021NativePlayback.begin(&sceneOwner);assert(token.owner);
         unsigned off=offsets[i],split=e.longword(off+8),size=e.longword(off);Bundle actorBytes{{epk.begin()+off+16,epk.begin()+off+split}};const auto original=actorBytes.bytes;
         s_workArea owner;s_3dModel model;model.m0_pOwnerTask=&owner;model.m4_pModelFile=&actorBytes;linked[&owner]=&owner.task;data.mC8_cutsceneEntities[i%2]={1,&owner,&model};
-        lagiPublishE021StreamActor(&data,i%2,&owner,&model,actorBytes.bytes.data(),actorBytes.bytes.size(),size-split,0x4000);
+        assert(lagiPublishE021StreamActor(&data,i%2,&owner,&model,actorBytes.bytes.data(),actorBytes.bytes.size(),size-split,0x4000));
         unsigned addr=0x06060d40+24*i;
         lagi::E021MorphDescriptor desc;assert(lagi::decodeE021MorphDescriptor({prg.data(),prg.size(),overlay.m_base},addr,desc));half=i==3?730:desc.threshold+1;
         assert(start(addr+1)==-1&&!allocated);assert(start(addr)==0);auto* child=static_cast<E021MorphTask*>(npcData0.m70_npcPointerArray[8].workArea);assert(child&&allocated==32&&lagiE021StreamDrawClaimed(&owner)&&start(addr)==-1);
@@ -69,7 +71,12 @@ int main(int argc,char** argv){
             assert(child->clock.phase==2);lagi::E021MorphFrame expected;assert(lagi::blendE021Morph(child->source(),size-split,child->targets(),desc,65536,expected));assert(child->translation==expected.localTranslation);
             lagi::E021Bytes result{expected.mesh.data(),expected.mesh.size(),0};for(unsigned n=0;n<32;++n){auto& m=*child->meshes[n];const auto& l=child->layout.meshes[n];assert(m.m0_radius.asS32()==lagi::e021MorphSigned(result.longword(l.radius)));for(unsigned v=0;v<l.vertexCount;++v)for(unsigned k=0;k<3;++k)assert(m.m8_vertices[v][k]==lagi::e021MorphWord(result.word(l.vertexOffset+v*6+k*2)));for(unsigned q=0;q<l.quads.size();++q){assert(m.mC_Quads[q].src==0x4000+result.word(l.quads[q]+16)&&m.mC_Quads[q].color==0x4000+result.word(l.quads[q]+14));for(unsigned v=0;v<4;++v)for(unsigned k=0;k<3;++k)assert(m.mC_Quads[q].m14_extraData[v].m0_normals[k]==lagi::e021MorphWord(result.word(l.quads[q]+20+v*6+k*2)));}}
         }
-        draw();assert(actorBytes.bytes==original&&!logs);owner.task.finished=true;E021MorphTask::Update(child);assert(child->task.finished&&!lagiE021StreamDrawClaimed(&owner));retire(&owner,child);lagiForgetE021StreamActor(&owner);linked.erase(&owner);assert(!allocated&&!npcData0.m70_npcPointerArray[8].workArea);
+        draw();assert(actorBytes.bytes==original&&!logs&&!lagi::e021NativePlayback.hasChildFault(token));
+        assert(child->token.generation==token.generation);
+        if(i==3){half+=2;E021MorphTask::Update(child);assert(child->task.finished&&logs==1&&lagi::e021NativePlayback.hasChildFault(token));}
+        owner.task.finished=true;E021MorphTask::Update(child);assert(child->task.finished&&!lagiE021StreamDrawClaimed(&owner));retire(&owner,child);lagiForgetE021StreamActor(&owner);linked.erase(&owner);assert(!allocated&&!npcData0.m70_npcPointerArray[8].workArea);
+        if(i!=3){assert(!lagi::e021NativePlayback.hasChildFault(token));assert(lagi::e021NativePlayback.cancel(token));}
+        assert(lagi::e021NativePlayback.retire(token));
     }
     assert(disposers.empty()&&retires>=128);
 }

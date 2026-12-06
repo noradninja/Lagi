@@ -26,14 +26,22 @@ int main(int argc,char** argv){
     assert(argc==2);std::ifstream f(argv[1],std::ios::binary);std::vector<u8> bytes(std::istreambuf_iterator<char>(f),{});overlay={bytes.data(),bytes.size(),0x06054000};
     sKernelScriptFunctions funcs;lagiBindE021PaletteScriptFunctions(funcs);auto start=funcs.m_oneArg.at(0x0605796e).func;
     assert(start(0)==-1&&!created);
+    int sceneOwner;
     for(unsigned address:{0x06061974u,0x06061a00u,0x06061a8cu,0x06061b18u,0x06061ba4u}){
+        auto token=lagi::e021NativePlayback.begin(&sceneOwner);assert(token.owner);
         half=200;copies=0;assert(start(address)==0);auto* t=static_cast<E021PaletteTask*>(created);auto* def=t->getTypedTaskDefinition();assert(!def->init&&!def->update&&def->draw&&!def->del);
         def->draw(t);assert(copies==1);const auto& first=t->plan.frames[0];assert(std::equal(bytes.begin()+(first.source-overlay.m_base),bytes.begin()+(first.source-overlay.m_base)+32,cram.begin()+t->plan.destination));
         for(int i=0;i<100;++i)def->draw(t);
         assert(copies==1);
         for(half=199;half>=0&&!t->task.finished;--half)def->draw(t);
         if(t->plan.oneShot)assert(copies==15&&t->task.finished);else{assert(copies>15&&!t->task.finished);townVar0=&foreign;def->draw(t);townVar0=&grid;assert(t->task.finished);}
+        assert(t->token.generation==token.generation);
+        assert(lagi::e021NativePlayback.hasChildFault(token)==!t->plan.oneShot);
         auto n=copies;def->draw(t);assert(copies==n);disposer(created);created=nullptr;disposer=nullptr;
+        if(lagi::e021NativePlayback.phase()!=lagi::E021ScenePhase::failed)assert(lagi::e021NativePlayback.cancel(token));
+        assert(lagi::e021NativePlayback.retire(token));
     }
-    half=100;assert(start(0x06061974)==0);auto* t=static_cast<E021PaletteTask*>(created);half=102;E021PaletteTask::Draw(t);assert(t->task.finished&&logs==1);disposer(created);
+    auto token=lagi::e021NativePlayback.begin(&sceneOwner);assert(token.owner);
+    half=100;assert(start(0x06061974)==0);auto* t=static_cast<E021PaletteTask*>(created);half=102;E021PaletteTask::Draw(t);assert(t->task.finished&&logs==1&&lagi::e021NativePlayback.hasChildFault(token));disposer(created);
+    assert(lagi::e021NativePlayback.retire(token));
 }

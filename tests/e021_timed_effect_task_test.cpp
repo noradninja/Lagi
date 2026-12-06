@@ -45,19 +45,28 @@ int main(int argc,char** argv){
     auto old=bundle.data[4];bundle.data[4]=0xff;assert(start(0x06060d3c)==-1);bundle.data[4]=old;
     assert(!creates&&disposers.empty());
     std::vector<lagi::E021TimedEffect> expected;assert(lagi::decodeE021TimedEffects({prg.data(),prg.size(),overlay.m_base},0x06060d3c,expected));
+    int sceneOwner;
+    auto begin=[&](){auto token=lagi::e021NativePlayback.begin(&sceneOwner);assert(token.owner);return token;};
+    auto token=begin();
     for(int stride:{1,2,16,32,3450}){
         half=3450;attempts=0;dispatched.clear();assert(start(0x06060d3c)==0);assert(start(0x06060d3c)==-1);
         auto* t=e021TimedEffects;
         for(;half>=0&&!t->task.finished;half-=stride){E021TimedEffectTask::Update(t);assert(!t->faulted);for(unsigned i=0;i<dispatched.size();++i)assert((dispatched[i]==std::pair<u32,u32>{expected[i].descriptor,expected[i].factory}));}
         half=0;E021TimedEffectTask::Update(t);assert(t->task.finished&&dispatched.size()==208);retire();
     }
+    assert(!lagi::e021NativePlayback.hasChildFault(token));assert(lagi::e021NativePlayback.cancel(token)&&lagi::e021NativePlayback.retire(token));
+    token=begin();
     half=3450;attempts=0;dispatched.clear();rejectAt=12;assert(start(0x06060d3c)==0);half=0;auto* t=e021TimedEffects;E021TimedEffectTask::Update(t);
+    assert(t->token.generation==token.generation&&lagi::e021NativePlayback.hasChildFault(token));
     assert(t->faulted&&t->cursor.index==12&&attempts==13&&dispatched.size()==12&&logs==1);
     for(unsigned i=0;i<100;++i)E021TimedEffectTask::Update(t);
     assert(attempts==13&&logs==1&&!t->task.finished);done=true;E021TimedEffectTask::Update(t);retire();done=false;rejectAt=~0u;
-    half=3450;assert(start(0x06060d3c)==0);gCutsceneTask=&otherStream;E021TimedEffectTask::Update(e021TimedEffects);retire();gCutsceneTask=&stream;
-    assert(start(0x06060d3c)==0);currentResTask=&otherScript;E021TimedEffectTask::Update(e021TimedEffects);retire();currentResTask=&script;
-    assert(start(0x06060d3c)==0);gCurrentTownOverlay=&foreign;E021TimedEffectTask::Update(e021TimedEffects);retire();gCurrentTownOverlay=&overlay;
-    assert(start(0x06060d3c)==0);resourceOwner=nullptr;E021TimedEffectTask::Update(e021TimedEffects);retire();resourceOwner=&resource;
+    assert(lagi::e021NativePlayback.retire(token));
+    token=begin();half=3450;assert(start(0x06060d3c)==0);done=true;E021TimedEffectTask::Update(e021TimedEffects);
+    assert(lagi::e021NativePlayback.hasChildFault(token));retire();done=false;assert(lagi::e021NativePlayback.retire(token));
+    token=begin();half=3450;assert(start(0x06060d3c)==0);gCutsceneTask=&otherStream;E021TimedEffectTask::Update(e021TimedEffects);retire();gCutsceneTask=&stream;assert(lagi::e021NativePlayback.hasChildFault(token)&&lagi::e021NativePlayback.retire(token));
+    token=begin();assert(start(0x06060d3c)==0);currentResTask=&otherScript;E021TimedEffectTask::Update(e021TimedEffects);retire();currentResTask=&script;assert(lagi::e021NativePlayback.hasChildFault(token)&&lagi::e021NativePlayback.retire(token));
+    token=begin();assert(start(0x06060d3c)==0);gCurrentTownOverlay=&foreign;E021TimedEffectTask::Update(e021TimedEffects);retire();gCurrentTownOverlay=&overlay;assert(lagi::e021NativePlayback.hasChildFault(token)&&lagi::e021NativePlayback.retire(token));
+    token=begin();assert(start(0x06060d3c)==0);resourceOwner=nullptr;E021TimedEffectTask::Update(e021TimedEffects);retire();resourceOwner=&resource;assert(lagi::e021NativePlayback.hasChildFault(token)&&lagi::e021NativePlayback.retire(token));
     assert(disposers.empty());
 }
