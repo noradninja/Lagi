@@ -6,7 +6,8 @@ struct E021PaletteTask final:s_workAreaTemplate<E021PaletteTask>{
     s_workArea* owner{};
     lagi::E021PaletteSequence plan;
     lagi::E021PaletteSequenceState state;
-    static void Update(E021PaletteTask* self){
+    static void Draw(E021PaletteTask* self){
+        if(self->getTask()->isFinished())return;
         if(!e021SceneLive(self->owner,self->overlay)||townVar0!=self->owner){self->getTask()->markFinished();return;}
         // A retired stream must not be dereferenced by the shared query.
         const bool done=!e021Linked(gCutsceneTask)||townIsCutsceneDone()!=0;
@@ -17,7 +18,7 @@ struct E021PaletteTask final:s_workAreaTemplate<E021PaletteTask>{
         }
         if(self->state.finished)self->getTask()->markFinished();
     }
-    static TypedTaskDefinition* getTypedTaskDefinition(){static TypedTaskDefinition def={nullptr,&Update,nullptr,nullptr};return &def;}
+    static TypedTaskDefinition* getTypedTaskDefinition(){static TypedTaskDefinition def={nullptr,nullptr,&Draw,nullptr};return &def;}
 };
 s32 e021StartPaletteSequence(s32 address){
     auto* overlay=gCurrentTownOverlay;
