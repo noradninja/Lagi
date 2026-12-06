@@ -18,3 +18,4 @@
 #include "lagi_e021_model_effect_task.inc"
 #include "town/townScript.h"
 #include "lagi_e021_timed_effect_task.inc"
+#include "lagi_e021_stream_actor.inc"

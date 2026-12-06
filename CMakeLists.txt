@@ -5898,6 +5898,11 @@ static void a5WormPassageEntrance_Init(sA5WormPassageEntrance* pThis, sSaturnPtr
   string(REPLACE "${epk_actor_init}"
    "${epk_actor_init}\n    lagi::platform::logging::writef(\"[NativeEPKActor] create=%p entity=%u model=%u bones=%u\\n\", static_cast<void*>(piVar2), unsigned(READ_BE_U32(local_r13_28+4)-0x10), unsigned(modelIndex), unsigned(piVar2->m8.m12_numBones));"
    source_text "${source_text}")
+  if(LAGI_BATTLE_NATIVE_BUILD)
+   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_e021_stream_actor.cmake")
+   include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_e021_stream_actor.cmake")
+   lagi_adapt_e021_stream_actor("${source_text}" source_text)
+  endif()
   # Generic Vita bring-up for Azel's native in-engine town cutscene subsystem.
   # Azel retains ownership of script ordering, fades, camera commands, entity
   # animation, subtitles and completion. Lagi supplies only disc transport,
