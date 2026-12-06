@@ -6431,10 +6431,15 @@ void pauseCutscene]=]
 void pauseCutscene]=]
    source_text "${source_text}")
 
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_e021_stream_close.cmake")
+  include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_e021_stream_close.cmake")
+  lagi_adapt_native_gfs_close("${source_text}" source_text)
   if(LAGI_BATTLE_NATIVE_BUILD)
    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_e021_playback.cmake")
    include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_e021_playback.cmake")
    lagi_adapt_e021_playback("${source_text}" source_text)
+   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/integration/lagi_e021_stream_close.inc")
+   lagi_adapt_e021_stream_close("${source_text}" source_text)
   endif()
 
   # Validate this generated-source bridge as one unit so future upstream edits
