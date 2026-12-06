@@ -35,6 +35,9 @@ bool e021ReleaseFont(sStreamingFile* stream){
     auto* payload=e021FontOwner.payload;
     unloadFnt();freeHeap(payload);e021FontOwner={};return true;
 }
+bool e021StreamRetirementReady(){
+    return !e021FontOwner.stream&&!lagi::e021NativePlayback.hasAttachedStream();
+}
 bool e021StopOwnedStream(sStreamingFile* stream){
     if(!e021OwnsStream(stream))return false;
     // No parsed metadata access here: state2 or failed Init may not have any
@@ -42,7 +45,7 @@ bool e021StopOwnedStream(sStreamingFile* stream){
     // the actual observed clock, rather than manufacture the final frame.
     lagiStopCutscenePCM(stream);
     if(stream->m28.m1C){clearVdp2TextArea();stream->m28.m1C=0;}
-    if(!e021ReleaseFont(stream))lagi::e021NativePlayback.error(stream);
+    if(!e021ReleaseFont(stream))lagi::e021NativePlayback.reportChildFault(lagi::e021NativePlayback.tokenForOwner(townDebugTask2));
     lagi::e021NativePlayback.beforeStop(stream);
     auto* root=lagi::tasks::find_linked_work_area_task(townDebugTask2);
     for(auto& entity:stream->mC8_cutsceneEntities){
@@ -67,5 +70,5 @@ bool lagiQuiesceE021Cutscene(s_workArea* parent){
         if(!lagi::tasks::findLinkedWorkArea(root->m4_pSubTask,gCutsceneTask))return false;
         if(gCutsceneTask->m0&&!e021StopOwnedStream(gCutsceneTask->m0))return false;
     }
-    return !e021FontOwner.stream&&!lagi::e021NativePlayback.hasAttachedStream();
+    return e021StreamRetirementReady();
 }

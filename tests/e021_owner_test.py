@@ -19,5 +19,5 @@ with tempfile.TemporaryDirectory() as temp:
     subprocess.run(['g++','-std=c++17','-Wall','-Wextra','-Werror','-O1','-g',
                     '-fsanitize=address,undefined','-no-pie','-I'+str(repo/'include'),'-I'+temp,
                     str(repo/'tests/e021_owner_test.cpp'),'-o',str(exe)],check=True)
-    for scenario in range(7):
+    for scenario in range(9):
         subprocess.run([str(exe),str(scenario)],check=True,env={**os.environ,'ASAN_OPTIONS':'halt_on_error=1','UBSAN_OPTIONS':'halt_on_error=1'})

@@ -22,8 +22,8 @@ struct s_task{
 };
 #define TASK_FLAGS_DELETING 4
 struct townDebugTask2Function:s_workArea{
-    void(*m_UpdateMethod)(townDebugTask2Function*){};void(*m_DeleteMethod)(townDebugTask2Function*){};
-    void Update()override{if(m_UpdateMethod)m_UpdateMethod(this);}void Draw()override{}void Delete()override{if(m_DeleteMethod)m_DeleteMethod(this);}
+    void(*m_UpdateMethod)(townDebugTask2Function*){};void(*m_DrawMethod)(townDebugTask2Function*){};void(*m_DeleteMethod)(townDebugTask2Function*){};
+    void Update()override{if(m_UpdateMethod)m_UpdateMethod(this);}void Draw()override{if(m_DrawMethod)m_DrawMethod(this);}void Delete()override{if(m_DeleteMethod)m_DeleteMethod(this);}
 };
 struct s_moduleManager:s_workArea{
     s_workArea* m8{};void Update()override{};void Draw()override;void Delete()override{}
@@ -106,6 +106,13 @@ int main(int argc,char** argv){
     }else if(scenario==6){
         result=R::Succeeded;frame();assert(cleared==1&&!advances);gGameStatus.m8_nextGameStatus=0x49;
         frame();frame();assert(!advances&&lagiHoldE021ModuleTransition(&manager,false)&&disposers.empty());return 0;
+    }else if(scenario==7||scenario==8){
+        pauseEngine[0]=1;
+        for(int i=0;i<100;++i){frame();}assert(!teardownCalls&&!advances&&!cleared&&!p->task->isFinished());
+        if(scenario==7)gGameStatus.m8_nextGameStatus=0x49;
+        else assert(lagi::e021NativePlayback.reportChildFault(lagi::e021NativePlayback.captureForChild()));
+        result=R::Failed;frame();assert(teardownCalls==1&&!advances&&!cleared&&!p->task->isFinished());
+        for(int i=0;i<100;++i){frame();}assert(teardownCalls==1&&lagiHoldE021ModuleTransition(&manager,false));
     }else assert(false);
     // Fixtures do not invent a production reset path; dispose held test
     // objects explicitly after assertions to keep ASan/LSan useful.

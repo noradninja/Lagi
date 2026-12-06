@@ -41,6 +41,18 @@ void e021OwnerUpdate(townDebugTask2Function* parent){
     e021Owner.authorized=true;
     task->markFinished();
 }
+// Azel's scheduler suppresses Update while the cinematic is paused, but
+// still calls Draw. Do not advance ordinary playback from this callback.
+void e021OwnerDraw(townDebugTask2Function* parent){
+    if(!pauseEngine[0]||parent!=e021Owner.parent||!e021Owner.entry.token.owner)return;
+    const auto phase=lagi::e021NativePlayback.phase();
+    using S=lagi::E021ScenePhase;using A=lagi::E021AudioPhase;
+    if(e021Owner.abort||phase==S::accepted||phase==S::failed||phase==S::cancelled||
+       lagi::e021NativePlayback.hasChildFault(e021Owner.entry.token)||
+       lagiE021AudioPhase(e021Owner.entry.token.generation)==A::Failed||
+       !lagiE021AudioWorkerAvailable()||e021Owner.exit.sequence.phase()!=lagi::E021TeardownPhase::Idle)
+        e021OwnerUpdate(parent);
+}
 void e021OwnerDelete(townDebugTask2Function* parent){
     if(parent!=e021Owner.parent)return;
     auto* task=lagi::tasks::find_linked_work_area_task(parent);
@@ -77,7 +89,7 @@ s_workArea* lagiStartE021TownOwner(s_workArea* area,unsigned arg){
     bool direct=false;for(auto* child=manager->m4_pSubTask;child;child=child->m0_pNextTask)if(child==task){direct=true;break;}
     if(!direct)return nullptr;
     e021Owner.parent=parent;e021Owner.manager=gModuleManager;
-    parent->m_UpdateMethod=&e021OwnerUpdate;parent->m_DeleteMethod=&e021OwnerDelete;
+    parent->m_UpdateMethod=&e021OwnerUpdate;parent->m_DrawMethod=&e021OwnerDraw;parent->m_DeleteMethod=&e021OwnerDelete;
     lagi::tasks::register_work_area_disposer(parent,&disposeE021Owner);
     if(!lagiAssembleE021TownEntry(parent,arg,e021Owner.entry)){
         e021Owner.abort=true;

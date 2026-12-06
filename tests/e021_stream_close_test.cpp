@@ -60,9 +60,9 @@ int main(){
     token=begin();assert(e021NativePlayback.attach(&town,&stream,2));stream.m28={4,0,0,0,6900};stream.m198={{&handle},0};
     pVdp2StringControl=&font;assert(e021RecordFont(&stream,payload,1));pVdp2StringControl=&other;
     e021NativePlayback.naturalEnd(&stream,4,5850808,6900,5850808,6898,6900);
-    assert(!lagiQuiesceE021Cutscene(&town)&&e021NativePlayback.phase()==E021ScenePhase::failed&&!e021NativePlayback.acceptScript(&town));
+    assert(!lagiQuiesceE021Cutscene(&town)&&!e021StreamRetirementReady()&&e021NativePlayback.phase()==E021ScenePhase::failed&&!e021NativePlayback.acceptScript(&town));
     assert(unloads==1&&frees==1&&closes==3);pVdp2StringControl=&font;
-    assert(lagiQuiesceE021Cutscene(&town)&&unloads==2&&frees==2&&closes==3&&e021NativePlayback.retire(token));
+    assert(lagiQuiesceE021Cutscene(&town)&&e021StreamRetirementReady()&&unloads==2&&frees==2&&closes==3&&e021NativePlayback.retire(token));
     // A foreign linked stream cannot be quiesced by this town owner.
     token=begin();townTask.m4_pSubTask=&scriptTask;scriptTask.m0_pNextTask=nullptr;foreignTask.m4_pSubTask=&streamTask;
     assert(!lagiQuiesceE021Cutscene(&town));assert(e021NativePlayback.cancel(token)&&e021NativePlayback.retire(token));
