@@ -26,3 +26,7 @@
 #include "lagi_e021_bindings.inc"
 #include "lagi_e021_mounted_admission.inc"
 #include "lagi_e021_overlay.inc"
+#include "kernel/vdp1Allocator.h"
+#include "kernel/graphicalObject.h"
+#include "kernel/fileBundle.h"
+#include "lagi_e021_entry.inc"
