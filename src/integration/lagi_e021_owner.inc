@@ -1,5 +1,8 @@
 #include "lagi/native_e021_owner.h"
 #include "kernel/moduleManager.h"
+#if LAGI_E021_ACTIVATE
+#include "lagi/e021_dispatch_gate.h"
+#endif
 namespace {
 struct E021OwnerState {
     townDebugTask2Function* parent{};
@@ -11,6 +14,9 @@ struct E021OwnerState {
 E021OwnerState e021Owner;
 void e021OwnerHold(const char* why){
     e021Owner.held=true;
+#if LAGI_E021_ACTIVATE
+    lagi::e021DispatchGate.fail(e021Owner.manager);
+#endif
     if(!e021Owner.reported){
         e021Owner.reported=true;
         lagi::platform::logging::writef("[E021] owner held: %s\n",why);
@@ -66,7 +72,13 @@ void e021OwnerDelete(townDebugTask2Function* parent){
 void disposeE021Owner(void* area){
     auto* parent=static_cast<townDebugTask2Function*>(area);
     if(parent==e021Owner.parent){
-        if(e021Owner.authorized&&e021Owner.deleted&&!e021Owner.held&&!gGameStatus.m8_nextGameStatus&&!lagi::tasks::find_linked_work_area_task(parent))e021Owner={};
+        if(e021Owner.authorized&&e021Owner.deleted&&!e021Owner.held&&!gGameStatus.m8_nextGameStatus&&!lagi::tasks::find_linked_work_area_task(parent)){
+#if LAGI_E021_ACTIVATE
+            if(!lagi::e021DispatchGate.retire(e021Owner.manager))e021OwnerHold("dispatch retirement mismatch");
+            else
+#endif
+            e021Owner={};
+        }
         else {
             e021OwnerHold("unexpected owner disposal; refusing module completion");
             // Avoid retaining a dangling borrowed pointer. The manager remains
@@ -82,6 +94,9 @@ s_workArea* lagiStartE021TownOwner(s_workArea* area,unsigned arg){
     // loadTownSub constructs this exact type before calling its overlay start.
     // Never cast a foreign work area or adopt a manager's unrelated child.
     if(!area||area!=townDebugTask2||e021Owner.parent||!gModuleManager)return nullptr;
+#if LAGI_E021_ACTIVATE
+    if(!lagi::e021DispatchGate.entered(gModuleManager))return nullptr;
+#endif
     auto* parent=townDebugTask2;
     auto* task=lagi::tasks::find_linked_work_area_task(parent);
     auto* manager=lagi::tasks::find_linked_work_area_task(gModuleManager);

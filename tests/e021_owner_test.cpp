@@ -83,6 +83,11 @@ int main(int argc,char** argv){
     assert(!lagiHoldE021ModuleTransition(&manager,false)&&!lagiStartE021TownOwner(&foreign,0));
     if(scenario==1)admitted=false;
     if(scenario==2)partial=true;
+#if LAGI_E021_ACTIVATE
+    assert(lagi::e021DispatchGate.queue(&manager));
+    assert(lagi::e021DispatchGate.release(&manager,true,true,true,true));
+    assert(lagi::e021DispatchGate.enter(&manager,9,0,"TWN_E021.PRG"));
+#endif
     auto* p=start();assert(lagiHoldE021ModuleTransition(&manager,false)&&!lagiHoldE021ModuleTransition(&foreign,true));
     assert(!lagiStartE021TownOwner(p,0));
     if(scenario==0){
@@ -91,6 +96,9 @@ int main(int argc,char** argv){
         result=R::Succeeded;frame();assert(cleared==1&&!advances&&manager.m8==nullptr&&managerTask.m4_pSubTask&&townDebugTask2==nullptr);
         assert(lagiHoldE021ModuleTransition(&manager,false));frame();assert(!managerTask.m4_pSubTask&&!advances&&!numActiveTask&&disposers.empty());
         assert(!lagiHoldE021ModuleTransition(&manager,false));frame();assert(advances==1);
+#if LAGI_E021_ACTIVATE
+        assert(lagi::e021DispatchGate.retired(&manager));
+#endif
     }else if(scenario==1){
         for(int i=0;i<100;++i){frame();}assert(!teardownCalls&&!advances&&!cleared&&!p->task->isFinished()&&logs==1);
     }else if(scenario==2||scenario==3||scenario==4){
@@ -102,10 +110,18 @@ int main(int argc,char** argv){
         // Unexpected external finish: the scheduler disposes the task, but
         // the manager must remain held even after m8 is cleared for safety.
         p->task->markFinished();frame();assert(!cleared&&!advances);frame();assert(!manager.m8&&!townDebugTask2&&!managerTask.m4_pSubTask&&disposers.empty());
-        frame();assert(!advances&&lagiHoldE021ModuleTransition(&manager,false));return 0;
+        frame();assert(!advances&&lagiHoldE021ModuleTransition(&manager,false));
+#if LAGI_E021_ACTIVATE
+        assert(!lagi::e021DispatchGate.retired(&manager));
+#endif
+        return 0;
     }else if(scenario==6){
         result=R::Succeeded;frame();assert(cleared==1&&!advances);gGameStatus.m8_nextGameStatus=0x49;
-        frame();frame();assert(!advances&&lagiHoldE021ModuleTransition(&manager,false)&&disposers.empty());return 0;
+        frame();frame();assert(!advances&&lagiHoldE021ModuleTransition(&manager,false)&&disposers.empty());
+#if LAGI_E021_ACTIVATE
+        assert(!lagi::e021DispatchGate.retired(&manager));
+#endif
+        return 0;
     }else if(scenario==7||scenario==8){
         pauseEngine[0]=1;
         for(int i=0;i<100;++i){frame();}assert(!teardownCalls&&!advances&&!cleared&&!p->task->isFinished());
@@ -114,6 +130,9 @@ int main(int argc,char** argv){
         result=R::Failed;frame();assert(teardownCalls==1&&!advances&&!cleared&&!p->task->isFinished());
         for(int i=0;i<100;++i){frame();}assert(teardownCalls==1&&lagiHoldE021ModuleTransition(&manager,false));
     }else assert(false);
+#if LAGI_E021_ACTIVATE
+    if(scenario!=0)assert(!lagi::e021DispatchGate.retired(&manager));
+#endif
     // Fixtures do not invent a production reset path; dispose held test
     // objects explicitly after assertions to keep ASan/LSan useful.
     if(managerTask.m4_pSubTask){auto* t=managerTask.m4_pSubTask;managerTask.m4_pSubTask=nullptr;lagi::tasks::dispose_registered_work_area(p);delete t;}
