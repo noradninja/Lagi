@@ -11,3 +11,4 @@ void lagiBindE021CameraScriptFunctions(sKernelScriptFunctions& functions);
 void lagiBindE021PaletteScriptFunctions(sKernelScriptFunctions& functions);
 void lagiBindE021TimedEffectScriptFunctions(sKernelScriptFunctions& functions);
 void lagiBindE021MorphScriptFunctions(sKernelScriptFunctions& functions);
+void lagiBindE021AudioScriptFunctions(sKernelScriptFunctions& functions);

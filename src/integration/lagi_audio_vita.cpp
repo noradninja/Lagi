@@ -1,3 +1,5 @@
+#include "lagi/e021_audio_exit.h"
+#include "lagi/native_e021_audio.h"
 #include "lagi/lagi_azel_upstream_prelude.h"
 #include "lagi/platform.h"
 #include "lagi/audio_diagnostics.h"
@@ -180,7 +182,8 @@ enum class AudioEventType : std::uint8_t {
     BattleMark,
     PopSequence,
     CddaPlay,
-    CddaStop
+    CddaStop,
+    E021ExitRamp
 };
 
 struct AudioEvent {
@@ -1224,6 +1227,18 @@ void process_audio_events()
             g_pendingSounds.push_back(
                 PendingSound{event.a, event.b, event.c, event.d});
             break;
+        case AudioEventType::E021ExitRamp:
+            // Only the worker owns driver commands. Finish earlier logical
+            // SFX requests before the authored raw physical-slot ramp.
+            if(g_sequenceNumber==0x0a && g_loadingState<0 && g_scspInitialized){
+                service_pending_sounds();
+                lagi::emitE021ExitRamp(event.a,[](int type,int slot,int target,int duration){
+                    queue_command(static_cast<u8>(type),static_cast<u8>(slot),static_cast<u8>(target),static_cast<u8>(duration));
+                });
+            }else{
+                lagi::platform::logging::writef("[E021] exit ramp rejected by worker: sequence not ready\n");
+            }
+            break;
         case AudioEventType::FadeAll:
             worker_fade_all();
             break;
@@ -1516,6 +1531,14 @@ void loadSoundBanks(s8 musicNumber, s8 mode)
     g_loadingFinished.store(
         musicNumber < 0, std::memory_order_release);
     push_audio_event(event);
+}
+
+bool lagiQueueE021ExitRamp(int duration)
+{
+    if(duration!=2 || !g_audioWorkerRunning.load(std::memory_order_acquire) ||
+       !isSoundLoadingFinished() || g_readySoundSequence.load(std::memory_order_acquire)!=0x0a)return false;
+    AudioEvent event{};event.type=AudioEventType::E021ExitRamp;event.a=duration;
+    return push_audio_event(event);
 }
 
 void playPCM(p_workArea, u32 id)
