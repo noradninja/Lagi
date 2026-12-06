@@ -5902,6 +5902,9 @@ static void a5WormPassageEntrance_Init(sA5WormPassageEntrance* pThis, sSaturnPtr
    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_e021_stream_actor.cmake")
    include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_e021_stream_actor.cmake")
    lagi_adapt_e021_stream_actor("${source_text}" source_text)
+   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_e021_stream_text.cmake")
+   include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_e021_stream_text.cmake")
+   lagi_adapt_e021_stream_text("${source_text}" source_text)
   endif()
   # Generic Vita bring-up for Azel's native in-engine town cutscene subsystem.
   # Azel retains ownership of script ordering, fades, camera commands, entity
@@ -6342,6 +6345,10 @@ void sCutsceneTask::cutsceneDrawSub0(sCutsceneTask* pThis, s32 r5)]=]
     }
 }]=]
    source_text "${source_text}")
+
+  if(LAGI_BATTLE_NATIVE_BUILD)
+   lagi_adapt_e021_stream_clock("${source_text}" source_text)
+  endif()
 
   string(REPLACE
    [=[            if ((psParm1->m28).m8 == 0) {
