@@ -1,7 +1,7 @@
 #include "lagi/e021_mounted_admission.h"
 #include "lagi/e021_read_window.h"
 #include "lagi/disc_image.h"
-bool lagiPreflightE021MountedScene(lagi::E021MountedAdmission& out){
+bool lagiPreflightE021MountedScene(lagi::E021MountedAdmission& out,std::vector<std::uint8_t>* validatedPrg){
     using namespace lagi;
     if(!disc::mounted()||disc::selected_disc()!=1)return false;
     std::uint32_t prgSize=0;
@@ -32,5 +32,6 @@ bool lagiPreflightE021MountedScene(lagi::E021MountedAdmission& out){
     if(!reader.read(0,header.data(),header.size())||!decodeE021Scene(prg,{header.data(),header.size(),0},stream.handle.size,scene)||scene.stream!="E021.EPK")return false;
     if(!preflightE021Epk(stream.handle.size,[&](auto at,auto dst,auto n){return reader.read(at,dst,n);},candidate.stream))return false;
     if(!disc::mounted()||disc::selected_disc()!=1)return false;
+    if(validatedPrg)*validatedPrg=std::move(raw);
     out=candidate;return true;
 }

@@ -25,3 +25,4 @@
 #include "lagi_e021_startup_audio.inc"
 #include "lagi_e021_bindings.inc"
 #include "lagi_e021_mounted_admission.inc"
+#include "lagi_e021_overlay.inc"

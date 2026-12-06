@@ -9,4 +9,4 @@ struct E021MountedAdmission {
 };
 }
 // Read-only; does not load a town overlay, create tasks or publish state.
-bool lagiPreflightE021MountedScene(lagi::E021MountedAdmission& out);
+bool lagiPreflightE021MountedScene(lagi::E021MountedAdmission& out,std::vector<std::uint8_t>* validatedPrg=nullptr);
