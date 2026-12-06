@@ -13,6 +13,9 @@ cmake = (repo / 'CMakeLists.txt').read_text()
 start = cmake.index('  string(REPLACE\n   [=[s32 cutsceneCommand1(sStreamingFile* param_1)')
 end = cmake.index('source_text "${source_text}")', start) + len('source_text "${source_text}")')
 pcm = cmake[start:end]
+start = cmake.index('  string(REPLACE\n   [=[void sCutsceneTask::Init(sCutsceneTask* pThis, s32 arg)')
+end = cmake.index('source_text "${source_text}")', start) + len('source_text "${source_text}")')
+init = cmake[start:end]
 with tempfile.TemporaryDirectory() as temp:
     p = Path(temp)
     script = f'''cmake_minimum_required(VERSION 3.17)
@@ -21,6 +24,7 @@ include("{repo.as_posix()}/cmake/native_e021_stream_font.cmake")
 include("{repo.as_posix()}/cmake/native_e021_stream_close.cmake")
 include("{repo.as_posix()}/cmake/native_e021_retirement_guard.cmake")
 file(READ "{azel.as_posix()}/town/townCutscene.cpp" source_text)
+{init}
 {pcm}
 lagi_adapt_e021_stream_font("${{source_text}}" source_text)
 lagi_adapt_e021_playback("${{source_text}}" source_text)
@@ -35,7 +39,9 @@ file(WRITE "{p.as_posix()}/stream.cpp" "${{source_text}}")
         a=source.index(signature+'\n{')
         b=source.index('\n}',a)+2
         return source[a:b]
-    assert source.count('if(e021TownCurrent()&&!pThis->m1D4){pThis->m0=nullptr;return;}')==1
+    native_init = function('void sCutsceneTask::Init(sCutsceneTask* pThis, s32 arg)')
+    assert 'dramAllocate(0x28000)' in native_init and 'dramAllocate(0x20000)' not in native_init
+    assert 'pThis->m4.m28.m0 = -1;\n        pThis->m0 = &pThis->m4;\n        return;' in native_init
     assert source.count('register_work_area_disposer(gCutsceneTask,')==1
     (p/'callbacks.inc').write_text('\n'.join(function(s) for s in (
         'void sCutsceneTask::Draw(sCutsceneTask* pThis)', 's32 townIsCutsceneDone()', 's32 townDeleteCutscene()')))

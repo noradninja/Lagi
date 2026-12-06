@@ -27,8 +27,20 @@ function(lagi_adapt_e021_retirement_guard input_text output_var)
             lagi::e021NativePlayback.reportChildFault(lagi::e021NativePlayback.tokenForOwner(townDebugTask2));
         return 1;
     }]=] 1 source)
-  set(anchor "    pThis->m1D4 = dramAllocate(0x20000);")
-  lagi_e021_hook("${source}" "${anchor}" "${anchor}\n    if(e021TownCurrent()&&!pThis->m1D4){pThis->m0=nullptr;return;}" 1 source)
+  # The generic Vita PCM adaptation already initializes a safe embedded
+  # negative-state sentinel on allocation failure. Verify that exact earlier
+  # boundary; never reintroduce the upstream 0x20000 allocation path.
+  set(anchor [=[    pThis->m0 = nullptr;
+    pThis->m4 = sStreamingFile{};
+    pThis->m1D4 = dramAllocate(0x28000);
+    if (!pThis->m1D4)
+    {
+        lagi::platform::logging::writef("[AzelCutscene] stream allocation failed\n");
+        pThis->m4.m28.m0 = -1;
+        pThis->m0 = &pThis->m4;
+        return;
+    }]=])
+  lagi_e021_hook("${source}" "${anchor}" "${anchor}" 1 source)
   set(anchor "        auto* stream=gCutsceneTask?gCutsceneTask->m0:nullptr;")
   lagi_e021_hook("${source}" "${anchor}" [=[        if(gCutsceneTask)lagi::tasks::register_work_area_disposer(gCutsceneTask,[](void* area){
             auto* task=static_cast<sCutsceneTask*>(area);
