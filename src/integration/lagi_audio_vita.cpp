@@ -183,7 +183,9 @@ enum class AudioEventType : std::uint8_t {
     PopSequence,
     CddaPlay,
     CddaStop,
-    E021ExitRamp
+    E021ExitRamp,
+    E021Prepare,
+    E021StartSound
 };
 
 struct AudioEvent {
@@ -300,10 +302,9 @@ bool push_audio_event(const AudioEvent& event)
         return false;
     }
 
-    if constexpr(LAGI_BATTLE_AUDIO_STACK){
-        if(event.type==AudioEventType::LoadBanks || event.type==AudioEventType::StopBanks || event.type==AudioEventType::PopSequence)
-            g_pendingSequenceEvents.fetch_add(1,std::memory_order_release);
-    }
+    if(event.type==AudioEventType::E021Prepare ||
+       (LAGI_BATTLE_AUDIO_STACK && (event.type==AudioEventType::LoadBanks || event.type==AudioEventType::StopBanks || event.type==AudioEventType::PopSequence)))
+        g_pendingSequenceEvents.fetch_add(1,std::memory_order_release);
     g_audioEvents[write & kAudioEventMask] = event;
     g_audioEventWrite.store(write + 1, std::memory_order_release);
     return true;
@@ -1227,6 +1228,19 @@ void process_audio_events()
             g_pendingSounds.push_back(
                 PendingSound{event.a, event.b, event.c, event.d});
             break;
+        case AudioEventType::E021Prepare:
+            // Single accepted event preserves the original stop/load pair
+            // without a partial producer enqueue when the queue is full.
+            lagi::prepareE021AudioBanks(g_sequenceNumber,[](int seq,int mode){worker_load_banks(seq,mode);});
+            break;
+        case AudioEventType::E021StartSound:
+            if(g_sequenceNumber==0x0a && g_loadingState<0 && g_scspInitialized){
+                service_pending_sounds();
+                if(!lagi::startE021AudioSound(true,[](int id){return find_active_sound(id);},
+                    [](int id,int bank,int volume,int arg){submit_sound_request(PendingSound{id,bank,volume,arg});}))
+                    lagi::platform::logging::writef("[E021] startup sound100 route unavailable\n");
+            }else lagi::platform::logging::writef("[E021] startup sound100 worker not ready\n");
+            break;
         case AudioEventType::E021ExitRamp:
             // Only the worker owns driver commands. Finish earlier logical
             // SFX requests before the authored raw physical-slot ramp.
@@ -1250,10 +1264,9 @@ void process_audio_events()
             if constexpr(LAGI_BATTLE_AUDIO_STACK)worker_pop_sequence(event.a);
             break;
         }
-        if constexpr(LAGI_BATTLE_AUDIO_STACK){
-            if(event.type==AudioEventType::LoadBanks || event.type==AudioEventType::StopBanks || event.type==AudioEventType::PopSequence)
-                g_pendingSequenceEvents.fetch_sub(1,std::memory_order_release);
-        }
+        if(event.type==AudioEventType::E021Prepare ||
+           (LAGI_BATTLE_AUDIO_STACK && (event.type==AudioEventType::LoadBanks || event.type==AudioEventType::StopBanks || event.type==AudioEventType::PopSequence)))
+            g_pendingSequenceEvents.fetch_sub(1,std::memory_order_release);
     }
 }
 
@@ -1531,6 +1544,28 @@ void loadSoundBanks(s8 musicNumber, s8 mode)
     g_loadingFinished.store(
         musicNumber < 0, std::memory_order_release);
     push_audio_event(event);
+}
+
+bool lagiQueueE021PrepareAudio()
+{
+    if(!g_audioWorkerRunning.load(std::memory_order_acquire))return false;
+    AudioEvent event{};event.type=AudioEventType::E021Prepare;
+    return push_audio_event(event);
+}
+
+lagi::E021AudioReadiness lagiE021AudioReadiness()
+{
+    using State=lagi::E021AudioReadiness;
+    if(!g_audioWorkerRunning.load(std::memory_order_acquire))return State::Failed;
+    if(g_pendingSequenceEvents.load(std::memory_order_acquire)!=0 || !isSoundLoadingFinished())return State::Waiting;
+    return g_readySoundSequence.load(std::memory_order_acquire)==0x0a?State::Ready:State::Failed;
+}
+
+bool lagiQueueE021StartSound()
+{
+    if(lagiE021AudioReadiness()!=lagi::E021AudioReadiness::Ready)return false;
+    AudioEvent event{};event.type=AudioEventType::E021StartSound;
+    return push_audio_event(event);
 }
 
 bool lagiQueueE021ExitRamp(int duration)

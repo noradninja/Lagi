@@ -12,3 +12,4 @@ void lagiBindE021PaletteScriptFunctions(sKernelScriptFunctions& functions);
 void lagiBindE021TimedEffectScriptFunctions(sKernelScriptFunctions& functions);
 void lagiBindE021MorphScriptFunctions(sKernelScriptFunctions& functions);
 void lagiBindE021AudioScriptFunctions(sKernelScriptFunctions& functions);
+bool lagiPrepareE021StartupAudio(s_workArea* parent,sTownOverlay* overlay);
