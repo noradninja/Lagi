@@ -1,5 +1,6 @@
 #pragma once
 #include "lagi/e021_scene_preflight.h"
+#include "lagi/e021_stream_font.h"
 #include <cstring>
 namespace lagi {
 struct E021EpkSummary {
@@ -92,7 +93,8 @@ template<class Read>bool preflightE021Epk(std::uint64_t size,Read read,E021EpkSu
             if((arg!=0&&arg!=0xffffffffu)||keys||n==16||(n-16)%2)return false;
             ++p.audioPackets;p.pcmFrames+=(n-16)/2;
         }else if(op==2){
-            if(p.packets!=1||n!=676||arg||keys||b.word(16)!=20||b.word(18)!=4)return false;
+            E021FontWords font{};
+            if(p.packets!=1||!decodeE021FontPacket(b.data,b.size,0,font))return false;
             ++p.fontPackets;
         }else if(op>=16&&op<32){
             if(arg<=16||arg>=n||bones[op-16])return false;

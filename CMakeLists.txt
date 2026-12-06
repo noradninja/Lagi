@@ -5905,6 +5905,9 @@ static void a5WormPassageEntrance_Init(sA5WormPassageEntrance* pThis, sSaturnPtr
    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_e021_stream_text.cmake")
    include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_e021_stream_text.cmake")
    lagi_adapt_e021_stream_text("${source_text}" source_text)
+   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_e021_stream_font.cmake")
+   include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_e021_stream_font.cmake")
+   lagi_adapt_e021_stream_font("${source_text}" source_text)
   endif()
   # Generic Vita bring-up for Azel's native in-engine town cutscene subsystem.
   # Azel retains ownership of script ordering, fades, camera commands, entity
