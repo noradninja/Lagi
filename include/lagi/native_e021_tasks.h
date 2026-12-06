@@ -9,3 +9,4 @@ s_workArea* lagiCreateE021Camera(s_workArea* parent,sTownOverlay* overlay);
 void lagiBindE021SharedScriptFunctions(sKernelScriptFunctions& functions);
 void lagiBindE021CameraScriptFunctions(sKernelScriptFunctions& functions);
 void lagiBindE021PaletteScriptFunctions(sKernelScriptFunctions& functions);
+void lagiBindE021TimedEffectScriptFunctions(sKernelScriptFunctions& functions);

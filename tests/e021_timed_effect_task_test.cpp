@@ -1,0 +1,63 @@
+#include "lagi/e021_timed_effects.h"
+#include "lagi/e021_effect_model.h"
+#include <cassert>
+#include <fstream>
+#include <iterator>
+#include <map>
+#include <unordered_map>
+using u8=std::uint8_t;using u32=std::uint32_t;using s32=std::int32_t;
+struct s_task{bool finished{};bool isFinished(){return finished;}void markFinished(){finished=true;}};
+struct s_workArea{s_task task;s_task* getTask(){return &task;}};
+template<class T>struct s_workAreaTemplate:s_workArea{
+    struct TypedTaskDefinition{void(*init)(T*);void(*update)(T*);void(*draw)(T*);void(*del)(T*);};
+};
+static std::unordered_map<void*,void(*)(void*)> disposers;
+namespace lagi::tasks{void register_work_area_disposer(void* p,void(*d)(void*)){assert(disposers.emplace(p,d).second);}}
+struct sTownOverlay{u8* m_data;std::size_t m_dataSize;u32 m_base;};
+static sTownOverlay overlay,foreign;static sTownOverlay* gCurrentTownOverlay=&overlay;
+struct sCutsceneTask:s_workArea{};static sCutsceneTask stream,otherStream;static sCutsceneTask* gCutsceneTask=&stream;
+struct Bundle{std::vector<u8> data;u8* getRawBuffer(){return data.data();}}bundle;
+struct npcFileDeleter:s_workArea{Bundle* m0_fileBundle;};
+static npcFileDeleter resource{{},&bundle};static npcFileDeleter* resourceOwner=&resource;
+struct Entry{int m4_fileSize;};static std::array<Entry,4> dramAllocatorEnd{{{0},{0},{5824},{51616}}};
+static s_workArea script,otherScript;static s_workArea* currentResTask=&script;
+static bool done{};static int half=3450;static unsigned logs{},creates{},attempts{},rejectAt=~0u;
+static std::vector<std::pair<u32,u32>> dispatched;
+static bool e021Linked(s_workArea* p){return p&&!p->task.finished;}
+static bool e021SceneLive(s_workArea* p,sTownOverlay* o){return e021Linked(p)&&o==&overlay&&o==gCurrentTownOverlay;}
+static npcFileDeleter* e021EffectResourceOwner(){return resourceOwner;}
+constexpr std::size_t e021EffectTextureBytes=51616;
+static int townIsCutsceneDone(){return done;}static int townGetCutsceneHalfPosition(){return half;}
+static s_workArea dummy;
+static s_workArea* dispatch(sTownOverlay* o,u32 a,u32 f){assert(o==&overlay);if(attempts++==rejectAt)return nullptr;dispatched.emplace_back(a,f);return &dummy;}
+static s_workArea* lagiCreateE021SpriteEffect(sTownOverlay* o,u32 a){return dispatch(o,a,0x060582b2);}
+static s_workArea* lagiCreateE021ModelEffect(sTownOverlay* o,u32 a){return dispatch(o,a,0x060583fa);}
+namespace lagi::platform::logging{void writef(const char*,...){++logs;}}
+template<class T>T* createSubTask(s_workArea* p){assert(p==currentResTask);++creates;return new T;}
+struct sKernelScriptFunctions{struct Named{s32(*func)(s32);const char* name;};std::map<u32,Named> m_oneArg;};
+#include "../src/integration/lagi_e021_timed_effect_task.inc"
+static std::vector<u8> read(const char* p){std::ifstream f(p,std::ios::binary);return {std::istreambuf_iterator<char>(f),{}};}
+static void retire(){auto* t=e021TimedEffects;assert(t&&t->task.finished);auto d=disposers.at(t);disposers.erase(t);d(t);assert(!e021TimedEffects);}
+int main(int argc,char** argv){
+    assert(argc==3);auto prg=read(argv[1]);bundle.data=read(argv[2]);overlay={prg.data(),prg.size(),0x06054000};
+    sKernelScriptFunctions functions;lagiBindE021TimedEffectScriptFunctions(functions);auto start=functions.m_oneArg.at(0x060581dc).func;
+    assert(start(0)==-1);resourceOwner=nullptr;assert(start(0x06060d3c)==-1);resourceOwner=&resource;
+    auto old=bundle.data[4];bundle.data[4]=0xff;assert(start(0x06060d3c)==-1);bundle.data[4]=old;
+    assert(!creates&&disposers.empty());
+    std::vector<lagi::E021TimedEffect> expected;assert(lagi::decodeE021TimedEffects({prg.data(),prg.size(),overlay.m_base},0x06060d3c,expected));
+    for(int stride:{1,2,16,32,3450}){
+        half=3450;attempts=0;dispatched.clear();assert(start(0x06060d3c)==0);assert(start(0x06060d3c)==-1);
+        auto* t=e021TimedEffects;
+        for(;half>=0&&!t->task.finished;half-=stride){E021TimedEffectTask::Update(t);assert(!t->faulted);for(unsigned i=0;i<dispatched.size();++i)assert((dispatched[i]==std::pair<u32,u32>{expected[i].descriptor,expected[i].factory}));}
+        half=0;E021TimedEffectTask::Update(t);assert(t->task.finished&&dispatched.size()==208);retire();
+    }
+    half=3450;attempts=0;dispatched.clear();rejectAt=12;assert(start(0x06060d3c)==0);half=0;auto* t=e021TimedEffects;E021TimedEffectTask::Update(t);
+    assert(t->faulted&&t->cursor.index==12&&attempts==13&&dispatched.size()==12&&logs==1);
+    for(unsigned i=0;i<100;++i)E021TimedEffectTask::Update(t);
+    assert(attempts==13&&logs==1&&!t->task.finished);done=true;E021TimedEffectTask::Update(t);retire();done=false;rejectAt=~0u;
+    half=3450;assert(start(0x06060d3c)==0);gCutsceneTask=&otherStream;E021TimedEffectTask::Update(e021TimedEffects);retire();gCutsceneTask=&stream;
+    assert(start(0x06060d3c)==0);currentResTask=&otherScript;E021TimedEffectTask::Update(e021TimedEffects);retire();currentResTask=&script;
+    assert(start(0x06060d3c)==0);gCurrentTownOverlay=&foreign;E021TimedEffectTask::Update(e021TimedEffects);retire();gCurrentTownOverlay=&overlay;
+    assert(start(0x06060d3c)==0);resourceOwner=nullptr;E021TimedEffectTask::Update(e021TimedEffects);retire();resourceOwner=&resource;
+    assert(disposers.empty());
+}
