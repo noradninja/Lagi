@@ -4,7 +4,7 @@
 #include <string>
 #include <unordered_map>
 using s8=signed char;using s32=int;using u32=unsigned;
-struct s_task{bool finished{};bool isFinished()const{return finished;}};
+struct s_task{bool finished{};bool isFinished(){return finished;}};
 struct s_workArea{s_task task;s_task* getTask(){return &task;}};
 struct s_moduleManager:s_workArea{s_workArea* m8{};} manager,foreign;
 static s_moduleManager* gModuleManager=&manager;

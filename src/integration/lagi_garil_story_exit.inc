@@ -16,7 +16,7 @@ static bool lagiModuleOverlayFinished(s_moduleManager* owner){
 
 static bool lagiHoldGarilStoryExit(s_moduleManager* owner){
     if(gGameStatus.m4_gameStatus!=lagi::garilStoryBattleStatus)return false;
-    const auto* managerTask=lagi::tasks::find_linked_work_area_task(gBattleManager);
+    auto* managerTask=lagi::tasks::find_linked_work_area_task(gBattleManager);
     const bool managerRetired=managerTask && !managerTask->isFinished() &&
         gBattleManager->m0_status==1 && !gBattleManager->m10_battleOverlay;
     const bool moduleRetired=!lagi::tasks::find_linked_work_area_task(owner->m8);

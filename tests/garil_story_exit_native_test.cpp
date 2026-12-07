@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <unordered_map>
 #include "lagi/native_task_disposal.h"
-struct s_task{bool finished{};bool isFinished()const{return finished;}};
+struct s_task{bool finished{};bool isFinished(){return finished;}};
 struct s_workArea{s_task* task{};s_task* getTask(){assert(task);return task;}};
 struct s_moduleManager{s_workArea* m8{};};
 struct Manager:s_workArea{int m0_status=3,mE=0;s_workArea* m10_battleOverlay{};};
