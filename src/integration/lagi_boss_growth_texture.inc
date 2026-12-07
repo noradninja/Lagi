@@ -1,6 +1,6 @@
 #include "lagi/native_boss_growth_texture.h"
 #include "kernel/vdp1Allocator.h"
-#include "3dEngine_textureCache.h"
+#include "lagi/native_texture_cache_compat.h"
 #include "VDP1.h"
 #include <cstring>
 void vdp1Free(u8*);

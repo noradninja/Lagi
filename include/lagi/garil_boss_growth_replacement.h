@@ -1,13 +1,10 @@
 #pragma once
+#include "lagi/garil_boss_growth_texture_layout.h"
 #include <cstddef>
 #include <cstdint>
 #include <vector>
 
 namespace lagi {
-// The native dragon character area starts at 25C12000, in 8-byte units.
-// DRAGON1..5 base CGBs fit the existing 0x4000-byte dragon window.
-constexpr std::size_t bossGrowthCanonicalTextureOffset=0x12000;
-constexpr std::size_t bossGrowthCanonicalTextureCapacity=0x4000;
 struct BossGrowthReplacementKeys {
     unsigned body{},shadow{},pose{},firstAnimation{},animationCount{};
 };

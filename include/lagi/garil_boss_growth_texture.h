@@ -1,11 +1,11 @@
 #pragma once
+#include "lagi/garil_boss_growth_texture_layout.h"
 #include <cstddef>
 #include <cstdint>
 #include <vector>
 
 namespace lagi {
-constexpr std::size_t bossGrowthTextureCapacity=0x4000;
-constexpr std::size_t bossGrowthCanonicalTextureOffset=0x12000;
+constexpr std::size_t bossGrowthTextureCapacity=bossGrowthCanonicalTextureCapacity;
 struct BossGrowthPaletteRange {std::size_t offset{},bytes{};};
 // 0600B7E0..0600B814: offset in VDP1 units; count times eight
 // LONGWORDS, not bytes. Each palette has sixteen 16-bit colors.

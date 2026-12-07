@@ -5,7 +5,7 @@
 #include "lagi/garil_boss_growth_canonical_texture.h"
 #include "lagi/battle_graphics.h"
 #include "mainMenuDebugTasks.h"
-#include "3dEngine_textureCache.h"
+#include "lagi/native_texture_cache_compat.h"
 void loadDragonSoundBank(e_dragonLevel);
 
 namespace {
