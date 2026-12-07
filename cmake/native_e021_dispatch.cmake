@@ -14,7 +14,9 @@ function(lagi_adapt_e021_town_dispatch input_text output_var)
         gFieldOverlayFunction=nullptr;
         if(!owner||owner!=townDebugTask2)lagi::e021DispatchGate.fail(gModuleManager);
     }]=] 1 source)
-  set(${output_var} "#include \"lagi/e021_dispatch_gate.h\"\n#include \"lagi/native_e021_owner.h\"\n#include \"kernel/moduleManager.h\"\n${source}" PARENT_SCOPE)
+  # moduleManager.h is not self-contained. Azel's prelude already loads it
+  # through field.h after declaring its task templates and integer types.
+  set(${output_var} "#include \"lagi/e021_dispatch_gate.h\"\n#include \"lagi/native_e021_owner.h\"\n${source}" PARENT_SCOPE)
 endfunction()
 
 function(lagi_adapt_e021_module_dispatch input_text output_var)

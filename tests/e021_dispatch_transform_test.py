@@ -25,12 +25,16 @@ lagi_adapt_e021_owner_guard("${{source}}" source)
 lagi_adapt_e021_module_dispatch("${{source}}" source)
 file(WRITE "{p.as_posix()}/module.cpp" "${{source}}")
 file(READ "{azel.as_posix()}/town/town.cpp" source)
+string(REPLACE [=[#include "PDS.h"]=] [=[#include "lagi/lagi_azel_upstream_prelude.h"]=] source "${{source}}")
 lagi_adapt_e021_town_dispatch("${{source}}" source)
 file(WRITE "{p.as_posix()}/town.cpp" "${{source}}")
 '''
     (p/'generate.cmake').write_text(script)
     subprocess.run(['cmake','-P',str(p/'generate.cmake')],check=True)
     module=(p/'module.cpp').read_text();town=(p/'town.cpp').read_text()
+    # The real moduleManager.h needs Azel task templates and integer types.
+    prelude=town.index('#include "lagi/lagi_azel_upstream_prelude.h"')
+    assert '#include "kernel/moduleManager.h"' not in town[:prelude]
     def extract(source,start,end):
         a=source.index(start);b=source.index(end,a);return source[a:b]
     (p/'story_cases.inc').write_text(extract(module,'    case 0x0B: // MAIN','    case 0x4A: // load savegame?'))
