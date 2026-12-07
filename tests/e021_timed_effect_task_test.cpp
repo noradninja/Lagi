@@ -15,19 +15,22 @@ static std::unordered_map<void*,void(*)(void*)> disposers;
 namespace lagi::tasks{void register_work_area_disposer(void* p,void(*d)(void*)){assert(disposers.emplace(p,d).second);}}
 struct sTownOverlay{u8* m_data;std::size_t m_dataSize;u32 m_base;};
 static sTownOverlay overlay,foreign;static sTownOverlay* gCurrentTownOverlay=&overlay;
-struct sCutsceneTask:s_workArea{};static sCutsceneTask stream,otherStream;static sCutsceneTask* gCutsceneTask=&stream;
+static int metadata;
+struct sStreamingFile{struct{int m0=4;}m28;int* m194=&metadata;};
+static sStreamingFile streamState,otherState;
+struct sCutsceneTask:s_workArea{sStreamingFile* m0;};static sCutsceneTask stream{{},&streamState},otherStream{{},&otherState};static sCutsceneTask* gCutsceneTask=&stream;
 struct Bundle{std::vector<u8> data;u8* getRawBuffer(){return data.data();}}bundle;
 struct npcFileDeleter:s_workArea{Bundle* m0_fileBundle;};
 static npcFileDeleter resource{{},&bundle};static npcFileDeleter* resourceOwner=&resource;
 struct Entry{int m4_fileSize;};static std::array<Entry,4> dramAllocatorEnd{{{0},{0},{5824},{51616}}};
 static s_workArea script,otherScript;static s_workArea* currentResTask=&script;
-static bool done{};static int half=3450;static unsigned logs{},creates{},attempts{},rejectAt=~0u;
+static bool done{};static int half=3450;static unsigned logs{},creates{},attempts{},clockReads{},rejectAt=~0u;
 static std::vector<std::pair<u32,u32>> dispatched;
 static bool e021Linked(s_workArea* p){return p&&!p->task.finished;}
 static bool e021SceneLive(s_workArea* p,sTownOverlay* o){return e021Linked(p)&&o==&overlay&&o==gCurrentTownOverlay;}
 static npcFileDeleter* e021EffectResourceOwner(){return resourceOwner;}
 constexpr std::size_t e021EffectTextureBytes=51616;
-static int townIsCutsceneDone(){return done;}static int townGetCutsceneHalfPosition(){return half;}
+static int townIsCutsceneDone(){return done;}static int townGetCutsceneHalfPosition(){++clockReads;return half;}
 static s_workArea dummy;
 static s_workArea* dispatch(sTownOverlay* o,u32 a,u32 f){assert(o==&overlay);if(attempts++==rejectAt)return nullptr;dispatched.emplace_back(a,f);return &dummy;}
 static s_workArea* lagiCreateE021SpriteEffect(sTownOverlay* o,u32 a){return dispatch(o,a,0x060582b2);}
@@ -51,6 +54,16 @@ int main(int argc,char** argv){
     for(int stride:{1,2,16,32,3450}){
         half=3450;attempts=0;dispatched.clear();assert(start(0x06060d3c)==0);assert(start(0x06060d3c)==-1);
         auto* t=e021TimedEffects;
+        // Hardware startup: state2 without header, then state3 with the
+        // native 0x3fffffff half-position sentinel. Neither may dispatch.
+        clockReads=0;streamState.m28.m0=2;streamState.m194=nullptr;half=0;
+        for(int i=0;i<120;++i)E021TimedEffectTask::Update(t);
+        streamState.m28.m0=3;streamState.m194=&metadata;half=0x3fffffff;
+        for(int i=0;i<120;++i)E021TimedEffectTask::Update(t);
+        assert(!clockReads&&!attempts&&!t->clockStarted&&!t->faulted&&!t->task.finished);
+        assert(!lagi::e021NativePlayback.hasChildFault(token));
+        streamState.m28.m0=4;half=3450;E021TimedEffectTask::Update(t);
+        assert(t->clockStarted&&clockReads==1&&!attempts);
         for(;half>=0&&!t->task.finished;half-=stride){E021TimedEffectTask::Update(t);assert(!t->faulted);for(unsigned i=0;i<dispatched.size();++i)assert((dispatched[i]==std::pair<u32,u32>{expected[i].descriptor,expected[i].factory}));}
         half=0;E021TimedEffectTask::Update(t);assert(t->task.finished&&dispatched.size()==208);retire();
     }
@@ -68,5 +81,17 @@ int main(int argc,char** argv){
     token=begin();assert(start(0x06060d3c)==0);currentResTask=&otherScript;E021TimedEffectTask::Update(e021TimedEffects);retire();currentResTask=&script;assert(lagi::e021NativePlayback.hasChildFault(token)&&lagi::e021NativePlayback.retire(token));
     token=begin();assert(start(0x06060d3c)==0);gCurrentTownOverlay=&foreign;E021TimedEffectTask::Update(e021TimedEffects);retire();gCurrentTownOverlay=&overlay;assert(lagi::e021NativePlayback.hasChildFault(token)&&lagi::e021NativePlayback.retire(token));
     token=begin();assert(start(0x06060d3c)==0);resourceOwner=nullptr;E021TimedEffectTask::Update(e021TimedEffects);retire();resourceOwner=&resource;assert(lagi::e021NativePlayback.hasChildFault(token)&&lagi::e021NativePlayback.retire(token));
+    // A valid preparation wait cannot hide faults once playback starts.
+    for(int failure=0;failure<3;++failure){
+        token=begin();half=3450;streamState.m28.m0=4;streamState.m194=&metadata;
+        attempts=0;assert(start(0x06060d3c)==0);auto* task=e021TimedEffects;
+        if(failure==0)streamState.m194=nullptr;
+        else if(failure==1){E021TimedEffectTask::Update(task);streamState.m28.m0=3;}
+        else streamState.m28.m0=1;
+        E021TimedEffectTask::Update(task);
+        assert(task->faulted&&!attempts&&lagi::e021NativePlayback.hasChildFault(token));
+        done=true;E021TimedEffectTask::Update(task);retire();done=false;
+        assert(lagi::e021NativePlayback.retire(token));
+    }
     assert(disposers.empty());
 }

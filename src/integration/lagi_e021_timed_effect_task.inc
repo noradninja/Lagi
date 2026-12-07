@@ -8,7 +8,7 @@ E021TimedEffectTask* e021TimedEffects{};
 struct E021TimedEffectTask final:s_workAreaTemplate<E021TimedEffectTask>{
     sTownOverlay* overlay{};s_workArea* owner{};npcFileDeleter* resource{};sCutsceneTask* stream{};
     lagi::E021SceneToken token{};
-    std::vector<lagi::E021TimedEffect> rows;lagi::E021TimedEffectCursor cursor;bool faulted{};
+    std::vector<lagi::E021TimedEffect> rows;lagi::E021TimedEffectCursor cursor;bool faulted{},clockStarted{};
     static void Update(E021TimedEffectTask* self){
         if(!e021SceneLive(self->owner,self->overlay)||currentResTask!=self->owner||
            e021EffectResourceOwner()!=self->resource||(gCutsceneTask&&gCutsceneTask!=self->stream)){
@@ -21,7 +21,13 @@ struct E021TimedEffectTask final:s_workAreaTemplate<E021TimedEffectTask>{
             self->getTask()->markFinished();return;
         }
         if(self->faulted)return; // retain failed receipt; never advance or replay children
-        if(!self->cursor.update(self->rows,false,townGetCutsceneHalfPosition(),[&](const auto& row){
+        // State2 reads the header, state3 primes the command ring. The legacy
+        // query returns a large sentinel (or zero before metadata is present).
+        // Neither is elapsed playback. Wait for the actual state4 transition.
+        const auto* stream=self->stream->m0;
+        const auto state=stream?stream->m28.m0:-1;
+        if(!self->clockStarted&&(state==2||state==3))return;
+        if(state!=4||!stream->m194||!self->cursor.update(self->rows,false,townGetCutsceneHalfPosition(),[&](const auto& row){
             if(row.factory==0x060582b2)return lagiCreateE021SpriteEffect(self->overlay,row.descriptor)!=nullptr;
             if(row.factory==0x060583fa)return lagiCreateE021ModelEffect(self->overlay,row.descriptor)!=nullptr;
             return false;
@@ -31,6 +37,7 @@ struct E021TimedEffectTask final:s_workAreaTemplate<E021TimedEffectTask>{
             lagi::platform::logging::writef("[E021] timed effect dispatch rejected at row %u\n",unsigned(self->cursor.index));
             return;
         }
+        self->clockStarted=true;
         if(self->cursor.finished)self->getTask()->markFinished();
     }
     static TypedTaskDefinition* getTypedTaskDefinition(){static TypedTaskDefinition def={nullptr,&Update,nullptr,nullptr};return &def;}
