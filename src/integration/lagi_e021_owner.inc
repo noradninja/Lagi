@@ -77,7 +77,10 @@ void disposeE021Owner(void* area){
             if(!lagi::e021DispatchGate.retire(e021Owner.manager))e021OwnerHold("dispatch retirement mismatch");
             else
 #endif
-            e021Owner={};
+            {
+                lagi::platform::logging::writef("[E021] owner retired generation=%llu\n",static_cast<unsigned long long>(e021Owner.entry.token.generation));
+                e021Owner={};
+            }
         }
         else {
             e021OwnerHold("unexpected owner disposal; refusing module completion");

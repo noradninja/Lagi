@@ -41,7 +41,8 @@ function(lagi_adapt_e021_module_dispatch input_text output_var)
                 // E022 is not admitted yet. Queue the authored successor and
                 // hold the module here; never invoke the unsupported loader.
                 exitMenuTaskSub1TaskDrawSub1(pWorkArea,0x0c);
-                if(gGameStatus.m8_nextGameStatus==0x0d)lagi::e021DispatchGate.following(pWorkArea);
+                if(gGameStatus.m8_nextGameStatus==0x0d&&lagi::e021DispatchGate.following(pWorkArea))
+                    lagi::platform::logging::writef("[E021] following status queued current=0C next=0D; E022 loader held\n");
             }
             return;
         }]=] 1 source)
