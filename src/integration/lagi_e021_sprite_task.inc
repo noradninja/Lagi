@@ -64,6 +64,11 @@ struct E021SpriteTask final:s_workAreaTemplateWithCopy<E021SpriteTask>{
         cmd.m14_CMDXC=static_cast<s16>(xy[2]);cmd.m16_CMDYC=static_cast<s16>(-std::int64_t(xy[3]));
         ctx.m20_pCurrentVdp1Packet->m4_bucketTypes=lagi::e021SpriteBucket(z,c.m38_oneOverFarClip.asS32());
         ctx.m20_pCurrentVdp1Packet->m6_vdp1EA=&cmd;
+        // This is a projected scene sprite, not foreground town UI. Preserve
+        // its real view Z just like the shared field/battle particle emitter.
+        const float sceneZ=static_cast<float>(z)/65536.0f;
+        const float viewZ[4]={sceneZ,sceneZ,sceneZ,sceneZ};
+        lagiRecordVdp1WorldDepth(&cmd,viewZ);
         ++ctx.m20_pCurrentVdp1Packet;++ctx.m0_currentVdp1WriteEA;++ctx.m1C;++ctx.mC;
     }
     static TypedTaskDefinition* getTypedTaskDefinition(){static TypedTaskDefinition def={nullptr,&Update,&Draw,nullptr};return &def;}
