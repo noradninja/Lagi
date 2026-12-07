@@ -33,7 +33,26 @@ static bool e021Linked(s_workArea* p){return p&&!p->task.finished;}
 static bool e021SceneLive(s_workArea* p,sTownOverlay* o){return e021Linked(p)&&o==&overlay&&o==gCurrentTownOverlay;}
 static npcFileDeleter* e021EffectResourceOwner(){return resourceOwner;}
 constexpr std::size_t e021EffectTextureBytes=51616;
-static int townIsCutsceneDone(){return done;}static int townGetCutsceneHalfPosition(){++clockReads;return half;}
+static int townIsCutsceneDone(){return done;}
+#ifdef LAGI_TEST_NATIVE_E021_CLOCK
+static struct{unsigned m4_TVSTAT{};} VDP2Regs_;
+static struct{unsigned mF0{};} npcData0;
+static bool e021TownCurrent(){return gCurrentTownOverlay==&overlay;}
+namespace lagi::tasks{s_task* find_linked_work_area_task(const void* area){return area==gCutsceneTask&&e021Linked(gCutsceneTask)?gCutsceneTask->getTask():nullptr;}}
+#include "e021_native_clock_query.inc"
+#endif
+static int townGetCutsceneHalfPosition(){
+    ++clockReads;
+#ifdef LAGI_TEST_NATIVE_E021_CLOCK
+    // Invalid half values in the fault-injection cases are deliberate;
+    // all ordinary active samples use the original native frame query.
+    if(half>=0&&half<=3450){
+        streamState.m28.m84_frameIndex=unsigned(6900-2*half);
+        return nativeTownGetCutsceneHalfPosition();
+    }
+#endif
+    return half;
+}
 static s_workArea dummy;
 static s_workArea* dispatch(sTownOverlay* o,u32 a,u32 f){assert(o==&overlay);if(attempts++==rejectAt)return nullptr;dispatched.emplace_back(a,f);return &dummy;}
 static s_workArea* lagiCreateE021SpriteEffect(sTownOverlay* o,u32 a){return dispatch(o,a,0x060582b2);}
@@ -52,6 +71,18 @@ int main(int argc,char** argv){
     auto old=bundle.data[4];bundle.data[4]=0xff;assert(start(0x06060d3c)==-1);bundle.data[4]=old;
     assert(!creates&&disposers.empty());
     std::vector<lagi::E021TimedEffect> expected;assert(lagi::decodeE021TimedEffects({prg.data(),prg.size(),overlay.m_base},0x06060d3c,expected));
+    assert(expected.size()==208&&expected.front().remainingHalf==3110);
+#ifdef LAGI_TEST_NATIVE_E021_CLOCK
+    streamState.m28={2,0};streamState.m194=nullptr;
+    assert(nativeTownGetCutsceneHalfPosition()==0);
+    streamState.m28.m0=3;streamState.m194=&metadata;
+    assert(nativeTownGetCutsceneHalfPosition()==0x3fffffff);
+    streamState.m28.m0=4;
+    assert(nativeTownGetCutsceneHalfPosition()==3450);
+    streamState.m28.m84_frameIndex=680;
+    assert(nativeTownGetCutsceneHalfPosition()==3110);
+    streamState.m28.m84_frameIndex=0;
+#endif
     int sceneOwner;
     auto begin=[&](){auto token=lagi::e021NativePlayback.begin(&sceneOwner);assert(token.owner);return token;};
     auto token=begin();
@@ -60,7 +91,7 @@ int main(int argc,char** argv){
         auto* t=e021TimedEffects;
         // Hardware startup: state2 without header, then state3 with the
         // native 0x3fffffff half-position sentinel. Neither may dispatch.
-        clockReads=0;streamState.m28.m0=2;streamState.m194=nullptr;half=0;
+        clockReads=0;streamState.m28={2,0};streamState.m194=nullptr;half=0;
         for(int i=0;i<120;++i)E021TimedEffectTask::Update(t);
         streamState.m28.m0=3;streamState.m194=&metadata;half=0x3fffffff;
         for(int i=0;i<120;++i)E021TimedEffectTask::Update(t);
@@ -68,8 +99,12 @@ int main(int argc,char** argv){
         assert(!lagi::e021NativePlayback.hasChildFault(token));
         streamState.m28.m0=4;half=3450;E021TimedEffectTask::Update(t);
         assert(t->clockStarted&&clockReads==1&&!attempts);
+        assert(lastLog.find("clock active half=3450 frame=0 rows=208")!=std::string::npos);
+        half=3111;E021TimedEffectTask::Update(t);assert(!attempts);
+        half=3110;E021TimedEffectTask::Update(t);assert(attempts&&dispatched.front()==std::make_pair(expected.front().descriptor,expected.front().factory));
+        const unsigned first=attempts;E021TimedEffectTask::Update(t);assert(attempts==first);
         for(;half>=0&&!t->task.finished;half-=stride){E021TimedEffectTask::Update(t);assert(!t->faulted);for(unsigned i=0;i<dispatched.size();++i)assert((dispatched[i]==std::pair<u32,u32>{expected[i].descriptor,expected[i].factory}));}
-        half=0;E021TimedEffectTask::Update(t);assert(t->task.finished&&dispatched.size()==208);retire();
+        half=0;E021TimedEffectTask::Update(t);E021TimedEffectTask::Update(t);assert(t->task.finished&&dispatched.size()==208);retire();
     }
     assert(!lagi::e021NativePlayback.hasChildFault(token));assert(lagi::e021NativePlayback.cancel(token)&&lagi::e021NativePlayback.retire(token));
     token=begin();
