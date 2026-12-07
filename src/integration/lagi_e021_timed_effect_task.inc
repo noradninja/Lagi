@@ -27,17 +27,41 @@ struct E021TimedEffectTask final:s_workAreaTemplate<E021TimedEffectTask>{
         const auto* stream=self->stream->m0;
         const auto state=stream?stream->m28.m0:-1;
         if(!self->clockStarted&&(state==2||state==3))return;
-        if(state!=4||!stream->m194||!self->cursor.update(self->rows,false,townGetCutsceneHalfPosition(),[&](const auto& row){
-            if(row.factory==0x060582b2)return lagiCreateE021SpriteEffect(self->overlay,row.descriptor)!=nullptr;
-            if(row.factory==0x060583fa)return lagiCreateE021ModelEffect(self->overlay,row.descriptor)!=nullptr;
-            return false;
-        })){
+        const auto fault=[&](){
             self->faulted=true;
             lagi::e021NativePlayback.reportChildFault(self->token);
-            lagi::platform::logging::writef("[E021] timed effect dispatch rejected at row %u\n",unsigned(self->cursor.index));
-            return;
+        };
+        if(state!=4||!stream->m194){
+            lagi::platform::logging::writef("[E021] timed effect stream rejected state=%d metadata=%u started=%u row=%u\n",
+                int(state),unsigned(stream&&stream->m194),unsigned(self->clockStarted),unsigned(self->cursor.index));
+            fault();return;
         }
-        self->clockStarted=true;
+        if(stream->m194->mC_frameRate!=60||stream->m194->m10_totalFrames!=6900||stream->m28.m84_frameIndex>6900){
+            lagi::platform::logging::writef("[E021] timed effect metadata rejected rate=%u total=%u frame=%u row=%u\n",
+                unsigned(stream->m194->mC_frameRate),unsigned(stream->m194->m10_totalFrames),
+                unsigned(stream->m28.m84_frameIndex),unsigned(self->cursor.index));
+            fault();return;
+        }
+        const int half=townGetCutsceneHalfPosition();
+        if(half<0||half>3450||self->cursor.index>self->rows.size()){
+            lagi::platform::logging::writef("[E021] timed effect clock rejected half=%d frame=%u row=%u\n",
+                half,unsigned(stream->m28.m84_frameIndex),unsigned(self->cursor.index));
+            fault();return;
+        }
+        if(!self->clockStarted){
+            lagi::platform::logging::writef("[E021] timed effect clock active half=%d frame=%u rows=%u\n",
+                half,unsigned(stream->m28.m84_frameIndex),unsigned(self->rows.size()));
+            self->clockStarted=true;
+        }
+        if(!self->cursor.update(self->rows,false,half,[&](const auto& row){
+            const bool created=row.factory==0x060582b2?lagiCreateE021SpriteEffect(self->overlay,row.descriptor)!=nullptr:
+                row.factory==0x060583fa?lagiCreateE021ModelEffect(self->overlay,row.descriptor)!=nullptr:false;
+            if(!created)lagi::platform::logging::writef("[E021] timed effect factory rejected row=%u half=%d due=%u descriptor=%08X factory=%08X\n",
+                unsigned(self->cursor.index),half,row.remainingHalf,unsigned(row.descriptor),unsigned(row.factory));
+            return created;
+        })){
+            fault();return;
+        }
         if(self->cursor.finished)self->getTask()->markFinished();
     }
     static TypedTaskDefinition* getTypedTaskDefinition(){static TypedTaskDefinition def={nullptr,&Update,nullptr,nullptr};return &def;}

@@ -1,6 +1,9 @@
 #include "lagi/e021_timed_effects.h"
 #include "lagi/e021_effect_model.h"
 #include <cassert>
+#include <cstdarg>
+#include <cstdio>
+#include <string>
 #include <fstream>
 #include <iterator>
 #include <map>
@@ -15,8 +18,8 @@ static std::unordered_map<void*,void(*)(void*)> disposers;
 namespace lagi::tasks{void register_work_area_disposer(void* p,void(*d)(void*)){assert(disposers.emplace(p,d).second);}}
 struct sTownOverlay{u8* m_data;std::size_t m_dataSize;u32 m_base;};
 static sTownOverlay overlay,foreign;static sTownOverlay* gCurrentTownOverlay=&overlay;
-static int metadata;
-struct sStreamingFile{struct{int m0=4;}m28;int* m194=&metadata;};
+static struct Meta{unsigned mC_frameRate=60,m10_totalFrames=6900;} metadata;
+struct sStreamingFile{struct{int m0=4;unsigned m84_frameIndex{};}m28;Meta* m194=&metadata;};
 static sStreamingFile streamState,otherState;
 struct sCutsceneTask:s_workArea{sStreamingFile* m0;};static sCutsceneTask stream{{},&streamState},otherStream{{},&otherState};static sCutsceneTask* gCutsceneTask=&stream;
 struct Bundle{std::vector<u8> data;u8* getRawBuffer(){return data.data();}}bundle;
@@ -35,7 +38,8 @@ static s_workArea dummy;
 static s_workArea* dispatch(sTownOverlay* o,u32 a,u32 f){assert(o==&overlay);if(attempts++==rejectAt)return nullptr;dispatched.emplace_back(a,f);return &dummy;}
 static s_workArea* lagiCreateE021SpriteEffect(sTownOverlay* o,u32 a){return dispatch(o,a,0x060582b2);}
 static s_workArea* lagiCreateE021ModelEffect(sTownOverlay* o,u32 a){return dispatch(o,a,0x060583fa);}
-namespace lagi::platform::logging{void writef(const char*,...){++logs;}}
+static std::string lastLog;
+namespace lagi::platform::logging{void writef(const char* format,...){++logs;char buf[512];va_list args;va_start(args,format);std::vsnprintf(buf,sizeof buf,format,args);va_end(args);lastLog=buf;}}
 template<class T>T* createSubTask(s_workArea* p){assert(p==currentResTask);++creates;return new T;}
 struct sKernelScriptFunctions{struct Named{s32(*func)(s32);const char* name;};std::map<u32,Named> m_oneArg;};
 #include "../src/integration/lagi_e021_timed_effect_task.inc"
@@ -69,11 +73,12 @@ int main(int argc,char** argv){
     }
     assert(!lagi::e021NativePlayback.hasChildFault(token));assert(lagi::e021NativePlayback.cancel(token)&&lagi::e021NativePlayback.retire(token));
     token=begin();
-    half=3450;attempts=0;dispatched.clear();rejectAt=12;assert(start(0x06060d3c)==0);half=0;auto* t=e021TimedEffects;E021TimedEffectTask::Update(t);
+    logs=0;half=3450;attempts=0;dispatched.clear();rejectAt=12;assert(start(0x06060d3c)==0);half=0;auto* t=e021TimedEffects;E021TimedEffectTask::Update(t);
     assert(t->token.generation==token.generation&&lagi::e021NativePlayback.hasChildFault(token));
-    assert(t->faulted&&t->cursor.index==12&&attempts==13&&dispatched.size()==12&&logs==1);
+    assert(t->faulted&&t->cursor.index==12&&attempts==13&&dispatched.size()==12&&logs==2);
+    assert(lastLog.find("factory rejected row=12 half=0")!=std::string::npos);
     for(unsigned i=0;i<100;++i)E021TimedEffectTask::Update(t);
-    assert(attempts==13&&logs==1&&!t->task.finished);done=true;E021TimedEffectTask::Update(t);retire();done=false;rejectAt=~0u;
+    assert(attempts==13&&logs==2&&!t->task.finished);done=true;E021TimedEffectTask::Update(t);retire();done=false;rejectAt=~0u;
     assert(lagi::e021NativePlayback.retire(token));
     token=begin();half=3450;assert(start(0x06060d3c)==0);done=true;E021TimedEffectTask::Update(e021TimedEffects);
     assert(lagi::e021NativePlayback.hasChildFault(token));retire();done=false;assert(lagi::e021NativePlayback.retire(token));
@@ -90,6 +95,21 @@ int main(int argc,char** argv){
         else streamState.m28.m0=1;
         E021TimedEffectTask::Update(task);
         assert(task->faulted&&!attempts&&lagi::e021NativePlayback.hasChildFault(token));
+        done=true;E021TimedEffectTask::Update(task);retire();done=false;
+        assert(lagi::e021NativePlayback.retire(token));
+    }
+    for(int failure=0;failure<5;++failure){
+        token=begin();half=3450;streamState.m28={4,0};metadata={60,6900};streamState.m194=&metadata;
+        attempts=clockReads=logs=0;assert(start(0x06060d3c)==0);auto* task=e021TimedEffects;
+        if(failure==0)metadata.mC_frameRate=0;
+        else if(failure==1)metadata.m10_totalFrames=6901;
+        else if(failure==2)streamState.m28.m84_frameIndex=6901;
+        else half=failure==3?-1:0x3fffffff;
+        E021TimedEffectTask::Update(task);
+        assert(task->faulted&&!attempts&&logs==1&&lagi::e021NativePlayback.hasChildFault(token));
+        assert(lastLog.find(failure<3?"metadata rejected":"clock rejected")!=std::string::npos);
+        assert(clockReads==unsigned(failure>=3));
+        E021TimedEffectTask::Update(task);assert(logs==1&&!attempts);
         done=true;E021TimedEffectTask::Update(task);retire();done=false;
         assert(lagi::e021NativePlayback.retire(token));
     }
