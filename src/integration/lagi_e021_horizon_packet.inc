@@ -15,6 +15,9 @@ bool lagiSubmitE021HorizonStrip(const lagi::E021HorizonStrip& strip){
     const auto reciprocal=std::uint32_t(graphicEngineStatus.m405C.m38_oneOverFarClip.asS32());
     ctx.m20_pCurrentVdp1Packet->m4_bucketTypes=std::uint16_t((strip.sortDepth*reciprocal)>>16);
     ctx.m20_pCurrentVdp1Packet->m6_vdp1EA=&cmd;
+    // Authored maximum-depth horizon seam belongs above RBG0 but behind
+    // actors. Use the existing background pass, not a foreground UI polygon.
+    createVdp1ExtendedCommand(cmd)->depth=1.0f;
     ++ctx.m20_pCurrentVdp1Packet;++ctx.m0_currentVdp1WriteEA;++ctx.m1C;++ctx.mC;
     return true;
 }
