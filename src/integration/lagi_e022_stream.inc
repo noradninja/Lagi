@@ -5,6 +5,7 @@
 #include "lagi/native_task_disposal.h"
 #include "lagi/native_linked_task_lookup.h"
 #include "lagi/e021_dispatch_gate.h"
+#include "lagi/e022_actor_registry.h"
 namespace {
 struct E022StreamState {
     s_workArea* owner{};
@@ -49,6 +50,7 @@ bool e022CloseResources(){
         if(!e.m0_compressionType){if(e.m4_pOwner||e.m8_p3dModel)return false;continue;}
         if(i==0){if(e.m0_compressionType!=3||!e.m4_pOwner||!e.m8_p3dModel)return false;}
         else if(i>3||e.m0_compressionType!=1||!e.m4_pOwner||!e.m8_p3dModel||
+            !lagi::e022Actors.owns(stream,i,e.m4_pOwner,e.m8_p3dModel)||
             !lagi::tasks::findLinkedWorkArea(root->m4_pSubTask,e.m4_pOwner))return false;
     }
     if((s.font||s.payload)&&!e022FontMatches())return false;
@@ -82,7 +84,8 @@ s32 e022OpenStream(s32 arg){
     s.owner=townDebugTask2;s.overlay=gCurrentTownOverlay;s.logic=twnMainLogicTask;
     // Native factory runs Init synchronously; retain even a partial task.
     const auto result=createEPKPlayer(arg);s.task=gCutsceneTask;
-    if(!s.task||!e022StreamChild(s.logic,s.task)){s.fault=true;return -1;}
+    if(!s.task){s.fault=true;s.retired=true;return -1;}
+    if(!e022StreamChild(s.logic,s.task)){s.fault=true;return -1;}
     lagi::tasks::register_work_area_disposer(s.task,&disposeE022Stream);
     s.stream=s.task->m0;
     if(result||!s.stream||!lagiAttachE022ControlStream(s.owner,s.stream)){s.fault=true;return -1;}
@@ -128,6 +131,6 @@ bool lagiQuiesceE022Stream(s_workArea* owner){
 }
 bool lagiE022StreamFault(s_workArea* owner){return owner&&owner==e022Stream.owner&&e022Stream.fault;}
 bool lagiE022StreamRetired(s_workArea* owner,bool& fault){
-    auto& s=e022Stream;if(!owner||owner!=s.owner||!s.retired||s.task||s.stream||s.font||s.payload)return false;
+    auto& s=e022Stream;if(!owner||owner!=s.owner||!s.retired||s.task||s.stream||s.font||s.payload||!lagi::e022Actors.empty())return false;
     fault=s.fault||!s.natural||!s.closed||!s.requested;s={};return true;
 }
