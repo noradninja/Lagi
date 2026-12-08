@@ -1,5 +1,6 @@
 #include "lagi/e021_audio_exit.h"
 #include "lagi/native_e021_audio.h"
+#include "lagi/native_e022_audio.h"
 #include "lagi/lagi_azel_upstream_prelude.h"
 #include "lagi/platform.h"
 #include "lagi/audio_diagnostics.h"
@@ -186,7 +187,10 @@ enum class AudioEventType : std::uint8_t {
     E021ExitRamp,
     E021Prepare,
     E021StartSound,
-    E021Retire
+    E021Retire,
+    E022Prepare,
+    E022Start,
+    E022Retire
 };
 
 struct AudioEvent {
@@ -195,7 +199,7 @@ struct AudioEvent {
     s32 b = 0;
     s32 c = 0;
     s32 d = 0;
-    std::uint32_t generation = 0; // E021 events only
+    std::uint32_t generation = 0; // native cinematic events only
 };
 
 constexpr unsigned kAudioEventCapacity = 256;
@@ -304,7 +308,7 @@ bool push_audio_event(const AudioEvent& event)
         return false;
     }
 
-    if(event.type==AudioEventType::E021Prepare ||
+    if(event.type==AudioEventType::E021Prepare || event.type==AudioEventType::E022Prepare ||
        (LAGI_BATTLE_AUDIO_STACK && (event.type==AudioEventType::LoadBanks || event.type==AudioEventType::StopBanks || event.type==AudioEventType::PopSequence)))
         g_pendingSequenceEvents.fetch_add(1,std::memory_order_release);
     g_audioEvents[write & kAudioEventMask] = event;
@@ -1200,6 +1204,7 @@ void worker_pop_sequence(s32 replay)
 }
 
 #include "lagi_e021_audio_worker.inc"
+#include "lagi_e022_audio_worker.inc"
 
 void process_audio_events()
 {
@@ -1238,6 +1243,11 @@ void process_audio_events()
         case AudioEventType::E021Retire:
             execute_e021_audio_event(event);
             break;
+        case AudioEventType::E022Prepare:
+        case AudioEventType::E022Start:
+        case AudioEventType::E022Retire:
+            execute_e022_audio_event(event);
+            break;
         case AudioEventType::FadeAll:
             worker_fade_all();
             break;
@@ -1249,7 +1259,7 @@ void process_audio_events()
             if constexpr(LAGI_BATTLE_AUDIO_STACK)worker_pop_sequence(event.a);
             break;
         }
-        if(event.type==AudioEventType::E021Prepare ||
+        if(event.type==AudioEventType::E021Prepare || event.type==AudioEventType::E022Prepare ||
            (LAGI_BATTLE_AUDIO_STACK && (event.type==AudioEventType::LoadBanks || event.type==AudioEventType::StopBanks || event.type==AudioEventType::PopSequence)))
             g_pendingSequenceEvents.fetch_sub(1,std::memory_order_release);
     }
@@ -1302,6 +1312,7 @@ int audio_worker_thread(SceSize, void*)
 
         g_cutscenePCM.service();
         service_e021_audio_ack();
+        service_e022_audio_ack();
         const auto serviceUs = sample ? sceKernelGetSystemTimeWide() : 0;
         if (!lagi::audio::movieOwnsOutput.load(std::memory_order_acquire) &&
             ((g_gameplayRenderEnabled && g_sequence) || g_cutscenePCM.active() || g_cdda.active())) {
@@ -1533,6 +1544,7 @@ void loadSoundBanks(s8 musicNumber, s8 mode)
 }
 
 #include "lagi_e021_audio_producer.inc"
+#include "lagi_e022_audio_producer.inc"
 
 void playPCM(p_workArea, u32 id)
 {
