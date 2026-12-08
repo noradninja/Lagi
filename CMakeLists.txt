@@ -6494,6 +6494,9 @@ void pauseCutscene]=]
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_e022_frame_decode.cmake" "${CMAKE_CURRENT_SOURCE_DIR}/src/integration/lagi_e022_frame_decode.inc")
     include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_e022_frame_decode.cmake")
     lagi_adapt_e022_frame_decode("${source_text}" source_text)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_e022_stream_hooks.cmake" "${CMAKE_CURRENT_SOURCE_DIR}/src/integration/lagi_e022_control.inc" "${CMAKE_CURRENT_SOURCE_DIR}/src/integration/lagi_e022_dragon_task.inc" "${CMAKE_CURRENT_SOURCE_DIR}/src/integration/lagi_e022_stream.inc")
+    include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_e022_stream_hooks.cmake")
+    lagi_adapt_e022_stream_hooks("${source_text}" source_text)
    endif()
   endif()
 
