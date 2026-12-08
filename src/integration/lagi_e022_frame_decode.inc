@@ -1,5 +1,6 @@
 // Included after the shared native camera and animation functions.
 #include "lagi/e022_packet_view.h"
+#include "lagi/e022_actor_registry.h"
 namespace {
 bool e022FrameView(sStreamingFile* s,lagi::E022PacketView& out){
     const auto& m=s->m28;
@@ -24,7 +25,7 @@ bool e022FrameActor(sStreamingFile* s,unsigned slot){
         auto* d=lagi::tasks::find_linked_work_area_task(gDragonState);
         if(!d||d->isFinished()||e.m0_compressionType!=3||e.m8_p3dModel!=&gDragonState->m28_dragon3dModel||
            npcData0.m70_npcPointerArray[8].workArea!=e.m4_pOwner)return false;
-    }else if(e.m0_compressionType!=1||e.m8_p3dModel!=&static_cast<sCutsceneCommandDefaultTask*>(e.m4_pOwner)->m8)return false;
+    }else if(e.m0_compressionType!=1||!lagi::e022Actors.owns(s,slot,e.m4_pOwner,e.m8_p3dModel))return false;
     const auto n=e.m8_p3dModel->m12_numBones;
     constexpr unsigned bones[]={32,17,17,1};
     return n&&n<=bones[slot]&&(slot==0||n==bones[slot])&&e.m8_p3dModel->m2C_poseData.size()>=n;
