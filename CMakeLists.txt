@@ -6909,6 +6909,11 @@ static s32 lagiCampRandomChoice(s32 limit)
    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_e021_main_logic.cmake")
    include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_e021_main_logic.cmake")
    lagi_adapt_e021_main_logic("${source_text}" source_text)
+   if(LAGI_E022_BUILD_SERVICES)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_e022_main_logic.cmake")
+    include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_e022_main_logic.cmake")
+    lagi_adapt_e022_main_logic_init("${source_text}" source_text)
+   endif()
   endif()
   string(REPLACE
    "#include \"lagi/lagi_azel_upstream_prelude.h\""
