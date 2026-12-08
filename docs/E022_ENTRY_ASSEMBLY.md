@@ -1,0 +1,18 @@
+# E.3K.2 — E022 Camp grid and staged native entry
+
+The E022 grid differs from E021. Original TWN_E022.PRG setup 0605E008 points to a 1x1 grid at 0605DFF0, cell at 0605DF80, cell size 100000, origin (80000,0,80000). The three terminated lists at 0605DCC0, 0605DEA0 and 0605DF30 contain 19 ordinary placements (24-byte stride), eight billboard placements and four collision placements (16-byte stride). Seven environment target records begin at 0605DF9C. These lists are consumed by the existing Azel town cell draw, collision and LCS paths. CAMPMP3.MCB/CGB contain the authored geometry/textures. Eight unique render mesh keys (04,08,10,14,18,1C,20,24) contain 128 vertices and 75 quads, including mode-2 and mode-3 lighting records. Four unique collision mesh keys (2C,30,38,3C) contain 54 vertices and 31 quads. The new grid preflight validates the list boundaries, table references, mesh extents, vertex indices, quad records, texture and LUT bounds, collision record format, and environment target list extent. It does not authenticate every data byte or establish gameplay collision parity.
+
+The staged entry adapter in src/integration/lagi_e022_entry.inc follows original startup at 06054000..B4. The near clip is 800 and far clip 200000 (unlike E021's 400000); DRAM size B0000, VDP1 address 25C18800 and size 63800. The four resource names and sizes must match the initialized allocator table. After registerNpcs(06054158), script task creation, background, main logic, projection 01C71C71 and camera creation, the authored final call is updateDragonIfCursorChanged(1). The adapter records previous allocator and overlay identities, attempted stages before each operation, completed stages after validation, actual child pointers and a sticky failure. A partially initialized scene must be unwound by the future owner; the entry journal does not release resources. No dispatch or generated translation unit modifications.
+
+Three explicit required service hooks remain: verified overlay (complete mounted preflight and native script binding), E022-specific startup audio (original bank 45, not E021's bank), and original E022 main-logic creator. The fixture uses representative scheduler interfaces and controlled hooks; no placeholder hook is supplied to production. The actual overlay construction, local main-logic callback mapping, live stream/audio/subtitle binding, coordinated teardown and final module transition are outstanding. Do not activate the loader based on this checkpoint.
+
+## Verification
+
+Locally compiled and executed with C++17, -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie:
+
+- tests/e022_grid_preflight_test.cpp with original TWN_E022.PRG and CAMPMP3.MCB: PASS, including malformed list/mesh records and truncated bundle. Both files and CAMPMP3.CGB were compared byte-for-byte against the supplied Disc 1 archive.
+- tests/e022_entry_test.cpp: PASS, exact staged adapter included in a controlled native-field fixture. Tests authored startup order, unauthorized entry, missing hooks, duplicate entry and nine partial failure stages. This is not a full Azel or Vita build; no actual task teardown is exercised.
+
+All five new implementation/test files were fetched after commit and matched local Git blob hashes. Main and existing E021 runtime remain unchanged. No hardware test required yet.
+
+Next: complete mounted overlay construction and validate the original script against its full native callback map, resolve local main logic and audio hooks, then connect owner/stream teardown and the actual native translation unit before activation.
