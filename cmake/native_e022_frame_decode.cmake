@@ -56,12 +56,30 @@ s32 cutsceneCommandDefault(sStreamingFile* psParm1)
   set(anchor "s32 cutsceneCommand0(sStreamingFile* param_1)\n{")
   file(READ "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../src/integration/lagi_e022_frame_decode.inc" frame_adapter)
   lagi_e021_hook("${source}" "${anchor}" "${frame_adapter}\n${anchor}\n    if(e022NativeCurrent()){\n        if(!e022NativeOwns(param_1)){param_1->m28.m0=-1;return -1;}\n        return e022DecodeNativeFrame(param_1);\n    }" 1 source)
+  set(anchor "        const bool e021=e021OwnsStream(psParm1);")
+  lagi_e021_hook("${source}" "${anchor}" [=[        if(e022NativeCurrent()){
+            const auto status=lagi::checkE022Header(psParm1->m0_buffer,psParm1->m4_bufferSize,
+                psParm1->m28.m24_currentPositionInFile,psParm1->m198.m18_fileSize);
+            if(status==lagi::E022HeaderState::waiting)return;
+            if(status!=lagi::E022HeaderState::ready||!e022NativeOwns(psParm1)||!psParm1->m194||
+                reinterpret_cast<const u8*>(psParm1->m194)!=psParm1->m0_buffer){psParm1->m28.m0=-1;return;}
+        }
+        const bool e021=e021OwnsStream(psParm1);]=] 1 source)
+  set(anchor "            if(e021){lagi::e021NativePlayback.error(psParm1);psParm1->m28.m0=-1;return;}")
+  lagi_e021_hook("${source}" "${anchor}" "${anchor}\n            if(e022NativeCurrent()){psParm1->m28.m0=-1;return;}" 1 source)
+  set(anchor "        int opcode = READ_BE_U32((psParm1->m28).m34_pBufferRead + 4);")
+  lagi_e021_hook("${source}" "${anchor}" [=[        if(e022NativeCurrent()){
+            lagi::E022PacketView packet;
+            if(!e022NativeOwns(psParm1)||!e022FrameView(psParm1,packet)||
+                !lagi::validateE022Outer(packet,psParm1->m28.m28)){psParm1->m28.m0=-1;return;}
+        }
+        int opcode = READ_BE_U32((psParm1->m28).m34_pBufferRead + 4);]=] 1 source)
   set(anchor "    const u32 frameRate =")
   lagi_e021_hook("${source}" "${anchor}" "    if(e022NativeCurrent()&&(!e022NativeOwns(psParm1)||!lagi::e022ClockMayAdvance(psParm1->m28.m84_frameIndex,psParm1->m28.m88,psParm1->m28.m28,lagiCutscenePCMQueued(psParm1))))return;\n${anchor}" 1 source)
   set(anchor "                if(e021OwnsStream(psParm1))psParm1->m28.m0=-1;")
   lagi_e021_hook("${source}" "${anchor}" "                if(e021OwnsStream(psParm1)||e022NativeCurrent())psParm1->m28.m0=-1;" 1 source)
   set(anchor "#include \"lagi/lagi_azel_upstream_prelude.h\"")
   lagi_e021_hook("${source}" "${anchor}" "${anchor}\n#include \"kernel/moduleManager.h\"" 1 source)
-  set(output "#include \"lagi/e022_actor_registry.h\"\n#include \"lagi/e022_epk_preflight.h\"\n#include \"lagi/e021_dispatch_gate.h\"\n${source}")
+  set(output "#include \"lagi/e022_actor_registry.h\"\n#include \"lagi/e022_live_header.h\"\n#include \"lagi/e022_epk_preflight.h\"\n#include \"lagi/e021_dispatch_gate.h\"\n${source}")
   set(${output_var} "${output}" PARENT_SCOPE)
 endfunction()
