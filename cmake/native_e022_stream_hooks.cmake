@@ -43,5 +43,6 @@ function(lagi_adapt_e022_stream_hooks input_text output_var)
   lagi_e021_hook("${source}" "${anchor}" "${anchor}\n    if(e022NativeCurrent())return -1; // use authored E022 close or owner quiesce" 1 source)
   set(anchor "npcData0.m70_npcPointerArray[8].workArea!=e.m4_pOwner)return false;")
   lagi_e021_hook("${source}" "${anchor}" "npcData0.m70_npcPointerArray[8].workArea!=e.m4_pOwner||!lagiE022DragonCanDecode(s,384))return false;" 1 source)
-  set(${output_var} "${source}" PARENT_SCOPE)
+  # The borrowed dragon cue uses the existing native system sound API.
+  set(${output_var} "#include \"audio/systemSounds.h\"\n${source}" PARENT_SCOPE)
 endfunction()
