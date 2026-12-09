@@ -138,3 +138,5 @@ bool lagiE022StreamRetired(s_workArea* owner,bool& fault){
     auto& s=e022Stream;if(!owner||owner!=s.owner||!s.retired||s.task||s.stream||s.font||s.payload||!lagi::e022Actors.empty())return false;
     fault=s.fault||!s.natural||!s.closed||!s.requested;s={};return true;
 }
+
+bool lagiE022StreamAcquired(s_workArea* owner){return owner&&e022Stream.owner==owner;}
