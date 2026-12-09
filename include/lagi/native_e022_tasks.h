@@ -9,3 +9,5 @@ s_workArea* lagiCreateE022Camera(s_workArea* parent,sTownOverlay* overlay);
 bool lagiE022DisplayFault(s_workArea* parent);
 bool lagiStopE022DisplayTasks(s_workArea* parent);
 bool lagiE022DisplayTasksRetired(s_workArea* parent,bool& fault);
+
+bool lagiE022DisplayAcquired(s_workArea*);
