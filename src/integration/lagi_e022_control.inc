@@ -118,3 +118,5 @@ void lagiBindE022Controls(lagi::E022ScriptServices& s){
     s.configureStream=&e022ConfigureStream;s.startStream=&e022StartStream;s.suspendMainLogic=&e022SuspendMainLogic;
     s.streamDone=&e022StreamDone;s.streamRemaining=&e022StreamRemaining;s.restoreMainLogic=&e022RestoreMainLogic;
 }
+
+bool lagiE022ControlAcquired(s_workArea* owner){return owner&&e022Controls.owner==owner;}
