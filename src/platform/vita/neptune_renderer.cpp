@@ -94,6 +94,10 @@ unsigned char* getVdp1Pointer(unsigned int EA);
 #ifndef LAGI_RBG_COEFFICIENT_ROWS
 #define LAGI_RBG_COEFFICIENT_ROWS 0
 #endif
+#ifndef LAGI_RBG_LINE_COLOR_NATIVE_MAP
+#define LAGI_RBG_LINE_COLOR_NATIVE_MAP 0
+#endif
+#include "lagi/rbg_line_color_native_map.h"
 #include "lagi/rbg_coefficient_rows.h"
 #include "lagi/rbg_window_spans.h"
 
