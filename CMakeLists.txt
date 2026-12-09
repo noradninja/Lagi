@@ -6944,6 +6944,11 @@ static s32 lagiCampRandomChoice(s32 limit)
    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_e021_script_containment.cmake")
    include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_e021_script_containment.cmake")
    lagi_adapt_e021_script_containment("${source_text}" source_text)
+   if(LAGI_E022_BUILD_SERVICES)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_e022_script_containment.cmake")
+    include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_e022_script_containment.cmake")
+    lagi_adapt_e022_script_containment("${source_text}" source_text)
+   endif()
   endif()
   # On an unsupported authored opcode, retain the exact Saturn script cursor
   # and result in the synchronous Vita fatal trace before the existing assert.
