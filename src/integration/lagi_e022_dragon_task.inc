@@ -135,3 +135,5 @@ bool lagiE022DragonRetired(s_workArea* owner,bool& fault){
     fault=e022Dragon.fault;e022Dragon={};return true;
 }
 bool lagiE022DragonFault(s_workArea* owner){return e022Dragon.owner&&owner==e022Dragon.owner&&e022Dragon.fault;}
+
+bool lagiE022DragonAcquired(s_workArea* owner){return owner&&e022Dragon.owner==owner;}
