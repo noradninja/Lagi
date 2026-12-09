@@ -120,3 +120,11 @@ void lagiBindE022Controls(lagi::E022ScriptServices& s){
 }
 
 bool lagiE022ControlAcquired(s_workArea* owner){return owner&&e022Controls.owner==owner;}
+
+bool lagiE022ControlRetired(s_workArea* owner,bool& fault){
+    auto& c=e022Controls;
+    if(!owner||owner!=c.owner||lagi::tasks::find_linked_work_area_task(c.logic))return false;
+    if(c.task&&lagi::tasks::find_linked_work_area_task(c.task))return false;
+    fault=c.fault||!c.configured||!c.started||!c.suspended||!c.closed||!c.restored||c.task||c.stream;
+    c={};return true;
+}
