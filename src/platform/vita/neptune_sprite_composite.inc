@@ -39,10 +39,17 @@ static SceUID g_rbgLineColorLookupUid=-1;
 static void* g_rbgLineColorLookupPixels=nullptr;
 static SceGxmTexture g_rbgLineColorLookupTexture{};
 static bool g_rbgLineColorLookupAttempted=false;
+static SceUID g_rbgLineColorMapUid=-1;
+static void* g_rbgLineColorMapPixels=nullptr;
+static SceGxmTexture g_rbgLineColorMapTexture{};
+static bool g_rbgLineColorMapAttempted=false;
 static void releaseRbgLineColorRows() {
     freeMovieMappedBlock(g_rbgLineColorRowsUid,g_rbgLineColorRowsPixels);
+    freeMovieMappedBlock(g_rbgLineColorMapUid,g_rbgLineColorMapPixels);
     freeMovieMappedBlock(g_rbgLineColorLookupUid,g_rbgLineColorLookupPixels);
     g_rbgLineColorRowsPixels=nullptr;
+    g_rbgLineColorMapPixels=nullptr;
+    g_rbgLineColorMapAttempted=false;
     g_rbgLineColorLookupPixels=nullptr;
     g_rbgLineColorRowsAttempted=false;
     g_rbgLineColorLookupAttempted=false;
@@ -54,6 +61,30 @@ static int prepareRbgLineColorRows(const lagi::RbgLineColorUniforms& line) {
     const auto& fixed=(unsigned(g_sceneRbg0.ctrl[0])&3u)==1u?
         g_sceneRbg0.fixedCoefficientB:g_sceneRbg0.fixedCoefficientA;
     if(fixed.valid && fixed.dot) {
+#if LAGI_RBG_LINE_COLOR_NATIVE_MAP
+        // Same retired-frame upload ownership as the existing row/lookup
+        // textures. Do not publish mode 4 until the current snapshot is ready.
+        static lagi::RbgLineColorNativeMap map{};
+        static_assert(sizeof(map)==352u*224u*4u);
+        if(!g_rbgLineColorMapAttempted) {
+            g_rbgLineColorMapAttempted=true;
+            g_rbgLineColorMapPixels=probeGpuAlloc(sizeof(map),SCE_GXM_MEMORY_ATTRIB_READ,&g_rbgLineColorMapUid);
+            if(!g_rbgLineColorMapPixels || sceGxmTextureInitLinearStrided(&g_rbgLineColorMapTexture,
+                g_rbgLineColorMapPixels,SCE_GXM_TEXTURE_FORMAT_A8B8G8R8,
+                lagi::rbgLineMapWidth,lagi::rbgLineMapHeight,lagi::rbgLineMapWidth*sizeof(std::uint32_t))<0) {
+                freeMovieMappedBlock(g_rbgLineColorMapUid,g_rbgLineColorMapPixels);
+            } else {
+                sceGxmTextureSetMinFilter(&g_rbgLineColorMapTexture,SCE_GXM_TEXTURE_FILTER_POINT);
+                sceGxmTextureSetMagFilter(&g_rbgLineColorMapTexture,SCE_GXM_TEXTURE_FILTER_POINT);
+            }
+        }
+        if(g_rbgLineColorMapPixels&&lagi::buildRbgLineColorNativeMap(g_sceneVdp2Raw,g_spriteColor.lineColor,
+            fixed,line.rotation[3],map)) {
+            std::memcpy(g_rbgLineColorMapPixels,map.data(),sizeof(map));
+            return 4;
+        }
+        // Conservative rejection/allocation failure retains the old lookup.
+#endif
         static lagi::RbgLineColorLookup lookup{};
         if(!lagi::buildRbgLineColorLookup(g_sceneVdp2Raw,g_spriteColor.lineColor,
             fixed,line.rotation[3],lookup))return 0;
@@ -694,16 +725,16 @@ static bool finishSpriteComposite(SceGxmRenderTarget* target,SceGxmColorSurface*
         static int previousLine=-1;
         if(previousLine!=lineMode) {
             previousLine=lineMode;
-            logging::writef("[RBG0LineColor] active=%u LNCLEN=%04X KTCTL=%04X RPMD=%u rowDecode=%u lineRows=%u lineLookup=%u\n",
+            logging::writef("[RBG0LineColor] active=%u LNCLEN=%04X KTCTL=%04X RPMD=%u rowDecode=%u lineRows=%u lineLookup=%u lineMap=%u\n",
                 unsigned(lineActive),unsigned(g_spriteColor.lineColor.lnclen),
-                unsigned(g_sceneRbg0.ctrl[1]),unsigned(g_sceneRbg0.ctrl[0]),unsigned(g_rbgCoefficientRowsReady),unsigned(lineRows),unsigned(lineMode==3));
+                unsigned(g_sceneRbg0.ctrl[1]),unsigned(g_sceneRbg0.ctrl[0]),unsigned(g_rbgCoefficientRowsReady),unsigned(lineRows),unsigned(lineMode==3),unsigned(lineMode==4));
         }
         sceGxmSetUniformDataF(f,diagnostic?g_diagState:g_rbgRatioState,0,4,state);
         if(diagnostic) {
             const float info[4]={g_viewMode==17?4.f:(g_viewMode==16?3.f:(g_viewMode==15?2.f:(g_viewMode==14?1.f:0.f))),0.f,0.f,0.f};
             sceGxmSetUniformDataF(f,g_diagInfo,0,4,info);
         }
-        sceGxmSetFragmentTexture(g_probeContext,3,lineMode==3?&g_rbgLineColorLookupTexture:lineRows?&g_rbgLineColorRowsTexture:
+        sceGxmSetFragmentTexture(g_probeContext,3,lineMode==4?&g_rbgLineColorMapTexture:lineMode==3?&g_rbgLineColorLookupTexture:lineRows?&g_rbgLineColorRowsTexture:
             lineActive?&g_sceneVdp2Texture:(g_spriteColor.bgon&1)?&g_sceneNbg0Texture:&g_spriteLayerBank->texture);
     }
     sceGxmSetFragmentTexture(g_probeContext,0,&g_spriteLayerBank->texture);
