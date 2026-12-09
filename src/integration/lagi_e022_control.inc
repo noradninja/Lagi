@@ -109,6 +109,11 @@ bool lagiRecordE022ControlClose(s_workArea* owner,sStreamingFile* stream){
     c.closed=true;c.task=nullptr;c.stream=nullptr;return true;
 }
 bool lagiE022ControlFault(s_workArea* owner){return !owner||owner!=e022Controls.owner||e022Controls.fault||!e022ControlScene();}
+bool lagiE022ControlComplete(s_workArea* owner){
+    const auto& c=e022Controls;
+    return owner&&owner==c.owner&&e022ControlScene()&&!c.fault&&c.configured&&c.started&&c.suspended&&c.closed&&c.restored&&
+        !c.task&&!c.stream&&c.logic->m_UpdateMethod==c.update&&c.logic->m_DrawMethod==c.draw;
+}
 void lagiBindE022Controls(lagi::E022ScriptServices& s){
     s.configureStream=&e022ConfigureStream;s.startStream=&e022StartStream;s.suspendMainLogic=&e022SuspendMainLogic;
     s.streamDone=&e022StreamDone;s.streamRemaining=&e022StreamRemaining;s.restoreMainLogic=&e022RestoreMainLogic;
