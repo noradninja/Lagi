@@ -130,6 +130,10 @@ bool lagiQuiesceE022Stream(s_workArea* owner){
     s.requested=true;npcData0.mF4=0;s.task->getTask()->markFinished();return true;
 }
 bool lagiE022StreamFault(s_workArea* owner){return owner&&owner==e022Stream.owner&&e022Stream.fault;}
+bool lagiE022StreamAccepted(s_workArea* owner){
+    const auto& s=e022Stream;
+    return owner&&owner==s.owner&&s.natural&&s.closed&&s.requested&&!s.fault&&!s.font&&!s.payload;
+}
 bool lagiE022StreamRetired(s_workArea* owner,bool& fault){
     auto& s=e022Stream;if(!owner||owner!=s.owner||!s.retired||s.task||s.stream||s.font||s.payload||!lagi::e022Actors.empty())return false;
     fault=s.fault||!s.natural||!s.closed||!s.requested;s={};return true;
