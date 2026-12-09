@@ -44,5 +44,7 @@ function(lagi_adapt_e022_stream_hooks input_text output_var)
   set(anchor "npcData0.m70_npcPointerArray[8].workArea!=e.m4_pOwner)return false;")
   lagi_e021_hook("${source}" "${anchor}" "npcData0.m70_npcPointerArray[8].workArea!=e.m4_pOwner||!lagiE022DragonCanDecode(s,384))return false;" 1 source)
   # The borrowed dragon cue uses the existing native system sound API.
-  set(${output_var} "#include \"audio/systemSounds.h\"\n${source}" PARENT_SCOPE)
+  set(anchor "#include \"lagi/lagi_azel_upstream_prelude.h\"")
+  lagi_e021_hook("${source}" "${anchor}" "${anchor}\n#include \"audio/systemSounds.h\"" 1 source)
+  set(${output_var} "${source}" PARENT_SCOPE)
 endfunction()
