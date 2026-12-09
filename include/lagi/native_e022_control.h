@@ -15,3 +15,5 @@ bool lagiE022ControlComplete(s_workArea*);
 void lagiBindE022Controls(lagi::E022ScriptServices&);
 
 bool lagiE022ControlAcquired(s_workArea*);
+
+bool lagiE022ControlRetired(s_workArea*,bool& fault);
