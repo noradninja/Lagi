@@ -117,3 +117,5 @@ bool lagiE022DisplayTasksRetired(s_workArea* parent,bool& fault){
     // Return the sticky failure with the receipt before resetting storage.
     fault=e022Display.fault;e022Display={};return true;
 }
+
+bool lagiE022DisplayAcquired(s_workArea* owner){return owner&&e022Display.owner==owner;}
