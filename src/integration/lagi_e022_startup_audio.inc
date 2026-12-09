@@ -81,3 +81,16 @@ bool lagiRetireE022StartupAudio(s_workArea* owner,bool completed,bool& fault){
 }
 
 bool lagiE022StartupAudioAcquired(s_workArea* owner){return owner&&e022AudioOwner.owner==owner;}
+
+bool lagiFreezeE022StartupAudio(s_workArea* owner,bool completed){
+    auto& s=e022AudioOwner;
+    if(!owner||owner!=s.owner)return false;
+    if(!completed||!s.started)s.fault=true;
+    if(s.task&&!e022AudioChild(owner,s.task)){
+        auto* t=lagi::tasks::find_linked_work_area_task(s.task);
+        if(!t||!t->isFinished())return false;
+    }
+    s.stopping=true;
+    if(s.task)s.task->getTask()->markFinished();
+    return true;
+}
