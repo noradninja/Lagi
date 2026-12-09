@@ -13,4 +13,5 @@ bool lagiE022RecordFont(sStreamingFile*,unsigned short*,int);
 // Cancellation is not script acceptance; retire only after closure.
 bool lagiQuiesceE022Stream(s_workArea*);
 bool lagiE022StreamFault(s_workArea*);
+bool lagiE022StreamAccepted(s_workArea*);
 bool lagiE022StreamRetired(s_workArea*,bool& fault);
