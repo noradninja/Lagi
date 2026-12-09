@@ -3,7 +3,7 @@
 namespace lagi {
 // Engine-thread handoff only. A queued status is not itself authorization.
 // Retain the manager identity across the native owner's two deletion passes.
-enum class E021DispatchPhase {Idle,Pending,Released,Entered,Retired,Following,Failed,E022Released,E022Entered,E022Owned,E022Failed};
+enum class E021DispatchPhase {Idle,Pending,Released,Entered,Retired,Following,Failed,E022Released,E022Entered,E022Owned,E022Failed,E022Retired};
 class E021DispatchGate {
     const void* manager_{};
     const void* e022Owner_{};
@@ -30,7 +30,7 @@ public:
     bool fail(const void* manager){
         if(!manager||manager!=manager_||phase_==E021DispatchPhase::Following||
            phase_==E021DispatchPhase::E022Released||phase_==E021DispatchPhase::E022Entered||
-           phase_==E021DispatchPhase::E022Owned||phase_==E021DispatchPhase::E022Failed)return false;
+           phase_==E021DispatchPhase::E022Owned||phase_==E021DispatchPhase::E022Failed||phase_==E021DispatchPhase::E022Retired)return false;
         phase_=E021DispatchPhase::Failed;return true;
     }
     bool retire(const void* manager){
@@ -67,6 +67,13 @@ public:
     bool ownsE022(const void* manager,const void* owner)const{
         return owner&&owner==e022Owner_&&at(manager,E021DispatchPhase::E022Owned);
     }
+    // Only the concrete owner's disposer may report actual unlink after the
+    // successful child/worker/resource retirement and authorized Delete.
+    bool retireE022(const void* manager,const void* owner,bool unlinked,bool managerIdle){
+        if(!ownsE022(manager,owner)||!unlinked||!managerIdle)return false;
+        e022Owner_=nullptr;phase_=E021DispatchPhase::E022Retired;return true;
+    }
+    bool retiredE022(const void* manager)const{return at(manager,E021DispatchPhase::E022Retired);}
     // A failed admission cannot be retried or used to manufacture completion.
     bool failE022(const void* manager){
         if(!at(manager,E021DispatchPhase::E022Released)&&!at(manager,E021DispatchPhase::E022Entered)&&
