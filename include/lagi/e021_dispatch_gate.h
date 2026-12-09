@@ -3,7 +3,7 @@
 namespace lagi {
 // Engine-thread handoff only. A queued status is not itself authorization.
 // Retain the manager identity across the native owner's two deletion passes.
-enum class E021DispatchPhase {Idle,Pending,Released,Entered,Retired,Following,Failed,E022Released,E022Entered,E022Owned,E022Failed,E022Retired};
+enum class E021DispatchPhase {Idle,Pending,Released,Entered,Retired,Following,Failed,E022Released,E022Entered,E022Owned,E022Failed,E022Retired,E022CampQueued};
 class E021DispatchGate {
     const void* manager_{};
     const void* e022Owner_{};
@@ -30,7 +30,7 @@ public:
     bool fail(const void* manager){
         if(!manager||manager!=manager_||phase_==E021DispatchPhase::Following||
            phase_==E021DispatchPhase::E022Released||phase_==E021DispatchPhase::E022Entered||
-           phase_==E021DispatchPhase::E022Owned||phase_==E021DispatchPhase::E022Failed||phase_==E021DispatchPhase::E022Retired)return false;
+           phase_==E021DispatchPhase::E022Owned||phase_==E021DispatchPhase::E022Failed||phase_==E021DispatchPhase::E022Retired||phase_==E021DispatchPhase::E022CampQueued)return false;
         phase_=E021DispatchPhase::Failed;return true;
     }
     bool retire(const void* manager){
@@ -50,6 +50,7 @@ public:
            !managerIdle||!overlayRetired)return false;
         phase_=E021DispatchPhase::E022Released;return true;
     }
+    bool releasedE022(const void* manager)const{return at(manager,E021DispatchPhase::E022Released);}
     bool enterE022(const void* manager,int current,int town,int sub,std::string_view name){
         if(!at(manager,E021DispatchPhase::E022Released))return false;
         if(current!=0x0d||town!=0x0a||sub!=0||name!="TWN_E022.PRG"){
@@ -74,6 +75,11 @@ public:
         e022Owner_=nullptr;phase_=E021DispatchPhase::E022Retired;return true;
     }
     bool retiredE022(const void* manager)const{return at(manager,E021DispatchPhase::E022Retired);}
+    bool queueE022Camp(const void* manager,int current,int next,bool managerIdle){
+        if(!retiredE022(manager)||current!=0x0d||next||!managerIdle)return false;
+        phase_=E021DispatchPhase::E022CampQueued;return true;
+    }
+    bool e022CampQueued(const void* manager)const{return at(manager,E021DispatchPhase::E022CampQueued);}
     // A failed admission cannot be retried or used to manufacture completion.
     bool failE022(const void* manager){
         if(!at(manager,E021DispatchPhase::E022Released)&&!at(manager,E021DispatchPhase::E022Entered)&&
