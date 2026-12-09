@@ -1,4 +1,5 @@
 #include "lagi/native_e022_scene.h"
+#include "lagi/native_e022_script.h"
 #include "lagi/native_e022_overlay.h"
 #include "lagi/native_e022_control.h"
 #include "lagi/native_e022_stream.h"
@@ -22,5 +23,7 @@ bool lagiAssembleE022NativeEntry(townDebugTask2Function* parent,unsigned arg,lag
     auto* overlay=lagiPrepareE022TownOverlay(services);
     if(!e022VerifiedOverlay(overlay))return false;
     const lagi::E022EntryHooks hooks{&lagiPrepareE022StartupAudio,&lagiCreateE022MainLogic,&e022VerifiedOverlay};
-    return lagiAssembleE022TownEntry(parent,overlay,arg,hooks,entry);
+    if(!lagiAssembleE022TownEntry(parent,overlay,arg,hooks,entry))return false;
+    if(!lagiBeginE022Script(parent,overlay)){entry.fault=true;return false;}
+    return true;
 }
