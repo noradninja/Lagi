@@ -123,6 +123,7 @@ bool lagiQuiesceE022Stream(s_workArea* owner){
     auto& s=e022Stream;
     if(!owner||owner!=s.owner)return false;
     if(s.retired)return !s.task&&!s.stream&&!s.font&&!s.payload;
+    if(s.requested)return s.closed&&!s.font&&!s.payload; // wait for actual task unlink, never reopen
     // An owner must quiesce before marking the stream or its ancestors finished.
     if(!e022StreamLive())return false;
     if(!s.requested)s.fault=true;
