@@ -6,6 +6,7 @@
 #include "town/townScript.h"
 #include "town/townCutscene.h"
 #include "battle/BTL_A3/BTL_A3_map6.h"
+#include "field/field_a3/o_fld_a3.h"
 #include "kernel/cinematicBarsTask.h"
 #include "kernel/moduleManager.h"
 #include "kernel/vdp1Allocator.h"
