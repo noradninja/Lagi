@@ -10,3 +10,5 @@ bool lagiE022StartupAudioFault(s_workArea*);
 bool lagiRetireE022StartupAudio(s_workArea*,bool completed,bool& fault);
 
 bool lagiE022StartupAudioAcquired(s_workArea*);
+
+bool lagiFreezeE022StartupAudio(s_workArea*,bool completed);
