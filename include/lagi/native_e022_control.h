@@ -9,6 +9,7 @@ bool lagiBeginE022Controls(s_workArea*,sTownOverlay*);
 bool lagiAttachE022ControlStream(s_workArea*,sStreamingFile*);
 bool lagiRecordE022ControlClose(s_workArea*,sStreamingFile*);
 bool lagiE022ControlFault(s_workArea*);
+bool lagiE022ControlComplete(s_workArea*);
 // Installs six implemented services; leaves open and close to the native
 // stream owner. No dummy function or overlay activation.
 void lagiBindE022Controls(lagi::E022ScriptServices&);
