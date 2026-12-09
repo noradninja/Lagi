@@ -15,3 +15,5 @@ bool lagiQuiesceE022Stream(s_workArea*);
 bool lagiE022StreamFault(s_workArea*);
 bool lagiE022StreamAccepted(s_workArea*);
 bool lagiE022StreamRetired(s_workArea*,bool& fault);
+
+bool lagiE022StreamAcquired(s_workArea*);
