@@ -13,3 +13,5 @@ bool lagiE022ControlComplete(s_workArea*);
 // Installs six implemented services; leaves open and close to the native
 // stream owner. No dummy function or overlay activation.
 void lagiBindE022Controls(lagi::E022ScriptServices&);
+
+bool lagiE022ControlAcquired(s_workArea*);
