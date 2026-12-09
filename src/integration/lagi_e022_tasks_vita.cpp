@@ -18,4 +18,5 @@
 #include "lagi_e022_mounted_admission.inc"
 #include "lagi_e022_overlay.inc"
 #include "lagi_e022_entry.inc"
+#include "lagi_e022_script.inc"
 #include "lagi_e022_scene_entry.inc"
