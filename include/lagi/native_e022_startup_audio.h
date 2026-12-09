@@ -8,3 +8,5 @@ bool lagiE022StartupAudioFault(s_workArea*);
 // Return true only once the worker has retired this generation and the
 // startup child has unlinked. A sticky fault is returned separately.
 bool lagiRetireE022StartupAudio(s_workArea*,bool completed,bool& fault);
+
+bool lagiE022StartupAudioAcquired(s_workArea*);
