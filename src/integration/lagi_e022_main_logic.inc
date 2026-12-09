@@ -76,3 +76,11 @@ bool lagiE022MainLogicRetired(s_workArea* owner,bool& fault){
 }
 
 bool lagiE022MainLogicAcquired(s_workArea* owner){return owner&&e022MainLogic.owner==owner;}
+
+bool lagiFreezeE022MainLogic(s_workArea* owner){
+    auto& s=e022MainLogic;
+    if(!owner||owner!=s.owner)return false;
+    if(s.retired)return true;
+    if(!s.task||s.task!=twnMainLogicTask||!e022LogicChild(owner,s.task,true))return false;
+    s.task->m_UpdateMethod=nullptr;s.task->m_DrawMethod=nullptr;return true;
+}
