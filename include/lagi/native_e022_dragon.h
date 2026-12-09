@@ -10,3 +10,5 @@ bool lagiE022DragonCanDecode(sStreamingFile* stream,std::size_t payload);
 bool lagiDetachE022Dragon(sStreamingFile* stream);
 bool lagiE022DragonRetired(s_workArea* owner,bool& fault);
 bool lagiE022DragonFault(s_workArea* owner);
+
+bool lagiE022DragonAcquired(s_workArea*);
