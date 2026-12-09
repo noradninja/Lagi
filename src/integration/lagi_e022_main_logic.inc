@@ -74,3 +74,5 @@ bool lagiE022MainLogicRetired(s_workArea* owner,bool& fault){
     if(!owner||owner!=s.owner||!s.retired||s.task)return false;
     fault=s.fault;s={};return true;
 }
+
+bool lagiE022MainLogicAcquired(s_workArea* owner){return owner&&e022MainLogic.owner==owner;}
