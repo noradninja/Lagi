@@ -40,7 +40,7 @@ int lagiE022ScriptExit(const void* overlay,unsigned pc){
         lagiE022ScriptFault();return -1;
     }
     return lagi::e022ScriptLifecycle.accept(townDebugTask2,gCurrentTownOverlay,pc,lagiE022ControlComplete(townDebugTask2),
-        lagiE022StreamAccepted(townDebugTask2))?0:-1;
+        lagiE022StreamAccepted(townDebugTask2)&&lagiE022StartupAudioReady(townDebugTask2))?0:-1;
 }
 bool lagiE022ScriptAccepted(s_workArea* owner){return lagi::e022ScriptLifecycle.accepted(owner);}
 bool lagiE022ScriptFailed(s_workArea* owner){return lagi::e022ScriptLifecycle.fault(owner);}
