@@ -20,3 +20,5 @@
 #include "lagi_e022_entry.inc"
 #include "lagi_e022_script.inc"
 #include "lagi_e022_scene_entry.inc"
+#include "lagi_e022_teardown.inc"
+#include "lagi_e022_owner.inc"
