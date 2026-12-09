@@ -7,3 +7,5 @@ bool lagiE022MainLogicAllows(sMainLogic* task);
 bool lagiE022MainLogicFault(s_workArea* owner);
 bool lagiStopE022MainLogic(s_workArea* owner);
 bool lagiE022MainLogicRetired(s_workArea* owner,bool& fault);
+
+bool lagiE022MainLogicAcquired(s_workArea*);
