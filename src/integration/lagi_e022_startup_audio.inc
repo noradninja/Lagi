@@ -79,3 +79,5 @@ bool lagiRetireE022StartupAudio(s_workArea* owner,bool completed,bool& fault){
         lagiQueueE022RetireAudio(s.generation,!s.fault);
     return false;
 }
+
+bool lagiE022StartupAudioAcquired(s_workArea* owner){return owner&&e022AudioOwner.owner==owner;}
