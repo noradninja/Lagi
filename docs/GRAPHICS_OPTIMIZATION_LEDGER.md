@@ -1,6 +1,6 @@
 # Neptune graphics optimization ledger
 
-**Last updated:** 2026-12-10. Runtime checkpoint: [561e205](https://github.com/noradninja/Lagi/commit/561e205dd24d5f0f3c2a2776942854d0c2147d55), feature/field-geometry-cache. P1.1A–C awaits Vita hardware validation.
+**Last updated:** 2026-12-10. Runtime checkpoint: [561e205](https://github.com/noradninja/Lagi/commit/561e205dd24d5f0f3c2a2776942854d0c2147d55), feature/field-geometry-cache. P1.1A–C native-map hardware performance accepted as a partial improvement; P1.2 open.
 
 This is the persistent index of graphics performance experiments: what we tried, why, what changed visually, what actually happened on hardware, and whether to retain, reject or revisit the technique. Read this before proposing another optimization. Append new evidence to the relevant ID rather than erasing failed attempts or rewriting historical results. Detailed subsystem notes remain the source of truth. This first retrospective covers the documented October–December experiments and selected earlier project observations; it is not an exhaustive audit of every historical commit.
 
@@ -97,7 +97,27 @@ Evidence: [first E022 acceptance](E022_HARDWARE_ACCEPTANCE_2026_12_09.md), [P1.1
 | G28 — P1.1B exact map plan reuse / 8-pixel runs / projected-dot preparation | Exact palette+coefficient plan equality, skip expansion/upload on equality; bounded monotone runs, replace repeated software fma with binary64 calculation rounded to binary32 and conservative disagreement rejection. Host 1,152 maps, 90,832,896 pixels + 7,040,000 projection checks, zero mismatches. Cached staging retained because GXM allocation is uncached. | PENDING; measure plan, expansion, copy and reuse separately. Direct-to-GPU per-pixel fill not tested and not an established improvement. [P1.1A–C](GIGRALYPH_NATIVE_LINE_COLOR_PERF_P11ABC.md) |
 | G29 — P1.1C synchronized timing counters | lineMode, lineMapPlan, lineMapExpand, lineMapUpload, lineMapReuse in existing ScenePerf heartbeat. No new serialized wait. | DIAGNOSTIC / device pending. Use same-frame mode attribution now, not last marker. [P1.1A–C](GIGRALYPH_NATIVE_LINE_COLOR_PERF_P11ABC.md) |
 
-### Next capture (do not restart P1.1)
+### P1.1A–C hardware evidence (2026-12-10)
+
+Same-frame ScenePerf samples, re-counted from the two user-supplied logs. Both at 4f7cafd; OFF control accidentally omitted native-map flag. These samples are not a controlled identical A/B; finish is CPU wait, not isolated GPU pass time.
+
+| Metric | OFF: rows / lookup | ON: rows / map |
+| --- | --- | --- |
+| Samples | 124 / 71 | 116 / 74 |
+| Median render (ms) | 31.612 / 36.905 | 31.475 / 26.848 |
+| Median finish (ms) | 19.352 / 24.152 | 18.913 / 12.193 |
+| Median CPU prep (ms) | 10.028 / 10.116 | 10.218 / 12.284 |
+| Renderer >33.33 ms | 10 / 69 | 14 / 0 |
+
+OFF: lagi(20261210-180652).log, 79/195 misses. ON: lagi(20261210-213237).log, 14/190 misses, 30/74 map reuse flags (40.5%). Row-mode p90 33.577 ms, map p90 28.990 ms. Row mode median tasks 2.595 ms, so renderer-only 31.475 ms is already too close to deadline. G27/G28/G29: retain; performance improved but sustained 30 FPS not achieved. Do not claim full visual/cinematic acceptance from this run; OFF checklist passed visuals, ON user reports combat faster while moving, slower while charging meters in a quadrant. Correlation with row/lookup mode is plausible, not proven without same-frame camera/quadrant metadata. Row/map scene workloads differ (median sprite bounding-box coverage 25038 vs 141896 pixels); do not assign entire finish difference to one shader.
+
+Separate correctness regression: user explicitly pressed Start during E022 to skip; expected fade-in to Camp, actual black screen with continuing music. Log line 7889: owner held: scene failed or cancelled; reset required. Track skip completion/retirement as independent issue, not a renderer change. Natural completion must remain intact.
+
+### P1.2 next capture (supersedes the original pending P1.1 test)
+
+Prioritize exact scanline-only specialization for current mode 2, with legacy shader fallback and native-map path untouched. First capture same-frame native camera movement/quadrant and mode, final presentation interval, geometry and sprite workload. Keep 960x544, no extra pass or waits. See P1.2 trace/design notes once staged. Do not demote precision or change coordinate/ratio rounding until separate proof. 
+
+### Historical P1.1 capture instructions (completed)
 
 Build 561e205 or its documentation-only successor with LAGI_RBG_LINE_COLOR_NATIVE_MAP=ON, LAGI_RBG_COEFFICIENT_ROWS=ON, LAGI_GPU_PASS_TIMING=OFF, LAGI_FULLRES=ON, LAGI_E021_ACTIVATE=ON, LAGI_E022_BUILD_SERVICES=ON, LAGI_E022_ACTIVATE=ON; retain other known-good cache settings. Use same pre-Gigralyph save, all boss forms, camera rolls, beams, victory. Check correct gradient, horizon, mesh transparency, Gouraud, health/WEAK and targeting. Compare lineMode 2 and 4 separately; record map stage timings and reuse rates, total renderer, GXM finish, deadline/presentation intervals and FPS. Target typical renderer <=28 ms with sustained 30 FPS. An OFF comparison at same commit uses restored legacy shader. If rows still costly, determine actual remaining pass workload before considering row-only specialization. If plan/expand/upload dominate, optimize the measured stage; do not blindly remove the staging copy. P1.2 remains open.
 
