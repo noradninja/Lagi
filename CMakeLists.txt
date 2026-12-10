@@ -151,6 +151,8 @@ add_custom_command(OUTPUT "${LAGI_RGBA_PRESENT_OBJ}"
  DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/lagi_rgba_present_f.gxp" VERBATIM)
 set(LAGI_SPRITE_COMPOSITE_OBJ "${CMAKE_CURRENT_BINARY_DIR}/lagi_sprite_composite_f_gxp.o")
 set(LAGI_RBG_RATIO_COMPOSITE_OBJ "${CMAKE_CURRENT_BINARY_DIR}/lagi_rbg_ratio_composite_f_gxp.o")
+set(LAGI_RBG_LINE_MAP_COMPOSITE_OBJ "${CMAKE_CURRENT_BINARY_DIR}/lagi_rbg_line_map_composite_f_gxp.o")
+set_source_files_properties("${LAGI_RBG_LINE_MAP_COMPOSITE_OBJ}" PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
 set(LAGI_RBG_DIAGNOSTIC_OBJ "${CMAKE_CURRENT_BINARY_DIR}/lagi_rbg_diagnostic_f_gxp.o")
 set(LAGI_COLOR_MESH_OBJ "${CMAKE_CURRENT_BINARY_DIR}/lagi_color_mesh_f_gxp.o")
 set_source_files_properties("${LAGI_COLOR_MESH_OBJ}" PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
@@ -325,6 +327,16 @@ add_custom_command(OUTPUT "${LAGI_RBG_RATIO_COMPOSITE_OBJ}"
  lagi_rbg_ratio_composite_f.gxp "${LAGI_RBG_RATIO_COMPOSITE_OBJ}"
  WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
  DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/lagi_rbg_ratio_composite_f.gxp" VERBATIM)
+add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/lagi_rbg_line_map_composite_f.gxp"
+ COMMAND "${PSP2CGC_EXECUTABLE}" -profile sce_fp_psp2
+ "${CMAKE_CURRENT_SOURCE_DIR}/shaders/rbg_line_map_composite_f.cg" -Wperf -fastprecision -O3
+ -o "${CMAKE_CURRENT_BINARY_DIR}/lagi_rbg_line_map_composite_f.gxp"
+ DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/rbg_line_map_composite_f.cg" VERBATIM)
+add_custom_command(OUTPUT "${LAGI_RBG_LINE_MAP_COMPOSITE_OBJ}"
+ COMMAND "${CMAKE_OBJCOPY}" -I binary -O elf32-littlearm -B arm
+ lagi_rbg_line_map_composite_f.gxp "${LAGI_RBG_LINE_MAP_COMPOSITE_OBJ}"
+ WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+ DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/lagi_rbg_line_map_composite_f.gxp" VERBATIM)
 add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/lagi_rbg_diagnostic_f.gxp"
  COMMAND "${PSP2CGC_EXECUTABLE}" -profile sce_fp_psp2
  "${CMAKE_CURRENT_SOURCE_DIR}/shaders/rbg_diagnostic_f.cg" -Wperf -fastprecision -O3
@@ -8343,6 +8355,7 @@ add_executable(lagi
  ${LAGI_SCENE_NBG0_OBJ}
  ${LAGI_SPRITE_COMPOSITE_OBJ}
  ${LAGI_RBG_RATIO_COMPOSITE_OBJ}
+ ${LAGI_RBG_LINE_MAP_COMPOSITE_OBJ}
  ${LAGI_RBG_DIAGNOSTIC_OBJ}
  ${LAGI_VDP2_UI_PRIORITY_OBJ}
  ${LAGI_NBG1_DOT_0_OBJ}
