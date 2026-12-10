@@ -17439,12 +17439,13 @@ static void renderBasicWingViewer()
     };
     static BattleCameraProfile previousBattleCamera;
     const bool battleCameraSample=nativeSceneMode && roomAuthenticCameraMode && g_sceneGameMode==4u;
+    const bool battleCameraPoseValid=battleCameraSample && g_townCameraReady;
     const auto battleCameraFrame=battleCameraSample?azel_bridge::published_frame_number():0u;
-    const bool battleCameraDeltaValid=battleCameraSample && previousBattleCamera.valid &&
+    const bool battleCameraDeltaValid=battleCameraPoseValid && previousBattleCamera.valid &&
         battleCameraFrame>previousBattleCamera.frame;
     const auto battleCameraFrameDelta=battleCameraDeltaValid?battleCameraFrame-previousBattleCamera.frame:0u;
     float battleCameraPosDeltaSq=0.f,battleCameraTargetDeltaSq=0.f;
-    if(battleCameraSample) {
+    if(battleCameraPoseValid) {
         for(unsigned i=0;i<3;++i) {
             if(battleCameraDeltaValid) {
                 const float dp=g_townCameraPosition[i]-previousBattleCamera.pos[i];
@@ -17457,7 +17458,7 @@ static void renderBasicWingViewer()
         }
         previousBattleCamera.frame=battleCameraFrame;
     }
-    previousBattleCamera.valid=battleCameraSample;
+    previousBattleCamera.valid=battleCameraPoseValid;
 
     static unsigned int scenePerfHeartbeat = 0u;
     // Count every renderer frame, including cell-load hitches missed by the
@@ -17624,10 +17625,11 @@ static void renderBasicWingViewer()
             g_profileLineMode,g_profileLineMapPlanUs,g_profileLineMapExpandUs,g_profileLineMapUploadUs,g_profileLineMapReuse);
         if(battleCameraSample) {
             logging::writef("[BattleCameraPerf] frame=%llu lineMode=%u rowShader=%u dot=%.9g fixedValid=%u fixedDot=%08X "
-                "deltaValid=%u frameDelta=%llu posDeltaSq=%.9g targetDeltaSq=%.9g "
+                "poseValid=%u directView=%u deltaValid=%u frameDelta=%llu posDeltaSq=%.9g targetDeltaSq=%.9g "
                 "pos=(%.6g,%.6g,%.6g) target=(%.6g,%.6g,%.6g)\n",
                 static_cast<unsigned long long>(battleCameraFrame),g_profileLineMode,g_profileLineRowSpecial,
                 double(g_profileLineDot),g_profileLineFixedValid,g_profileLineFixedDot,
+                unsigned(battleCameraPoseValid),unsigned(g_nativeSceneViewValid),
                 unsigned(battleCameraDeltaValid),static_cast<unsigned long long>(battleCameraFrameDelta),
                 double(battleCameraPosDeltaSq),double(battleCameraTargetDeltaSq),
                 double(g_townCameraPosition[0]),double(g_townCameraPosition[1]),double(g_townCameraPosition[2]),
