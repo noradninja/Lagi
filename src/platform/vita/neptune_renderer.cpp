@@ -192,6 +192,11 @@ static SceUID g_renderFrameFreeSema = -1;
 static volatile bool g_renderThreadRunning = false;
 static bool g_renderThreadStarted = false;
 static unsigned int g_renderStartupFrame = 0;
+#if LAGI_BATTLE_VFX_TRACE
+// Producer writes queued timestamp under the free slot; renderer reads
+// after the ready semaphore. Wake timestamp is renderer-owned.
+static std::uint64_t g_battleVfxQueuedUs=0,g_battleVfxWakeUs=0;
+#endif
 static int renderThreadMain(SceSize args, void* argp);
 
 static bool g_azelAlive = false;
@@ -17911,7 +17916,8 @@ static void renderBasicWingViewer()
                 "intervalValid=%u boundary=%u gap=%llu vblanks=%u target=%u intervalUs=%llu "
                 "render=%u tasks=%u publish=%u prep=%u finish=%u present=%u "
                 "historyBegin=%u clear=%u replaySubmit=%u composite=%u lineMode=%u rowShader=%u "
-                "sprites=%u bbox=%llu polys=%u viewDeltaValid=%u viewChanged=%u\n",
+                "sprites=%u bbox=%llu polys=%u viewDeltaValid=%u viewChanged=%u "
+                "queueUs=%llu preRenderUs=%llu postRenderUs=%llu osd=%u presentedUs=%llu\n",
                 static_cast<unsigned long long>(frame),
                 static_cast<unsigned long long>(g_sceneVdp1Control.control.epoch),
                 static_cast<unsigned long long>(g_sceneVdp1Control.control.request),
@@ -17923,7 +17929,11 @@ static void renderBasicWingViewer()
                 g_profileGxmFinishUs,g_profilePresentUs,g_battleVfxHistoryBeginUs,g_battleVfxClearUs,
                 battleVfxReplaySubmitUs,unsigned(spriteComposite),g_profileLineMode,g_profileLineRowSpecial,
                 g_profileSprites.draws,static_cast<unsigned long long>(g_profileSprites.bboxPixels),
-                static_cast<unsigned>(g_sceneCpuMesh.polygonRecords.size()),unsigned(viewDeltaValid),unsigned(viewChanged));
+                static_cast<unsigned>(g_sceneCpuMesh.polygonRecords.size()),unsigned(viewDeltaValid),unsigned(viewChanged),
+                static_cast<unsigned long long>(g_battleVfxQueuedUs && g_battleVfxWakeUs>=g_battleVfxQueuedUs?g_battleVfxWakeUs-g_battleVfxQueuedUs:0u),
+                static_cast<unsigned long long>(g_battleVfxQueuedUs && renderStartUs>=g_battleVfxWakeUs?renderStartUs-g_battleVfxWakeUs:0u),
+                static_cast<unsigned long long>(presentStartUs-renderStartUs-g_profileRenderUs),
+                unsigned(g_showThreadTimingOsd),static_cast<unsigned long long>(now));
         }
         battleVfx.valid=true;battleVfx.previousReplay=replayed;
         battleVfx.lastFrame=frame;battleVfx.lastUs=now;battleVfx.lastVcount=g_lastPresentVcount;
@@ -17962,6 +17972,9 @@ static int renderThreadMain(SceSize, void*)
             break;
         if (!g_renderThreadRunning)
             break;
+#if LAGI_BATTLE_VFX_TRACE
+        g_battleVfxWakeUs=sceKernelGetProcessTimeWide();
+#endif
 
         if (g_renderStartupFrame < 3)
             logging::writef(
@@ -19417,6 +19430,9 @@ void presentation_publish_frame()
         ? static_cast<unsigned int>(sceKernelGetProcessTimeWide() - g_pendingPublishStartUs)
         : 0u;
     g_pendingPublishStartUs = 0u;
+#if LAGI_BATTLE_VFX_TRACE
+    g_battleVfxQueuedUs=g_sceneGameMode==4u?sceKernelGetProcessTimeWide():0u;
+#endif
     if (g_renderThreadStarted && g_renderFrameReadySema >= 0)
         sceKernelSignalSema(g_renderFrameReadySema, 1);
 }

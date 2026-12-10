@@ -378,6 +378,12 @@ void runtime_frame()
 {
     static unsigned int startupFrame = 0;
     const bool traceStartup = startupFrame < 3;
+#if LAGI_BATTLE_VFX_TRACE && LAGI_BATTLE_BUILD_EXECUTE_A3
+    const auto traceFrameStart=sceKernelGetProcessTimeWide();
+    std::uint64_t traceTasksEnd=0,traceSlotStart=0,traceSlotEnd=0,tracePublishEnd=0,traceReceiptEnd=0;
+    lagi::NativeVdp1Control traceControl{};
+    lagi::NativeVdp1RetentionReceipt traceReceipt{};
+#endif
 
     lagi::input_bridge::sync_to_azel();
 
@@ -450,6 +456,9 @@ void runtime_frame()
     lagi::platform::renderer::presentation_profile_tasks_us(
         static_cast<unsigned int>(sceKernelGetProcessTimeWide() - taskFrameStartUs));
     // LAGI_TASK_FRAME_PROFILE_END
+#if LAGI_BATTLE_VFX_TRACE && LAGI_BATTLE_BUILD_EXECUTE_A3
+    traceTasksEnd=sceKernelGetProcessTimeWide();
+#endif
 
     // Flight Phase 1: record only the transition into and activity around
     // game status 0x50 / game mode 3. This is diagnostic only; field
@@ -1267,7 +1276,13 @@ void runtime_frame()
             // All scene adapters write staging state. Acquire the render slot
             // only at the publish boundary so a scene->movie/module transition
             // inside runTasks() cannot deadlock against movie presentation.
+#if LAGI_BATTLE_VFX_TRACE && LAGI_BATTLE_BUILD_EXECUTE_A3
+            traceSlotStart=sceKernelGetProcessTimeWide();
+#endif
             lagi::platform::renderer::presentation_wait_frame_slot();
+#if LAGI_BATTLE_VFX_TRACE && LAGI_BATTLE_BUILD_EXECUTE_A3
+            traceSlotEnd=sceKernelGetProcessTimeWide();
+#endif
             lagi::azel_bridge::publish_frame(retainBattleLoadingScene);
             lagi::NativeVdp1Control frameControl{};
 #if LAGI_BATTLE_BUILD_EXECUTE_A3
@@ -1279,9 +1294,17 @@ void runtime_frame()
 #if LAGI_BATTLE_BUILD_EXECUTE_A3
             // The effect belongs to THIS pose. Wait for its receipt only
             // after releasing the producer slot; normal frames stay pipelined.
-            if(frameControl.request)
-                lagiCompleteNativeVdp1Retention(
-                    lagi::platform::renderer::presentation_wait_vdp1_retention_receipt(frameControl));
+            if(frameControl.request) {
+#if LAGI_BATTLE_VFX_TRACE
+                traceControl=frameControl;
+                tracePublishEnd=sceKernelGetProcessTimeWide();
+#endif
+                const auto receipt=lagi::platform::renderer::presentation_wait_vdp1_retention_receipt(frameControl);
+                lagiCompleteNativeVdp1Retention(receipt);
+#if LAGI_BATTLE_VFX_TRACE
+                traceReceipt=receipt;traceReceiptEnd=sceKernelGetProcessTimeWide();
+#endif
+            }
 #endif
 
             static unsigned int sceneHeartbeat = 0;
@@ -1310,7 +1333,25 @@ void runtime_frame()
     // Upstream PDS.cpp services the sound interrupt side after the host frame
     // is presented. Keep that split here so the emulated 68000/SCSP command
     // handshake advances with the same frame lifecycle.
+#if LAGI_BATTLE_VFX_TRACE && LAGI_BATTLE_BUILD_EXECUTE_A3
+    const auto traceSoundStart=sceKernelGetProcessTimeWide();
+#endif
     updateSoundInterrupt();
+#if LAGI_BATTLE_VFX_TRACE && LAGI_BATTLE_BUILD_EXECUTE_A3
+    if(traceControl.request && (traceControl.request<=8u || traceControl.request%16u==0u || !traceReceipt.accepted)) {
+        const auto end=sceKernelGetProcessTimeWide();
+        platform::logging::writef("[BattleVfxProducer] frame=%llu request=%llu receipt=%u "
+            "startUs=%llu taskStartUs=%llu tasksEndUs=%llu slotStartUs=%llu slotEndUs=%llu "
+            "publishEndUs=%llu receiptEndUs=%llu soundStartUs=%llu endUs=%llu\n",
+            static_cast<unsigned long long>(traceReceipt.publication),
+            static_cast<unsigned long long>(traceControl.request),unsigned(traceReceipt.accepted),
+            static_cast<unsigned long long>(traceFrameStart),
+            static_cast<unsigned long long>(taskFrameStartUs),static_cast<unsigned long long>(traceTasksEnd),
+            static_cast<unsigned long long>(traceSlotStart),static_cast<unsigned long long>(traceSlotEnd),
+            static_cast<unsigned long long>(tracePublishEnd),static_cast<unsigned long long>(traceReceiptEnd),
+            static_cast<unsigned long long>(traceSoundStart),static_cast<unsigned long long>(end));
+    }
+#endif
 
     ++startupFrame;
 }

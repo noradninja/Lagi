@@ -168,3 +168,7 @@ Unrelated correctness backlog remains separate: Camp exit current 0x58 falls thr
     Next action:
 
 Update the index and benchmark table at each device report, including negative results. If an optimization has no demonstrated gain, record that explicitly even when its host tests pass. Preserve previous results and link superseding entries. Where historical evidence is missing, use unknown/pending rather than invent a timing or commit. Documentation-only commits do not need hardware recompilation.
+
+### P1.3 measured screen-feedback checkpoint
+
+G33 — retained replay diagnostics device-validated at 1ae6072: 198/201 replay intervals >2 vblanks vs 169/9878 ordinary, despite 22.977 ms median replay render. KEEP diagnostics opt-in. Receipt wait serializes next authored update; residual ~10.2 ms on 34 consecutive detailed replay frames. See [P1.3](GIGRALYPH_SCREEN_FEEDBACK_P13.md). G34 — exact handoff stage trace: pending hardware, no early receipt or change to frame pacing.
