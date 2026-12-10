@@ -45,7 +45,11 @@ static SceGxmTexture g_rbgLineColorMapTexture{};
 static bool g_rbgLineColorMapAttempted=false,g_rbgLineColorMapValid=false;
 static lagi::RbgLineColorNativeMapPlan g_rbgLineColorMapPlan{};
 static unsigned g_profileLineMode=0,g_profileLineMapPlanUs=0,g_profileLineMapExpandUs=0,g_profileLineMapUploadUs=0,g_profileLineMapReuse=0;
+static float g_profileLineDot=0.f;
+static unsigned g_profileLineFixedValid=0,g_profileLineFixedDot=0;
 static void resetRbgLineMapProfile() {
+    g_profileLineDot=0.f;
+    g_profileLineFixedValid=g_profileLineFixedDot=0;
     g_profileLineMode=g_profileLineMapPlanUs=g_profileLineMapExpandUs=g_profileLineMapUploadUs=g_profileLineMapReuse=0;
 }
 static SceGxmFragmentProgram* g_rbgLineMapProgram=nullptr;
@@ -748,6 +752,13 @@ static bool finishSpriteComposite(SceGxmRenderTarget* target,SceGxmColorSurface*
     const int preparedLineMode=lineActive?prepareRbgLineColorRows(line):0;
     const int lineMode=preparedLineMode?preparedLineMode:(lineActive?1:0);
     g_profileLineMode=static_cast<unsigned>(lineMode);
+    if(lineActive) {
+        const auto& fixed=(unsigned(g_sceneRbg0.ctrl[0])&3u)==1u?
+            g_sceneRbg0.fixedCoefficientB:g_sceneRbg0.fixedCoefficientA;
+        g_profileLineDot=line.rotation[2];
+        g_profileLineFixedValid=unsigned(fixed.valid);
+        g_profileLineFixedDot=fixed.dot;
+    }
     const bool nativeMap=lineMode==4;
     sceGxmSetFragmentProgram(g_probeContext,diagnostic?g_rbgDiagnosticProgram:
         (nativeMap?g_rbgLineMapProgram:(g_rbgRatioCompositeFrame?g_rbgRatioCompositeProgram:g_spriteCompositeProgram)));

@@ -17426,6 +17426,35 @@ static void renderBasicWingViewer()
         lastTracedSceneMode = g_sceneGameMode;
     }
 
+    // P1.2A: compare consecutive rendered camera snapshots, not input or
+    // authored quadrant. Keep the existing 60-frame sample cadence and no GPU stall.
+    struct BattleCameraProfile {
+        bool valid=false;
+        std::uint64_t frame=0;
+        float pos[3]{},target[3]{};
+    };
+    static BattleCameraProfile previousBattleCamera;
+    const bool battleCameraSample=nativeSceneMode && roomAuthenticCameraMode && g_sceneGameMode==4u;
+    const auto battleCameraFrame=battleCameraSample?azel_bridge::published_frame_number():0u;
+    const bool battleCameraDeltaValid=battleCameraSample && previousBattleCamera.valid &&
+        battleCameraFrame>previousBattleCamera.frame;
+    const auto battleCameraFrameDelta=battleCameraDeltaValid?battleCameraFrame-previousBattleCamera.frame:0u;
+    float battleCameraPosDeltaSq=0.f,battleCameraTargetDeltaSq=0.f;
+    if(battleCameraSample) {
+        for(unsigned i=0;i<3;++i) {
+            if(battleCameraDeltaValid) {
+                const float dp=g_townCameraPosition[i]-previousBattleCamera.pos[i];
+                const float dt=g_townCameraTarget[i]-previousBattleCamera.target[i];
+                battleCameraPosDeltaSq+=dp*dp;
+                battleCameraTargetDeltaSq+=dt*dt;
+            }
+            previousBattleCamera.pos[i]=g_townCameraPosition[i];
+            previousBattleCamera.target[i]=g_townCameraTarget[i];
+        }
+        previousBattleCamera.frame=battleCameraFrame;
+    }
+    previousBattleCamera.valid=battleCameraSample;
+
     static unsigned int scenePerfHeartbeat = 0u;
     // Count every renderer frame, including cell-load hitches missed by the
     // detailed heartbeat. Emit only one aggregate line per 120 field frames.
@@ -17589,6 +17618,17 @@ static void renderBasicWingViewer()
             g_profileSprites.paletteRefreshes,g_profileSprites.slotSkips,g_gpuPassSample?1u:0u,
             g_profileSubdivShadeReusedQuads,g_profileSubdivShadeWrittenQuads,
             g_profileLineMode,g_profileLineMapPlanUs,g_profileLineMapExpandUs,g_profileLineMapUploadUs,g_profileLineMapReuse);
+        if(battleCameraSample) {
+            logging::writef("[BattleCameraPerf] frame=%llu lineMode=%u dot=%.9g fixedValid=%u fixedDot=%08X "
+                "deltaValid=%u frameDelta=%llu posDeltaSq=%.9g targetDeltaSq=%.9g "
+                "pos=(%.6g,%.6g,%.6g) target=(%.6g,%.6g,%.6g)\n",
+                static_cast<unsigned long long>(battleCameraFrame),g_profileLineMode,
+                double(g_profileLineDot),g_profileLineFixedValid,g_profileLineFixedDot,
+                unsigned(battleCameraDeltaValid),static_cast<unsigned long long>(battleCameraFrameDelta),
+                double(battleCameraPosDeltaSq),double(battleCameraTargetDeltaSq),
+                double(g_townCameraPosition[0]),double(g_townCameraPosition[1]),double(g_townCameraPosition[2]),
+                double(g_townCameraTarget[0]),double(g_townCameraTarget[1]),double(g_townCameraTarget[2]));
+        }
     }
 
     drawViewerModeOverlay(colorBuffer,gxmPitch,g_viewMode);
