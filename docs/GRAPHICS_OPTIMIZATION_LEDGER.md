@@ -1,6 +1,6 @@
 # Neptune graphics optimization ledger
 
-**Last updated:** 2026-12-10. Runtime checkpoint: [561e205](https://github.com/noradninja/Lagi/commit/561e205dd24d5f0f3c2a2776942854d0c2147d55), feature/field-geometry-cache. P1.1A–C native-map hardware performance accepted as a partial improvement; P1.2 open.
+**Last updated:** 2026-12-10. Runtime checkpoint: [561e205](https://github.com/noradninja/Lagi/commit/561e205dd24d5f0f3c2a2776942854d0c2147d55), feature/field-geometry-cache. P1.1A–C native-map hardware performance accepted as a partial improvement; P1.2 row specialization awaits Vita acceptance.
 
 This is the persistent index of graphics performance experiments: what we tried, why, what changed visually, what actually happened on hardware, and whether to retain, reject or revisit the technique. Read this before proposing another optimization. Append new evidence to the relevant ID rather than erasing failed attempts or rewriting historical results. Detailed subsystem notes remain the source of truth. This first retrospective covers the documented October–December experiments and selected earlier project observations; it is not an exhaustive audit of every historical commit.
 
@@ -71,21 +71,21 @@ Historical October combat context: Queen render medians ~29.9 ms with frequent 3
 
 All values are median sampled renderer wall times in ms, from the documented boss spans. Earlier mode assignment uses last logged transition marker, not exact same-frame data. Runs differ in phase duration and workload; do not claim controlled A/B.
 
-| Metric | E.3K baseline (3de5898) | P1.1 (9d1c8cb) | P1.1A–C (561e205) |
+| Metric | E.3K baseline (3de5898) | P1.1 (9d1c8cb) | P1.1A–C (4f7cafd, map ON) |
 | --- | ---: | ---: | --- |
-| Boss samples | 188 | 184 | pending |
-| Overall renderer | 33.20 | 35.58 | pending |
-| Samples >33.33 ms | 91/188 (48.4%) | 141/184 (76.6%) | pending |
-| Row mode renderer | 31.91 | 36.09 | pending |
-| Row mode GXM finish | 18.98 | 23.58 | pending |
-| Row mode CPU prep | 10.38 | 10.21 | pending |
-| Per-dot renderer (lookup -> map) | 37.48 | 34.86 | pending |
-| Per-dot GXM finish | 24.38 | 17.89 | pending |
-| Per-dot CPU prep | 10.10 | 14.91 | pending |
-| Per-dot samples over deadline | 100% | 68.2% | pending |
-| Row samples over deadline | 19.2% | 81.4% | pending |
-| Graphics parity | gradient/beams/WEAK correct | 7/9 checklist passed; both failures performance | host parity only; device pending |
-| Sustained 30 FPS | FAIL | FAIL | pending |
+| Boss samples | 188 | 184 | 190 |
+| Overall renderer | 33.20 | 35.58 | 30.00 |
+| Samples >33.33 ms | 91/188 (48.4%) | 141/184 (76.6%) | 14/190 (7.4%) |
+| Row mode renderer | 31.91 | 36.09 | 31.48 |
+| Row mode GXM finish | 18.98 | 23.58 | 18.91 |
+| Row mode CPU prep | 10.38 | 10.21 | 10.22 |
+| Per-dot renderer (lookup -> map) | 37.48 | 34.86 | 26.85 |
+| Per-dot GXM finish | 24.38 | 17.89 | 12.19 |
+| Per-dot CPU prep | 10.10 | 14.91 | 12.28 |
+| Per-dot samples over deadline | 100% | 68.2% | 0% |
+| Row samples over deadline | 19.2% | 81.4% | 12.1% |
+| Graphics parity | gradient/beams/WEAK correct | 7/9 checklist passed; both failures performance | OFF visual checklist PASS; ON full checklist not repeated |
+| Sustained 30 FPS | FAIL | FAIL | FAIL / partial improvement |
 
 Evidence: [first E022 acceptance](E022_HARDWARE_ACCEPTANCE_2026_12_09.md), [P1.1](GIGRALYPH_NATIVE_LINE_COLOR_PERF.md), [P1.1A–C](GIGRALYPH_NATIVE_LINE_COLOR_PERF_P11ABC.md). P1.1 log lagi(20261209-215647).log and Video Project 9(1).mp4; original Saturn reference Recording 2026-12-03 173053 (1).mp4. Raw captures are not committed. E022 in the earlier run: median renderer 18.34 ms / finish 5.23 ms / prep 9.60 ms / geometry 3.61 ms, versus boss 33.20 / 20.42 / 10.29 / 3.61 ms (prior log analysis). E022 holds ~30 FPS despite its independent missing dragon/plant defects.
 
@@ -93,9 +93,9 @@ Evidence: [first E022 acceptance](E022_HARDWARE_ACCEPTANCE_2026_12_09.md), [P1.1
 | --- | --- | --- |
 | G25 — Exact coefficient-selected line color: rows / affine lookup | Restores original arena gradient/horizon including rotation. Baseline row path faster than per-dot lookup (31.91 vs 37.48 ms median). Horizontal coefficients cannot be represented by a row color alone. | KEEP correctness. Never force row mode on nonzero horizontal coefficient or omit the gradient to gain FPS. [Composition](VDP2_SPRITE_COMPOSITION.md) |
 | G26 — P1.1 full native-map predecode, shared shader | 352x224 ABGR8888 exact RGB555 map, one rather than two dependent reads; 308 KiB staging + GPU storage each. Host parity >90M native pixels and >6M output comparisons; device visual acceptance passed. Per-dot GXM finish -6.50 ms, CPU prep +4.81 ms, render -2.63 ms; rows worsened +4.18 ms, overall worse. | REJECTED as overall performance acceptance; keep opt-in code/concept, not this shared-shader implementation unchanged. Shader pressure and unmatched workload are hypotheses, not proven causes. [P1.1](GIGRALYPH_NATIVE_LINE_COLOR_PERF.md) |
-| G27 — P1.1A split legacy and map fragment programs | Original shader restored byte-identically (f4ea2425...). Dedicated map-only shader selected before uniform reservation; NBG0 disabled admission; exact fallback. 6,266,880 host output comparisons, zero mismatches; actual compiler/SGX still pending. | PENDING; test row recovery separately from map performance. Prior cloud isolation failed, so do not assume split shader automatically wins. [P1.1A–C](GIGRALYPH_NATIVE_LINE_COLOR_PERF_P11ABC.md) |
-| G28 — P1.1B exact map plan reuse / 8-pixel runs / projected-dot preparation | Exact palette+coefficient plan equality, skip expansion/upload on equality; bounded monotone runs, replace repeated software fma with binary64 calculation rounded to binary32 and conservative disagreement rejection. Host 1,152 maps, 90,832,896 pixels + 7,040,000 projection checks, zero mismatches. Cached staging retained because GXM allocation is uncached. | PENDING; measure plan, expansion, copy and reuse separately. Direct-to-GPU per-pixel fill not tested and not an established improvement. [P1.1A–C](GIGRALYPH_NATIVE_LINE_COLOR_PERF_P11ABC.md) |
-| G29 — P1.1C synchronized timing counters | lineMode, lineMapPlan, lineMapExpand, lineMapUpload, lineMapReuse in existing ScenePerf heartbeat. No new serialized wait. | DIAGNOSTIC / device pending. Use same-frame mode attribution now, not last marker. [P1.1A–C](GIGRALYPH_NATIVE_LINE_COLOR_PERF_P11ABC.md) |
+| G27 — P1.1A split legacy and map fragment programs | Original shader restored byte-identically (f4ea2425...). Dedicated map-only shader selected before uniform reservation; NBG0 disabled admission; exact fallback. 6,266,880 host output comparisons, zero mismatches; actual compiler/SGX still pending. | RETAIN; OFF row performance recovered, ON map timing improved; sustained 30 FPS still pending. Prior cloud isolation failed, so do not assume split shader automatically wins. [P1.1A–C](GIGRALYPH_NATIVE_LINE_COLOR_PERF_P11ABC.md) |
+| G28 — P1.1B exact map plan reuse / 8-pixel runs / projected-dot preparation | Exact palette+coefficient plan equality, skip expansion/upload on equality; bounded monotone runs, replace repeated software fma with binary64 calculation rounded to binary32 and conservative disagreement rejection. Host 1,152 maps, 90,832,896 pixels + 7,040,000 projection checks, zero mismatches. Cached staging retained because GXM allocation is uncached. | RETAIN; 30/74 ON samples reused the uploaded map; measured CPU overhead acceptable versus GPU wait reduction. Direct-to-GPU per-pixel fill not tested and not an established improvement. [P1.1A–C](GIGRALYPH_NATIVE_LINE_COLOR_PERF_P11ABC.md) |
+| G29 — P1.1C synchronized timing counters | lineMode, lineMapPlan, lineMapExpand, lineMapUpload, lineMapReuse in existing ScenePerf heartbeat. No new serialized wait. | DIAGNOSTIC / device accepted. Use same-frame mode attribution now, not last marker. [P1.1A–C](GIGRALYPH_NATIVE_LINE_COLOR_PERF_P11ABC.md) |
 
 ### P1.1A–C hardware evidence (2026-12-10)
 
@@ -115,7 +115,11 @@ Separate correctness regression: user explicitly pressed Start during E022 to sk
 
 ### P1.2 next capture (supersedes the original pending P1.1 test)
 
-Prioritize exact scanline-only specialization for current mode 2, with legacy shader fallback and native-map path untouched. First capture same-frame native camera movement/quadrant and mode, final presentation interval, geometry and sprite workload. Keep 960x544, no extra pass or waits. See P1.2 trace/design notes once staged. Do not demote precision or change coordinate/ratio rounding until separate proof. 
+Prioritize exact scanline-only specialization for current mode 2, with legacy shader fallback and native-map path untouched. First capture same-frame native camera movement/quadrant and mode, final presentation interval, geometry and sprite workload. Keep 960x544, no extra pass or waits. See [P1.2 implementation and acceptance](GIGRALYPH_SCANLINE_COMPOSITOR_P12.md). Do not demote precision or change coordinate/ratio rounding until separate proof. 
+
+| G30 — P1.2A sampled battle camera and coefficient correlation | Existing ScenePerf heartbeat paired with BattleCameraPerf: published frame, fixed-dot word, camera pose validity, camera delta and selected row shader. No extra GPU wait. | STAGED; compare actual pose and mode; not an authored quadrant or input flag. |
+| G31 — P1.2B dedicated scanline-only compositor | Existing 256x1 ABGR8888 rows, no new texture/pass; 4,177,920 final-resolution host comparisons and fetch counts passed. Removes irrelevant NBG0/raw/affine logic, keeps FP32. | PENDING hardware; retain independent opt-in flag LAGI_RBG_LINE_ROW_COMPOSITE. |
+| G32 — P1.2C precision audit | IEEE half model: 32,768 bounded ratio cases and 256 metadata byte recoveries exact; blanket half demotion changes 30/544 row coordinates, two byte-to-RGB555 decisions, one final UNORM8 level. | REJECT blanket demotion. Only isolated integer-domain FP16 arithmetic is a future candidate; actual PSP2CGC lowering and device results required. |
 
 ### Historical P1.1 capture instructions (completed)
 
