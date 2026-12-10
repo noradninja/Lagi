@@ -42,7 +42,8 @@ static bool g_rbgLineColorLookupAttempted=false;
 static SceUID g_rbgLineColorMapUid=-1;
 static void* g_rbgLineColorMapPixels=nullptr;
 static SceGxmTexture g_rbgLineColorMapTexture{};
-static bool g_rbgLineColorMapAttempted=false;
+static bool g_rbgLineColorMapAttempted=false,g_rbgLineColorMapValid=false;
+static lagi::RbgLineColorNativeMapPlan g_rbgLineColorMapPlan{};
 static SceGxmFragmentProgram* g_rbgLineMapProgram=nullptr;
 static SceGxmShaderPatcherId g_rbgLineMapId{};
 static bool g_rbgLineMapRegistered=false,g_rbgLineMapProgramAttempted=false;
@@ -78,7 +79,7 @@ static void releaseRbgLineColorRows() {
     freeMovieMappedBlock(g_rbgLineColorLookupUid,g_rbgLineColorLookupPixels);
     g_rbgLineColorRowsPixels=nullptr;
     g_rbgLineColorMapPixels=nullptr;
-    g_rbgLineColorMapAttempted=false;
+    g_rbgLineColorMapAttempted=false;g_rbgLineColorMapValid=false;
     g_rbgLineColorLookupPixels=nullptr;
     g_rbgLineColorRowsAttempted=false;
     g_rbgLineColorLookupAttempted=false;
@@ -96,23 +97,30 @@ static int prepareRbgLineColorRows(const lagi::RbgLineColorUniforms& line) {
         static lagi::RbgLineColorNativeMap map{};
         static_assert(sizeof(map)==352u*224u*4u);
         if(!(g_spriteColor.bgon&1u)&&prepareRbgLineMapProgram()) {
-        if(!g_rbgLineColorMapAttempted) {
-            g_rbgLineColorMapAttempted=true;
-            g_rbgLineColorMapPixels=probeGpuAlloc(sizeof(map),SCE_GXM_MEMORY_ATTRIB_READ,&g_rbgLineColorMapUid);
-            if(!g_rbgLineColorMapPixels || sceGxmTextureInitLinearStrided(&g_rbgLineColorMapTexture,
-                g_rbgLineColorMapPixels,SCE_GXM_TEXTURE_FORMAT_A8B8G8R8,
-                lagi::rbgLineMapWidth,lagi::rbgLineMapHeight,lagi::rbgLineMapWidth*sizeof(std::uint32_t))<0) {
-                freeMovieMappedBlock(g_rbgLineColorMapUid,g_rbgLineColorMapPixels);
-            } else {
-                sceGxmTextureSetMinFilter(&g_rbgLineColorMapTexture,SCE_GXM_TEXTURE_FILTER_POINT);
-                sceGxmTextureSetMagFilter(&g_rbgLineColorMapTexture,SCE_GXM_TEXTURE_FILTER_POINT);
+            if(!g_rbgLineColorMapAttempted) {
+                g_rbgLineColorMapAttempted=true;
+                g_rbgLineColorMapValid=false;
+                g_rbgLineColorMapPixels=probeGpuAlloc(sizeof(map),SCE_GXM_MEMORY_ATTRIB_READ,&g_rbgLineColorMapUid);
+                if(!g_rbgLineColorMapPixels || sceGxmTextureInitLinearStrided(&g_rbgLineColorMapTexture,
+                    g_rbgLineColorMapPixels,SCE_GXM_TEXTURE_FORMAT_A8B8G8R8,
+                    lagi::rbgLineMapWidth,lagi::rbgLineMapHeight,lagi::rbgLineMapWidth*sizeof(std::uint32_t))<0) {
+                    freeMovieMappedBlock(g_rbgLineColorMapUid,g_rbgLineColorMapPixels);
+                } else {
+                    sceGxmTextureSetMinFilter(&g_rbgLineColorMapTexture,SCE_GXM_TEXTURE_FILTER_POINT);
+                    sceGxmTextureSetMagFilter(&g_rbgLineColorMapTexture,SCE_GXM_TEXTURE_FILTER_POINT);
+                }
             }
-        }
-        if(g_rbgLineColorMapPixels&&lagi::buildRbgLineColorNativeMap(g_sceneVdp2Raw,g_spriteColor.lineColor,
-            fixed,line.rotation[3],map)) {
-            std::memcpy(g_rbgLineColorMapPixels,map.data(),sizeof(map));
-            return 4;
-        }
+            lagi::RbgLineColorNativeMapPlan plan;
+            if(g_rbgLineColorMapPixels&&lagi::prepareRbgLineColorNativeMap(g_sceneVdp2Raw,g_spriteColor.lineColor,
+                fixed,line.rotation[3],plan)) {
+                if(!g_rbgLineColorMapValid||!(plan==g_rbgLineColorMapPlan)) {
+                    lagi::renderRbgLineColorNativeMap(plan,map);
+                    std::memcpy(g_rbgLineColorMapPixels,map.data(),sizeof(map));
+                    g_rbgLineColorMapPlan=plan;
+                    g_rbgLineColorMapValid=true;
+                }
+                return 4;
+            }
         }
         // Conservative rejection/allocation/program failure retains the old lookup.
 #endif
