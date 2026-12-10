@@ -17266,6 +17266,7 @@ static void renderBasicWingViewer()
         return;
     }
 
+    resetRbgLineMapProfile();
     const std::uint64_t composeStartUs = sceKernelGetProcessTimeWide();
     if (roomAuthenticCameraMode) {
         // Saturn UI composition: NBG1 supplies window/backing tiles, the
@@ -17531,7 +17532,7 @@ static void renderBasicWingViewer()
             "positionSync=%u positionSyncVerts=%u positionSyncLegacyVerts=%u submissions=%u "
             "spriteDraws=%u spriteWorldTagged=%u spriteShaded=%u spriteBboxPixels=%llu "
             "spriteCacheHits=%u spriteCacheMisses=%u spritePaletteRefresh=%u spriteSlotSkips=%u gpuSerialized=%u "
-            "subdivShadeReused=%u subdivShadeWritten=%u\n",
+            "subdivShadeReused=%u subdivShadeWritten=%u lineMode=%u lineMapPlan=%u lineMapExpand=%u lineMapUpload=%u lineMapReuse=%u\n",
             g_profileBuildUs,
             g_profileBuildScanUs,
             g_profileBuildCacheUs,
@@ -17586,7 +17587,8 @@ static void renderBasicWingViewer()
             static_cast<unsigned long long>(g_profileSprites.bboxPixels),
             g_profileSprites.cacheHits,g_profileSprites.cacheMisses,
             g_profileSprites.paletteRefreshes,g_profileSprites.slotSkips,g_gpuPassSample?1u:0u,
-            g_profileSubdivShadeReusedQuads,g_profileSubdivShadeWrittenQuads);
+            g_profileSubdivShadeReusedQuads,g_profileSubdivShadeWrittenQuads,
+            g_profileLineMode,g_profileLineMapPlanUs,g_profileLineMapExpandUs,g_profileLineMapUploadUs,g_profileLineMapReuse);
     }
 
     drawViewerModeOverlay(colorBuffer,gxmPitch,g_viewMode);
