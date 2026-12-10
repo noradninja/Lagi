@@ -126,6 +126,7 @@ extern const unsigned char _binary_lagi_rgba_present_f_gxp_start[];
 extern const unsigned char _binary_lagi_scene_nbg0_f_gxp_start[];
 extern const unsigned char _binary_lagi_sprite_composite_f_gxp_start[];
 extern const unsigned char _binary_lagi_rbg_ratio_composite_f_gxp_start[];
+extern const unsigned char _binary_lagi_rbg_line_map_composite_f_gxp_start[];
 extern const unsigned char _binary_lagi_rbg_diagnostic_f_gxp_start[];
 extern const unsigned char _binary_lagi_vdp2_ui_priority_f_gxp_start[];
 extern const unsigned char _binary_lagi_vdp2_nbg1_dot_0_f_gxp_start[];
