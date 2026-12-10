@@ -43,6 +43,35 @@ static SceUID g_rbgLineColorMapUid=-1;
 static void* g_rbgLineColorMapPixels=nullptr;
 static SceGxmTexture g_rbgLineColorMapTexture{};
 static bool g_rbgLineColorMapAttempted=false;
+static SceGxmFragmentProgram* g_rbgLineMapProgram=nullptr;
+static SceGxmShaderPatcherId g_rbgLineMapId{};
+static bool g_rbgLineMapRegistered=false,g_rbgLineMapProgramAttempted=false;
+static const SceGxmProgramParameter *g_rbgLineMapGeometry=nullptr,*g_rbgLineMapBack=nullptr,*g_rbgLineMapState=nullptr;
+static bool prepareRbgLineMapProgram() {
+    if(g_rbgLineMapProgram)return true;
+    if(g_rbgLineMapProgramAttempted)return false;
+    g_rbgLineMapProgramAttempted=true;
+    const auto* fp=reinterpret_cast<const SceGxmProgram*>(_binary_lagi_rbg_line_map_composite_f_gxp_start);
+    const auto* vp=reinterpret_cast<const SceGxmProgram*>(_binary_lagi_texture_v_gxp_start);
+    if(sceGxmProgramCheck(fp)<0)return false;
+    if(sceGxmShaderPatcherRegisterProgram(g_probeShaderPatcher,fp,&g_rbgLineMapId)<0)return false;
+    g_rbgLineMapRegistered=true;
+    g_rbgLineMapGeometry=sceGxmProgramFindParameterByName(fp,"geometry");
+    g_rbgLineMapBack=sceGxmProgramFindParameterByName(fp,"backColor");
+    g_rbgLineMapState=sceGxmProgramFindParameterByName(fp,"rbgState");
+    if(!g_rbgLineMapGeometry||!g_rbgLineMapBack||!g_rbgLineMapState)return false;
+    return sceGxmShaderPatcherCreateFragmentProgram(g_probeShaderPatcher,g_rbgLineMapId,
+        SCE_GXM_OUTPUT_REGISTER_FORMAT_UCHAR4,SCE_GXM_MULTISAMPLE_NONE,nullptr,vp,&g_rbgLineMapProgram)>=0
+        &&g_rbgLineMapProgram;
+}
+static void releaseRbgLineMapProgram() {
+    if(g_probeShaderPatcher&&g_rbgLineMapProgram)
+        sceGxmShaderPatcherReleaseFragmentProgram(g_probeShaderPatcher,g_rbgLineMapProgram);
+    if(g_probeShaderPatcher&&g_rbgLineMapRegistered)
+        sceGxmShaderPatcherUnregisterProgram(g_probeShaderPatcher,g_rbgLineMapId);
+    g_rbgLineMapProgram=nullptr;g_rbgLineMapRegistered=false;g_rbgLineMapProgramAttempted=false;
+    g_rbgLineMapGeometry=g_rbgLineMapBack=g_rbgLineMapState=nullptr;
+}
 static void releaseRbgLineColorRows() {
     freeMovieMappedBlock(g_rbgLineColorRowsUid,g_rbgLineColorRowsPixels);
     freeMovieMappedBlock(g_rbgLineColorMapUid,g_rbgLineColorMapPixels);
@@ -66,6 +95,7 @@ static int prepareRbgLineColorRows(const lagi::RbgLineColorUniforms& line) {
         // textures. Do not publish mode 4 until the current snapshot is ready.
         static lagi::RbgLineColorNativeMap map{};
         static_assert(sizeof(map)==352u*224u*4u);
+        if(!(g_spriteColor.bgon&1u)&&prepareRbgLineMapProgram()) {
         if(!g_rbgLineColorMapAttempted) {
             g_rbgLineColorMapAttempted=true;
             g_rbgLineColorMapPixels=probeGpuAlloc(sizeof(map),SCE_GXM_MEMORY_ATTRIB_READ,&g_rbgLineColorMapUid);
@@ -83,7 +113,8 @@ static int prepareRbgLineColorRows(const lagi::RbgLineColorUniforms& line) {
             std::memcpy(g_rbgLineColorMapPixels,map.data(),sizeof(map));
             return 4;
         }
-        // Conservative rejection/allocation failure retains the old lookup.
+        }
+        // Conservative rejection/allocation/program failure retains the old lookup.
 #endif
         static lagi::RbgLineColorLookup lookup{};
         if(!lagi::buildRbgLineColorLookup(g_sceneVdp2Raw,g_spriteColor.lineColor,
@@ -308,6 +339,7 @@ static bool setVdp2UiPriority(unsigned w,unsigned h,unsigned priority) {
 }
 static void releaseSpriteComposite() {
     releaseRbgLineColorRows();
+    releaseRbgLineMapProgram();
     if(g_probeShaderPatcher) {
         if(g_nbg1NormalProgram)sceGxmShaderPatcherReleaseFragmentProgram(g_probeShaderPatcher,g_nbg1NormalProgram);
         if(g_nbg1SpecialAddProgram)sceGxmShaderPatcherReleaseFragmentProgram(g_probeShaderPatcher,g_nbg1SpecialAddProgram);
@@ -688,8 +720,13 @@ static bool finishSpriteComposite(SceGxmRenderTarget* target,SceGxmColorSurface*
     sceGxmSetVertexProgram(g_probeContext,g_textureVertexProgram);
     const bool diagnostic=g_rbgRatioCompositeFrame &&
         (g_viewMode==13 || g_viewMode==14 || g_viewMode==15 || g_viewMode==16 || g_viewMode==17) && g_rbgDiagnosticProgram;
+    lagi::RbgLineColorUniforms line{};
+    const bool lineActive=g_rbgRatioCompositeFrame&&!diagnostic&&sceneRbgLineColorUniforms(line);
+    const int preparedLineMode=lineActive?prepareRbgLineColorRows(line):0;
+    const int lineMode=preparedLineMode?preparedLineMode:(lineActive?1:0);
+    const bool nativeMap=lineMode==4;
     sceGxmSetFragmentProgram(g_probeContext,diagnostic?g_rbgDiagnosticProgram:
-        (g_rbgRatioCompositeFrame?g_rbgRatioCompositeProgram:g_spriteCompositeProgram));
+        (nativeMap?g_rbgLineMapProgram:(g_rbgRatioCompositeFrame?g_rbgRatioCompositeProgram:g_spriteCompositeProgram)));
     sceGxmSetCullMode(g_probeContext,SCE_GXM_CULL_NONE);
     sceGxmSetFrontDepthFunc(g_probeContext,SCE_GXM_DEPTH_FUNC_ALWAYS);
     sceGxmSetBackDepthFunc(g_probeContext,SCE_GXM_DEPTH_FUNC_ALWAYS);
@@ -707,18 +744,14 @@ static bool finishSpriteComposite(SceGxmRenderTarget* target,SceGxmColorSurface*
     const unsigned nativeBack=g_sceneRbg0.backColor;
     const float back[4]={float(nativeBack&31)/31,float((nativeBack>>5)&31)/31,float((nativeBack>>10)&31)/31,1};
     const float black[4]={0,0,0,1}; // Preserve accepted type3 back-screen behavior.
-    sceGxmSetUniformDataF(f,diagnostic?g_diagGeometry:(g_rbgRatioCompositeFrame?g_rbgRatioGeometry:g_spriteGeometry),0,4,geometry);
-    sceGxmSetUniformDataF(f,diagnostic?g_diagBack:(g_rbgRatioCompositeFrame?g_rbgRatioBack:g_spriteBackColor),0,4,
+    sceGxmSetUniformDataF(f,diagnostic?g_diagGeometry:(nativeMap?g_rbgLineMapGeometry:(g_rbgRatioCompositeFrame?g_rbgRatioGeometry:g_spriteGeometry)),0,4,geometry);
+    sceGxmSetUniformDataF(f,diagnostic?g_diagBack:(nativeMap?g_rbgLineMapBack:(g_rbgRatioCompositeFrame?g_rbgRatioBack:g_spriteBackColor)),0,4,
         g_rbgRatioCompositeFrame?back:black);
     if(g_rbgRatioCompositeFrame) {
-        lagi::RbgLineColorUniforms line{};
-        const bool lineActive=!diagnostic && sceneRbgLineColorUniforms(line);
-        const int preparedLineMode=lineActive?prepareRbgLineColorRows(line):0;
-        const int lineMode=preparedLineMode?preparedLineMode:(lineActive?1:0);
         const bool lineRows=lineMode==2;
         const float state[4]={float((g_spriteColor.bgon&1)?g_spriteColor.prina&7:0),
             float(lagi::rbgColorRatio(g_spriteColor)),(g_spriteColor.ccctl&0x100)?1.f:0.f,float(lineMode)};
-        if(!diagnostic) {
+        if(!diagnostic&&!nativeMap) {
             sceGxmSetUniformDataF(f,g_rbgLineAddress,0,4,line.address);
             sceGxmSetUniformDataF(f,g_rbgLineRotation,0,4,line.rotation);
         }
@@ -729,7 +762,7 @@ static bool finishSpriteComposite(SceGxmRenderTarget* target,SceGxmColorSurface*
                 unsigned(lineActive),unsigned(g_spriteColor.lineColor.lnclen),
                 unsigned(g_sceneRbg0.ctrl[1]),unsigned(g_sceneRbg0.ctrl[0]),unsigned(g_rbgCoefficientRowsReady),unsigned(lineRows),unsigned(lineMode==3),unsigned(lineMode==4));
         }
-        sceGxmSetUniformDataF(f,diagnostic?g_diagState:g_rbgRatioState,0,4,state);
+        sceGxmSetUniformDataF(f,diagnostic?g_diagState:(nativeMap?g_rbgLineMapState:g_rbgRatioState),0,4,state);
         if(diagnostic) {
             const float info[4]={g_viewMode==17?4.f:(g_viewMode==16?3.f:(g_viewMode==15?2.f:(g_viewMode==14?1.f:0.f))),0.f,0.f,0.f};
             sceGxmSetUniformDataF(f,g_diagInfo,0,4,info);
