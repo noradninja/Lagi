@@ -12,6 +12,7 @@ Lagi has moved through several major renderer, runtime and battle milestones. Th
 | [Architecture](ARCHITECTURE.md) | Ownership between Azel, Lagi and Neptune |
 | [Neptune renderer](NEPTUNE_RENDERER.md) | Shared rendering and presentation systems |
 | [Graphics optimization ledger](GRAPHICS_OPTIMIZATION_LEDGER.md) | Read before tuning: past experiments, visual parity, measured gains, rejected attempts and pending device tests |
+| [PowerVR graphics standard](NEPTUNE_POWERVR_GRAPHICS_STANDARD.md) | Required SGX543MP4+ precision, MAD, shader, bandwidth and GXM review rules for all graphics work |
 | [Berserks: Disc 1](BERSERKS_DISC1.md) | Proficiency tables, item IDs, native effect dependencies |
 | [Battle effects recovery](BATTLE_EFFECTS_RECOVERY.md) | Missing effect producers and shared services |
 | [Camp visual handoff](CAMP_VISUAL_HANDOFF_2026_11_24.md) | Verified Gash fix, nighttime lighting, embers, circle blending and shadow ordering |
