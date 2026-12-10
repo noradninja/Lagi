@@ -44,6 +44,10 @@ static void* g_rbgLineColorMapPixels=nullptr;
 static SceGxmTexture g_rbgLineColorMapTexture{};
 static bool g_rbgLineColorMapAttempted=false,g_rbgLineColorMapValid=false;
 static lagi::RbgLineColorNativeMapPlan g_rbgLineColorMapPlan{};
+static unsigned g_profileLineMode=0,g_profileLineMapPlanUs=0,g_profileLineMapExpandUs=0,g_profileLineMapUploadUs=0,g_profileLineMapReuse=0;
+static void resetRbgLineMapProfile() {
+    g_profileLineMode=g_profileLineMapPlanUs=g_profileLineMapExpandUs=g_profileLineMapUploadUs=g_profileLineMapReuse=0;
+}
 static SceGxmFragmentProgram* g_rbgLineMapProgram=nullptr;
 static SceGxmShaderPatcherId g_rbgLineMapId{};
 static bool g_rbgLineMapRegistered=false,g_rbgLineMapProgramAttempted=false;
@@ -111,15 +115,26 @@ static int prepareRbgLineColorRows(const lagi::RbgLineColorUniforms& line) {
                 }
             }
             lagi::RbgLineColorNativeMapPlan plan;
-            if(g_rbgLineColorMapPixels&&lagi::prepareRbgLineColorNativeMap(g_sceneVdp2Raw,g_spriteColor.lineColor,
-                fixed,line.rotation[3],plan)) {
-                if(!g_rbgLineColorMapValid||!(plan==g_rbgLineColorMapPlan)) {
-                    lagi::renderRbgLineColorNativeMap(plan,map);
-                    std::memcpy(g_rbgLineColorMapPixels,map.data(),sizeof(map));
-                    g_rbgLineColorMapPlan=plan;
-                    g_rbgLineColorMapValid=true;
+            if(g_rbgLineColorMapPixels) {
+                const auto planStart=sceKernelGetProcessTimeWide();
+                const bool ready=lagi::prepareRbgLineColorNativeMap(g_sceneVdp2Raw,g_spriteColor.lineColor,
+                    fixed,line.rotation[3],plan);
+                const bool reuse=ready&&g_rbgLineColorMapValid&&plan==g_rbgLineColorMapPlan;
+                g_profileLineMapPlanUs=static_cast<unsigned>(sceKernelGetProcessTimeWide()-planStart);
+                if(ready) {
+                    if(!reuse) {
+                        const auto expandStart=sceKernelGetProcessTimeWide();
+                        lagi::renderRbgLineColorNativeMap(plan,map);
+                        const auto uploadStart=sceKernelGetProcessTimeWide();
+                        g_profileLineMapExpandUs=static_cast<unsigned>(uploadStart-expandStart);
+                        std::memcpy(g_rbgLineColorMapPixels,map.data(),sizeof(map));
+                        g_profileLineMapUploadUs=static_cast<unsigned>(sceKernelGetProcessTimeWide()-uploadStart);
+                        g_rbgLineColorMapPlan=plan;
+                        g_rbgLineColorMapValid=true;
+                    }
+                    g_profileLineMapReuse=unsigned(reuse);
+                    return 4;
                 }
-                return 4;
             }
         }
         // Conservative rejection/allocation/program failure retains the old lookup.
@@ -732,6 +747,7 @@ static bool finishSpriteComposite(SceGxmRenderTarget* target,SceGxmColorSurface*
     const bool lineActive=g_rbgRatioCompositeFrame&&!diagnostic&&sceneRbgLineColorUniforms(line);
     const int preparedLineMode=lineActive?prepareRbgLineColorRows(line):0;
     const int lineMode=preparedLineMode?preparedLineMode:(lineActive?1:0);
+    g_profileLineMode=static_cast<unsigned>(lineMode);
     const bool nativeMap=lineMode==4;
     sceGxmSetFragmentProgram(g_probeContext,diagnostic?g_rbgDiagnosticProgram:
         (nativeMap?g_rbgLineMapProgram:(g_rbgRatioCompositeFrame?g_rbgRatioCompositeProgram:g_spriteCompositeProgram)));
