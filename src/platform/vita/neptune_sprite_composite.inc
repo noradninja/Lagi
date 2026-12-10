@@ -46,10 +46,10 @@ static bool g_rbgLineColorMapAttempted=false,g_rbgLineColorMapValid=false;
 static lagi::RbgLineColorNativeMapPlan g_rbgLineColorMapPlan{};
 static unsigned g_profileLineMode=0,g_profileLineMapPlanUs=0,g_profileLineMapExpandUs=0,g_profileLineMapUploadUs=0,g_profileLineMapReuse=0;
 static float g_profileLineDot=0.f;
-static unsigned g_profileLineFixedValid=0,g_profileLineFixedDot=0;
+static unsigned g_profileLineFixedValid=0,g_profileLineFixedDot=0,g_profileLineRowSpecial=0;
 static void resetRbgLineMapProfile() {
     g_profileLineDot=0.f;
-    g_profileLineFixedValid=g_profileLineFixedDot=0;
+    g_profileLineFixedValid=g_profileLineFixedDot=g_profileLineRowSpecial=0;
     g_profileLineMode=g_profileLineMapPlanUs=g_profileLineMapExpandUs=g_profileLineMapUploadUs=g_profileLineMapReuse=0;
 }
 static SceGxmFragmentProgram* g_rbgLineMapProgram=nullptr;
@@ -80,6 +80,35 @@ static void releaseRbgLineMapProgram() {
         sceGxmShaderPatcherUnregisterProgram(g_probeShaderPatcher,g_rbgLineMapId);
     g_rbgLineMapProgram=nullptr;g_rbgLineMapRegistered=false;g_rbgLineMapProgramAttempted=false;
     g_rbgLineMapGeometry=g_rbgLineMapBack=g_rbgLineMapState=nullptr;
+}
+static SceGxmFragmentProgram* g_rbgLineRowProgram=nullptr;
+static SceGxmShaderPatcherId g_rbgLineRowId{};
+static bool g_rbgLineRowRegistered=false,g_rbgLineRowProgramAttempted=false;
+static const SceGxmProgramParameter *g_rbgLineRowGeometry=nullptr,*g_rbgLineRowBack=nullptr,*g_rbgLineRowState=nullptr;
+static bool prepareRbgLineRowProgram() {
+    if(g_rbgLineRowProgram)return true;
+    if(g_rbgLineRowProgramAttempted)return false;
+    g_rbgLineRowProgramAttempted=true;
+    const auto* fp=reinterpret_cast<const SceGxmProgram*>(_binary_lagi_rbg_line_row_composite_f_gxp_start);
+    const auto* vp=reinterpret_cast<const SceGxmProgram*>(_binary_lagi_texture_v_gxp_start);
+    if(sceGxmProgramCheck(fp)<0)return false;
+    if(sceGxmShaderPatcherRegisterProgram(g_probeShaderPatcher,fp,&g_rbgLineRowId)<0)return false;
+    g_rbgLineRowRegistered=true;
+    g_rbgLineRowGeometry=sceGxmProgramFindParameterByName(fp,"geometry");
+    g_rbgLineRowBack=sceGxmProgramFindParameterByName(fp,"backColor");
+    g_rbgLineRowState=sceGxmProgramFindParameterByName(fp,"rbgState");
+    if(!g_rbgLineRowGeometry||!g_rbgLineRowBack||!g_rbgLineRowState)return false;
+    return sceGxmShaderPatcherCreateFragmentProgram(g_probeShaderPatcher,g_rbgLineRowId,
+        SCE_GXM_OUTPUT_REGISTER_FORMAT_UCHAR4,SCE_GXM_MULTISAMPLE_NONE,nullptr,vp,&g_rbgLineRowProgram)>=0
+        &&g_rbgLineRowProgram;
+}
+static void releaseRbgLineRowProgram() {
+    if(g_probeShaderPatcher&&g_rbgLineRowProgram)
+        sceGxmShaderPatcherReleaseFragmentProgram(g_probeShaderPatcher,g_rbgLineRowProgram);
+    if(g_probeShaderPatcher&&g_rbgLineRowRegistered)
+        sceGxmShaderPatcherUnregisterProgram(g_probeShaderPatcher,g_rbgLineRowId);
+    g_rbgLineRowProgram=nullptr;g_rbgLineRowRegistered=false;g_rbgLineRowProgramAttempted=false;
+    g_rbgLineRowGeometry=g_rbgLineRowBack=g_rbgLineRowState=nullptr;
 }
 static void releaseRbgLineColorRows() {
     freeMovieMappedBlock(g_rbgLineColorRowsUid,g_rbgLineColorRowsPixels);
@@ -367,6 +396,7 @@ static bool setVdp2UiPriority(unsigned w,unsigned h,unsigned priority) {
 static void releaseSpriteComposite() {
     releaseRbgLineColorRows();
     releaseRbgLineMapProgram();
+    releaseRbgLineRowProgram();
     if(g_probeShaderPatcher) {
         if(g_nbg1NormalProgram)sceGxmShaderPatcherReleaseFragmentProgram(g_probeShaderPatcher,g_nbg1NormalProgram);
         if(g_nbg1SpecialAddProgram)sceGxmShaderPatcherReleaseFragmentProgram(g_probeShaderPatcher,g_nbg1SpecialAddProgram);
@@ -760,8 +790,14 @@ static bool finishSpriteComposite(SceGxmRenderTarget* target,SceGxmColorSurface*
         g_profileLineFixedDot=fixed.dot;
     }
     const bool nativeMap=lineMode==4;
+    // Mode 2 already owns a successfully uploaded frame-matched row texture.
+    // A failed program registration/patch keeps the legacy mode-2 shader.
+    const bool nativeRows=LAGI_RBG_LINE_ROW_COMPOSITE && lineMode==2 &&
+        !(g_spriteColor.bgon&1u) && prepareRbgLineRowProgram();
+    g_profileLineRowSpecial=unsigned(nativeRows);
     sceGxmSetFragmentProgram(g_probeContext,diagnostic?g_rbgDiagnosticProgram:
-        (nativeMap?g_rbgLineMapProgram:(g_rbgRatioCompositeFrame?g_rbgRatioCompositeProgram:g_spriteCompositeProgram)));
+        (nativeMap?g_rbgLineMapProgram:(nativeRows?g_rbgLineRowProgram:
+            (g_rbgRatioCompositeFrame?g_rbgRatioCompositeProgram:g_spriteCompositeProgram))));
     sceGxmSetCullMode(g_probeContext,SCE_GXM_CULL_NONE);
     sceGxmSetFrontDepthFunc(g_probeContext,SCE_GXM_DEPTH_FUNC_ALWAYS);
     sceGxmSetBackDepthFunc(g_probeContext,SCE_GXM_DEPTH_FUNC_ALWAYS);
@@ -779,14 +815,14 @@ static bool finishSpriteComposite(SceGxmRenderTarget* target,SceGxmColorSurface*
     const unsigned nativeBack=g_sceneRbg0.backColor;
     const float back[4]={float(nativeBack&31)/31,float((nativeBack>>5)&31)/31,float((nativeBack>>10)&31)/31,1};
     const float black[4]={0,0,0,1}; // Preserve accepted type3 back-screen behavior.
-    sceGxmSetUniformDataF(f,diagnostic?g_diagGeometry:(nativeMap?g_rbgLineMapGeometry:(g_rbgRatioCompositeFrame?g_rbgRatioGeometry:g_spriteGeometry)),0,4,geometry);
-    sceGxmSetUniformDataF(f,diagnostic?g_diagBack:(nativeMap?g_rbgLineMapBack:(g_rbgRatioCompositeFrame?g_rbgRatioBack:g_spriteBackColor)),0,4,
+    sceGxmSetUniformDataF(f,diagnostic?g_diagGeometry:(nativeMap?g_rbgLineMapGeometry:(nativeRows?g_rbgLineRowGeometry:(g_rbgRatioCompositeFrame?g_rbgRatioGeometry:g_spriteGeometry))),0,4,geometry);
+    sceGxmSetUniformDataF(f,diagnostic?g_diagBack:(nativeMap?g_rbgLineMapBack:(nativeRows?g_rbgLineRowBack:(g_rbgRatioCompositeFrame?g_rbgRatioBack:g_spriteBackColor))),0,4,
         g_rbgRatioCompositeFrame?back:black);
     if(g_rbgRatioCompositeFrame) {
         const bool lineRows=lineMode==2;
         const float state[4]={float((g_spriteColor.bgon&1)?g_spriteColor.prina&7:0),
             float(lagi::rbgColorRatio(g_spriteColor)),(g_spriteColor.ccctl&0x100)?1.f:0.f,float(lineMode)};
-        if(!diagnostic&&!nativeMap) {
+        if(!diagnostic&&!nativeMap&&!nativeRows) {
             sceGxmSetUniformDataF(f,g_rbgLineAddress,0,4,line.address);
             sceGxmSetUniformDataF(f,g_rbgLineRotation,0,4,line.rotation);
         }
@@ -797,7 +833,7 @@ static bool finishSpriteComposite(SceGxmRenderTarget* target,SceGxmColorSurface*
                 unsigned(lineActive),unsigned(g_spriteColor.lineColor.lnclen),
                 unsigned(g_sceneRbg0.ctrl[1]),unsigned(g_sceneRbg0.ctrl[0]),unsigned(g_rbgCoefficientRowsReady),unsigned(lineRows),unsigned(lineMode==3),unsigned(lineMode==4));
         }
-        sceGxmSetUniformDataF(f,diagnostic?g_diagState:(nativeMap?g_rbgLineMapState:g_rbgRatioState),0,4,state);
+        sceGxmSetUniformDataF(f,diagnostic?g_diagState:(nativeMap?g_rbgLineMapState:(nativeRows?g_rbgLineRowState:g_rbgRatioState)),0,4,state);
         if(diagnostic) {
             const float info[4]={g_viewMode==17?4.f:(g_viewMode==16?3.f:(g_viewMode==15?2.f:(g_viewMode==14?1.f:0.f))),0.f,0.f,0.f};
             sceGxmSetUniformDataF(f,g_diagInfo,0,4,info);

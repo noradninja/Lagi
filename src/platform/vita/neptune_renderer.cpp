@@ -97,6 +97,9 @@ unsigned char* getVdp1Pointer(unsigned int EA);
 #ifndef LAGI_RBG_LINE_COLOR_NATIVE_MAP
 #define LAGI_RBG_LINE_COLOR_NATIVE_MAP 0
 #endif
+#ifndef LAGI_RBG_LINE_ROW_COMPOSITE
+#define LAGI_RBG_LINE_ROW_COMPOSITE 0
+#endif
 #include "lagi/rbg_line_color_native_map.h"
 #include "lagi/rbg_coefficient_rows.h"
 #include "lagi/rbg_window_spans.h"
@@ -127,6 +130,7 @@ extern const unsigned char _binary_lagi_scene_nbg0_f_gxp_start[];
 extern const unsigned char _binary_lagi_sprite_composite_f_gxp_start[];
 extern const unsigned char _binary_lagi_rbg_ratio_composite_f_gxp_start[];
 extern const unsigned char _binary_lagi_rbg_line_map_composite_f_gxp_start[];
+extern const unsigned char _binary_lagi_rbg_line_row_composite_f_gxp_start[];
 extern const unsigned char _binary_lagi_rbg_diagnostic_f_gxp_start[];
 extern const unsigned char _binary_lagi_vdp2_ui_priority_f_gxp_start[];
 extern const unsigned char _binary_lagi_vdp2_nbg1_dot_0_f_gxp_start[];
@@ -17619,10 +17623,10 @@ static void renderBasicWingViewer()
             g_profileSubdivShadeReusedQuads,g_profileSubdivShadeWrittenQuads,
             g_profileLineMode,g_profileLineMapPlanUs,g_profileLineMapExpandUs,g_profileLineMapUploadUs,g_profileLineMapReuse);
         if(battleCameraSample) {
-            logging::writef("[BattleCameraPerf] frame=%llu lineMode=%u dot=%.9g fixedValid=%u fixedDot=%08X "
+            logging::writef("[BattleCameraPerf] frame=%llu lineMode=%u rowShader=%u dot=%.9g fixedValid=%u fixedDot=%08X "
                 "deltaValid=%u frameDelta=%llu posDeltaSq=%.9g targetDeltaSq=%.9g "
                 "pos=(%.6g,%.6g,%.6g) target=(%.6g,%.6g,%.6g)\n",
-                static_cast<unsigned long long>(battleCameraFrame),g_profileLineMode,
+                static_cast<unsigned long long>(battleCameraFrame),g_profileLineMode,g_profileLineRowSpecial,
                 double(g_profileLineDot),g_profileLineFixedValid,g_profileLineFixedDot,
                 unsigned(battleCameraDeltaValid),static_cast<unsigned long long>(battleCameraFrameDelta),
                 double(battleCameraPosDeltaSq),double(battleCameraTargetDeltaSq),
