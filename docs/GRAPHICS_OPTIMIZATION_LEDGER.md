@@ -138,7 +138,7 @@ Overall median 25.669 ms. All 132 mode-2 pairs have rowShader=1; all 58 mode-4 p
 
 G30 limitation: all 190 pairs report directView=1 and presentation pose is identity-like (0,0,0 to 0,0,1); do not infer movement from these pose deltas. Use actual published direct view matrix in future diagnostics. E022 natural completion into Camp observed in latest run; previous Start-skip failure remains independent.
 
-Next: P1.3 isolate actual screen-repeat VFX route and presentation timing before any optimization.
+Next: [P1.3 screen-feedback trace and measurement](GIGRALYPH_SCREEN_FEEDBACK_P13.md). G33 diagnostic only; no further shader optimization until effect-specific hardware evidence.
 
 ### Historical P1.1 capture instructions (completed)
 

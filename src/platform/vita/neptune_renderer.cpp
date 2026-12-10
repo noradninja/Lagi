@@ -16552,7 +16552,7 @@ static void renderBasicWingViewer()
     struct BattleVfxWindow {
         bool valid=false,previousReplay=false,viewValid=false;
         std::uint64_t epoch=0,lastFrame=0,lastUs=0;
-        unsigned lastVcount=0,frames=0,detailBudget=48;
+        unsigned lastVcount=0,frames=0,detailBudget=48,replayDetailBudget=32;
         float view[12]{};
         BattleVfxBucket buckets[2]{};
     };
@@ -17901,10 +17901,14 @@ static void renderBasicWingViewer()
         const bool outlier=late || g_profileRenderUs>33333u;
         // Bounded detailed outliers/transitions plus one periodic sample.
         // Logging follows the measured interval, but can affect the next one.
-        if((battleVfx.frames%60u)==0u || (battleVfx.detailBudget && (transition||outlier))) {
-            if(battleVfx.detailBudget && (transition||outlier))--battleVfx.detailBudget;
+        // Keep a separate budget for the late growth sequence; ordinary
+        // battle deadline misses must not consume all replay diagnostics.
+        auto& detailBudget=(replayed||battleVfx.previousReplay)?
+            battleVfx.replayDetailBudget:battleVfx.detailBudget;
+        if((battleVfx.frames%60u)==0u || (detailBudget && (transition||outlier))) {
+            if(detailBudget && (transition||outlier))--detailBudget;
             logging::writef("[BattleVfxPerf] frame=%llu epoch=%llu request=%llu replay=%u receipt=%u "
-                "intervalValid=%u gap=%llu vblanks=%u target=%u intervalUs=%llu "
+                "intervalValid=%u boundary=%u gap=%llu vblanks=%u target=%u intervalUs=%llu "
                 "render=%u tasks=%u publish=%u prep=%u finish=%u present=%u "
                 "historyBegin=%u clear=%u replaySubmit=%u composite=%u lineMode=%u rowShader=%u "
                 "sprites=%u bbox=%llu polys=%u viewDeltaValid=%u viewChanged=%u\n",
@@ -17912,7 +17916,8 @@ static void renderBasicWingViewer()
                 static_cast<unsigned long long>(g_sceneVdp1Control.control.epoch),
                 static_cast<unsigned long long>(g_sceneVdp1Control.control.request),
                 unsigned(replayed),unsigned(g_sceneVdp1Receipt.accepted),
-                unsigned(intervalValid),static_cast<unsigned long long>(intervalValid?frame-battleVfx.lastFrame:0u),
+                unsigned(intervalValid),unsigned(intervalValid&&transition),
+                static_cast<unsigned long long>(intervalValid?frame-battleVfx.lastFrame:0u),
                 intervalVblanks,g_nativeFrameVblanks,static_cast<unsigned long long>(intervalUs),
                 g_profileRenderUs,g_profileTasksUs,g_profileFramePublishUs,g_profileRenderCpuPrepUs,
                 g_profileGxmFinishUs,g_profilePresentUs,g_battleVfxHistoryBeginUs,g_battleVfxClearUs,
