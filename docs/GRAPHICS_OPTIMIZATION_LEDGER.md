@@ -1,0 +1,125 @@
+# Neptune graphics optimization ledger
+
+**Last updated:** 2026-12-10. Runtime checkpoint: [561e205](https://github.com/noradninja/Lagi/commit/561e205dd24d5f0f3c2a2776942854d0c2147d55), feature/field-geometry-cache. P1.1A–C awaits Vita hardware validation.
+
+This is the persistent index of graphics performance experiments: what we tried, why, what changed visually, what actually happened on hardware, and whether to retain, reject or revisit the technique. Read this before proposing another optimization. Append new evidence to the relevant ID rather than erasing failed attempts or rewriting historical results. Detailed subsystem notes remain the source of truth. This first retrospective covers the documented October–December experiments and selected earlier project observations; it is not an exhaustive audit of every historical commit.
+
+## Operating rules
+
+- Azel decides; Lagi services; Neptune renders. Do not alter authored simulation, animation cadence, culling/LOD, effects, visibility, priority or blending to hide a renderer performance problem.
+- Acceptance baseline is 960x544 full-resolution output, Saturn Gouraud subdivision, intended world point sampling, accepted UI/video filtering, no MSAA. Native VDP2 resolve at 352x224 is not a change to output resolution. Lower-resolution experiments require explicit approval and a separate acceptance profile.
+- At nominal 60 Hz, 30 FPS has a two-vblank (33.33 ms) presentation interval; one missed vblank can yield 50 ms / 20 FPS. Prefer typical rendering around 28 ms or lower for headroom, not just median below 33.33 ms. Do not treat the extra vblank as measured GPU work.
+- Host math/pixel tests, Vita compile/link, device visual acceptance and device performance acceptance are separate gates. Preserve exact fallback and resource/texture retirement semantics. Do not label an untested optimization a win.
+- Compare equivalent scenes and workload bands, ideally the same save, camera/phase, flags, renderer mode, hardware/clocks and logging. Full runs need not be identical. Keep original Saturn reference and Vita video/log together, and save the baseline log before the next run.
+- ScenePerf is a heartbeat, not a complete frame trace. CPU preparation, geometry, composition, uploads and tasks may overlap or nest; do not add them together. GXM finish wait is CPU wait, not isolated GPU execution. Use actual presentation windows/deadline counts as well as renderer median/tails. Keep serialized GPU pass timing off for normal acceptance; use a distinct diagnostic capture if necessary.
+
+### Disposition key
+
+**KEEP** = accepted device result or documented benefit with boundaries stated; **PARTIAL** = useful measured improvement but incomplete target or attribution; **REJECTED** = tested without useful gain or regressed, avoid repeating unchanged; **PENDING** = implemented/host tested, no isolated device conclusion; **DIAGNOSTIC** = observation only. KEEP does not guarantee a universal FPS gain. Historical flags and commits are not necessarily current defaults.
+
+## 1. Presentation, filtering and menus
+
+| ID / experiment | Evidence and graphics result | Disposition / rule for future work |
+| --- | --- | --- |
+| G01 — Arithmetic screen-space dither versus repeating 2x2 point lookup | Oct 10, 508bf754. Large sprites no longer cause the extra frame loss seen with arithmetic dither; user accepted lookup as effectively free relative to bilinear in tested gameplay. Exact quarter-texel offsets, radar/world point sampling preserved. Full-screen menus still below 30 FPS with either filter. | KEEP lookup; do not return to per-fragment parity arithmetic for the same effect. Do not attribute menu lag to dither without new evidence. [Dither](DITHER_PERFORMANCE.md) |
+| G02 — Cross-frame decoded menu tile cache | Oct 16 device report: ordinary menus dropped from 20 to 15 FPS. Cache and tests removed; original renderer restored, independent Dragon preview-root fix retained. Collision thrashing/lookup overhead were hypotheses, not proven cause. Rollback returned menus to 20 FPS. | REJECTED; do not reintroduce the same cache design. Require new evidence and a bounded, materially different design. [Menu](MENU_TILE_DECODE_PERFORMANCE.md) |
+| G03 — Cached CPU menu staging, bulk copy to uncached GXM memory | Original menu decode ~30.68 ms backing / 4.70 ms text, render 47.34 ms after cache rollback. Scratch 315,392 bytes, separate transfer counter; no pixel/cadence changes. Build passed at b6ccf07; isolated staging-only gain not established. | PENDING as isolated claim; retain staging for accepted later row raster. Do not assume direct per-pixel uncached writes are faster. [Menu](MENU_TILE_DECODE_PERFORMANCE.md) |
+| G04 — MenuRowRaster: expand CRAM once, metadata once per up-to-8-pixel run | Ordinary menus backing ~30.6 to 10.91–11.05 ms, text ~4.2 to 0.709 ms, renderer ~48.8 to 25.17–25.56 ms across historical captures. Native RGB555/window/priority and animation unchanged. Map still 20 FPS at this checkpoint. | KEEP; large observed gain, not matched A/B. Prefer exact run-oriented CPU decoding over repeated tile metadata or a costly cross-frame cache. [Menu](MENU_TILE_DECODE_PERFORMANCE.md) |
+| G05 — Map NBG2 mixer: 1 KiB channel LUT and hidden 8-dot run rejection | User confirms Map scrolling now 30 FPS; page transitions still dip. Ordinary menu samples ~26.7–26.9 ms; one non-startup 35.461 ms outlier, not proof of I/O cause. Exact color ratio and windows preserved. | KEEP steady-state; investigate transitions separately. UI-only ScenePerf sampling is diagnostic, not a speed fix. [Menu](MENU_TILE_DECODE_PERFORMANCE.md) |
+
+## 2. Geometry, lighting and combat CPU work
+
+| ID / experiment | Evidence and graphics result | Disposition / rule for future work |
+| --- | --- | --- |
+| G06 — Remove unused lighting vertex write | Oct combat audit: removed one 16-byte write per synchronized vertex; no content reader found, allocation/readiness retained. No matched device attribution; old logs lack position-sync metrics. | PENDING isolated gain. Keep source audit fence; only remove proven unused streams. [Combat](COMBAT_PERFORMANCE.md) |
+| G07 — Isolated render-bridge compiler optimization | -O2 -fwrapv -fno-strict-aliasing -fno-fast-math -ffp-contract=off, no global assert or simulation changes. Historical optimizedBridge=1 Queen 8/9 median ~29.31/29.47 ms, late intervals 109/1920 and 165/2640; urchins 26.95 ms, 1/2520 late. Better pacing than earlier unequal workloads; not proof of isolated benefit. | PARTIAL; no repeat of blanket optimization/fast-math as a supposed proven fix. [Combat](COMBAT_PERFORMANCE.md) |
+| G08 — Shared dynamic position-index reuse within one model submission | Reuses XYZ only for earlier same-position vertices under same current matrix/projection/billboard basis; face colors/normals/materials separate. Host parity passed; no cross-actor or frame sharing. | PENDING isolated timing. Retain proven identity and fallback. [Oct 23](COMBAT_PERF_2026_10_23.md) |
+| G09 — Single immutable cinematic model adaptation | Registration and first draw previously adapted same model twice. Share snapshot ownership with generation/address retirement. User accepted cinematic hitch correction, not proof all startup work gone. | KEEP scoped visual/transition result; avoid duplicate inventory/draw snapshots. [Oct 23](COMBAT_PERF_2026_10_23.md) |
+| G10 — Skip base texture/Gouraud stream sync when subdivision definitely selected; reserve geometry capacity | At 4b1f473 Patergo median 28.248 ms, Gelata 28.188 ms; late intervals 55/960 and 11/1200. Legacy writes zero in sampled combat; position sync 0.562/0.506 ms. First entry reuseGeom=1, allocation counters zero; cold render still 70.148 ms. Reserve existing 2730-quad ceiling (extra 919,336 payload bytes), moving allocation to first preparation rather than eliminating it. | PARTIAL; no visual shortcuts, retain fallback and diagnostic mode catch-up. No claim all combat/cold entry solved. [Oct 23](COMBAT_PERF_2026_10_23.md) |
+| G11 — Remove duplicate live CPU lighting vertex vector | Source aliases existing transformed position/color vector; separate lighting state and normals retained. Host production extraction parity; fresh device isolation not recorded in cited note. | PENDING isolated timing; do not duplicate identical arrays without a consumer. [Oct 23](COMBAT_PERF_2026_10_23.md) |
+| G12 — Gouraud midpoint/subdivision and light-state optimization | Earlier project observation: exact 3x3 midpoint replacement of repeated bilinear evaluations restored 30 FPS in tested mode 6; static light-refresh and texture orientation regressions were corrected. Not a matched modern full-res boss baseline; historical commit/log attribution still to backfill. | KEEP exact 3x3 grid; do not reduce shading fidelity or repeat the old evaluation loop. Verify contemporary geometry workloads separately. |
+
+Historical October combat context: Queen render medians ~29.9 ms with frequent 3-vblank misses; Patergo remained particularly heavy, while ordinary encounters often held 29.5–29.97 FPS. Those configurations differ from current A5/fullres effects. Do not apply old scene costs to the present Gigralyph encounter.
+
+## 3. VDP2 background and cloud optimization
+
+| ID / experiment | Evidence and graphics result | Disposition / rule for future work |
+| --- | --- | --- |
+| G13 — Decoded RBG page repeated pattern-name memoization | Cold battle RBG preparation ~56–60 ms before, ~21–25 ms in later historical capture. Exact pattern-name equality includes flip/palette; dependencies gathered before reuse. Cold total still ~60–65 ms; first scene ~120.65 ms with geometry allocation. | PARTIAL; cold-entry improvement, not steady-state boss fix. [Oct 23](COMBAT_PERF_2026_10_23.md) |
+| G14 — Independent high-res RGBA presentation shader for clouds | Cloud baseline render ~47–50 ms, completion wait ~36–38 ms vs non-cloud 18–24 / 11–13 ms. Subsequent run cloud 20 FPS, ~45 ms / 32–34 ms. Name-entry layout selector collision corrected (cloud mode 8, frontend 0/1/2). | PARTIAL; keep frontend dispatch correctness; isolate shader vs correctness effects. [Cloud](CLOUD_PERFORMANCE.md) |
+| G15 — Packed aligned line longword fetch | Single packed RGBA read instead of two BE16 helpers; particle fade recovered in subsequent run, cloud still 20 FPS, render ~39–41 ms / wait ~28–30 ms. | PARTIAL; fewer reads with measured lower sampled time, not deadline acceptance. [Cloud](CLOUD_PERFORMANCE.md) |
+| G16 — Isolate native cloud resolve from frontend shader | User reported no meaningful gain from program isolation. Same native decoder and blending. | REJECTED as a cloud speed solution by itself; do not equate smaller shader with guaranteed improvement. Distinct Gigralyph shader regression warrants its own experiment. [Cloud](CLOUD_PERFORMANCE.md) |
+| G17 — CPU predecode cloud line X/Y/zoom into 256x2 RG32F | 4 KiB row texture; exact native line values; device remained 20 FPS but sampled render ~32.55–34.08 ms / wait ~19.9–24.1 ms. | PARTIAL; useful work reduction, deadline headroom insufficient. [Cloud](CLOUD_PERFORMANCE.md) |
+| G18 — Conservative rectangular native window clip | Tested cloud bounds were full raster (0,0,351,223), excluded no work, render ~32.81–34.20 ms. | REJECTED for that scene; revisit only if real window excludes enough pixels. Exact pixel test and unsupported fallback retained. [Cloud](CLOUD_PERFORMANCE.md) |
+| G19 — Binary remainder in shader, aligned packed-word path | Binary-wrap samples 31.313–32.745 ms; aligned-word samples 29.678–31.204 ms. Exhaustive host word/bit tests; no effect reduction. Later rawTexel binary row addressing documented device-pending. | PARTIAL; measured sample improvements, not proven run-wide 30 FPS. Do not repeat generic signed fmod or halfword reads when exact aligned addressing applies. [Cloud](CLOUD_PERFORMANCE.md) |
+
+## 4. Field LOD and geometry residency
+
+| ID / experiment | Evidence and graphics result | Disposition / rule for future work |
+| --- | --- | --- |
+| G20 — 1A visible placement/LOD classifier | Nov 26: 7,320 builds, 627 rebuilds, 151 LOD-change frames, 560 entry/exit frames. 724/1,257 logged three-vblank misses on retained-prefix frames. No same-offset resource/surviving-transform/order changes observed. | DIAGNOSTIC. LOD rebuilds are not the whole bottleneck; do not assume Valley and Garil have identical workloads. [Field](FIELD_GEOMETRY_CACHE.md) |
+| G21 — 1B prepared placement vertex cache | 21,611 hits / 240 misses (98.90%), 1,915,404 reused expanded vertices, ~402.2 KiB peak, zero evictions in 3,120-build capture; weighted rebuilt time 6.882 vs 8.644 ms in unmatched 1A. User confirmed no visual regression, but field FPS still not solved. | PARTIAL; preserve exact generation/variant/matrix key and 4 MiB/512-entry bounds. High hit rate is not a frame-rate result. [Field](FIELD_GEOMETRY_CACHE.md) |
+| G22 — 1C static subdivision slots / UV templates / topology retention | Exact corner bits and physical slot identity; 64 UV templates keyed by decoded dimensions and flip; dynamic overwrite invalidation. User reported no FPS improvement at the subsequent 1C checkpoint (prior conversation); exact matched timings not backfilled. | PARTIAL / no isolated FPS win established. Avoid duplicating expanded grids for each variant without measuring copy vs arithmetic. [Field](FIELD_GEOMETRY_CACHE.md) |
+| G23 — Clean field texture invalidation decoupling | 1C log 2,698 of 2,751 texture-upload calls uploaded nothing. Deferred redundant prepare only for clean resident FULL field, real generation changes still refresh. Source and host checks in field doc; later isolated performance attribution not recorded there. | PENDING isolated effect; do not use global CRAM/VDP1 invalidation to force geometry rebuild where no active dependency changes. [Field](FIELD_GEOMETRY_CACHE.md) |
+| G24 — 1D resident geometry / split subdivision / transient corner reuse | Source audit establishes identity, mutation, arena and retirement requirements. Current hardware build includes resident geometry, split streams and transient-corner preparation; user reports Valley steady 30 and Garil improved after caching, but exact per-checkpoint gains and fallback counts not fully backfilled here. | PARTIAL; audit actual flags and resource lifetime, not assume GPU buffers imply retained contents. Do not remove finish/ownership protocol without proven asynchronous retirement. [Residency audit](NEPTUNE_1D0_AUDIT.md) |
+
+## 5. Current priority: Gigralyph / RBG0 line color
+
+### Baseline and candidate matrix
+
+All values are median sampled renderer wall times in ms, from the documented boss spans. Earlier mode assignment uses last logged transition marker, not exact same-frame data. Runs differ in phase duration and workload; do not claim controlled A/B.
+
+| Metric | E.3K baseline (3de5898) | P1.1 (9d1c8cb) | P1.1A–C (561e205) |
+| --- | ---: | ---: | --- |
+| Boss samples | 188 | 184 | pending |
+| Overall renderer | 33.20 | 35.58 | pending |
+| Samples >33.33 ms | 91/188 (48.4%) | 141/184 (76.6%) | pending |
+| Row mode renderer | 31.91 | 36.09 | pending |
+| Row mode GXM finish | 18.98 | 23.58 | pending |
+| Row mode CPU prep | 10.38 | 10.21 | pending |
+| Per-dot renderer (lookup -> map) | 37.48 | 34.86 | pending |
+| Per-dot GXM finish | 24.38 | 17.89 | pending |
+| Per-dot CPU prep | 10.10 | 14.91 | pending |
+| Per-dot samples over deadline | 100% | 68.2% | pending |
+| Row samples over deadline | 19.2% | 81.4% | pending |
+| Graphics parity | gradient/beams/WEAK correct | 7/9 checklist passed; both failures performance | host parity only; device pending |
+| Sustained 30 FPS | FAIL | FAIL | pending |
+
+Evidence: [first E022 acceptance](E022_HARDWARE_ACCEPTANCE_2026_12_09.md), [P1.1](GIGRALYPH_NATIVE_LINE_COLOR_PERF.md), [P1.1A–C](GIGRALYPH_NATIVE_LINE_COLOR_PERF_P11ABC.md). P1.1 log lagi(20261209-215647).log and Video Project 9(1).mp4; original Saturn reference Recording 2026-12-03 173053 (1).mp4. Raw captures are not committed. E022 in the earlier run: median renderer 18.34 ms / finish 5.23 ms / prep 9.60 ms / geometry 3.61 ms, versus boss 33.20 / 20.42 / 10.29 / 3.61 ms (prior log analysis). E022 holds ~30 FPS despite its independent missing dragon/plant defects.
+
+| ID / experiment | Evidence and graphics result | Disposition / rule for future work |
+| --- | --- | --- |
+| G25 — Exact coefficient-selected line color: rows / affine lookup | Restores original arena gradient/horizon including rotation. Baseline row path faster than per-dot lookup (31.91 vs 37.48 ms median). Horizontal coefficients cannot be represented by a row color alone. | KEEP correctness. Never force row mode on nonzero horizontal coefficient or omit the gradient to gain FPS. [Composition](VDP2_SPRITE_COMPOSITION.md) |
+| G26 — P1.1 full native-map predecode, shared shader | 352x224 ABGR8888 exact RGB555 map, one rather than two dependent reads; 308 KiB staging + GPU storage each. Host parity >90M native pixels and >6M output comparisons; device visual acceptance passed. Per-dot GXM finish -6.50 ms, CPU prep +4.81 ms, render -2.63 ms; rows worsened +4.18 ms, overall worse. | REJECTED as overall performance acceptance; keep opt-in code/concept, not this shared-shader implementation unchanged. Shader pressure and unmatched workload are hypotheses, not proven causes. [P1.1](GIGRALYPH_NATIVE_LINE_COLOR_PERF.md) |
+| G27 — P1.1A split legacy and map fragment programs | Original shader restored byte-identically (f4ea2425...). Dedicated map-only shader selected before uniform reservation; NBG0 disabled admission; exact fallback. 6,266,880 host output comparisons, zero mismatches; actual compiler/SGX still pending. | PENDING; test row recovery separately from map performance. Prior cloud isolation failed, so do not assume split shader automatically wins. [P1.1A–C](GIGRALYPH_NATIVE_LINE_COLOR_PERF_P11ABC.md) |
+| G28 — P1.1B exact map plan reuse / 8-pixel runs / projected-dot preparation | Exact palette+coefficient plan equality, skip expansion/upload on equality; bounded monotone runs, replace repeated software fma with binary64 calculation rounded to binary32 and conservative disagreement rejection. Host 1,152 maps, 90,832,896 pixels + 7,040,000 projection checks, zero mismatches. Cached staging retained because GXM allocation is uncached. | PENDING; measure plan, expansion, copy and reuse separately. Direct-to-GPU per-pixel fill not tested and not an established improvement. [P1.1A–C](GIGRALYPH_NATIVE_LINE_COLOR_PERF_P11ABC.md) |
+| G29 — P1.1C synchronized timing counters | lineMode, lineMapPlan, lineMapExpand, lineMapUpload, lineMapReuse in existing ScenePerf heartbeat. No new serialized wait. | DIAGNOSTIC / device pending. Use same-frame mode attribution now, not last marker. [P1.1A–C](GIGRALYPH_NATIVE_LINE_COLOR_PERF_P11ABC.md) |
+
+### Next capture (do not restart P1.1)
+
+Build 561e205 or its documentation-only successor with LAGI_RBG_LINE_COLOR_NATIVE_MAP=ON, LAGI_RBG_COEFFICIENT_ROWS=ON, LAGI_GPU_PASS_TIMING=OFF, LAGI_FULLRES=ON, LAGI_E021_ACTIVATE=ON, LAGI_E022_BUILD_SERVICES=ON, LAGI_E022_ACTIVATE=ON; retain other known-good cache settings. Use same pre-Gigralyph save, all boss forms, camera rolls, beams, victory. Check correct gradient, horizon, mesh transparency, Gouraud, health/WEAK and targeting. Compare lineMode 2 and 4 separately; record map stage timings and reuse rates, total renderer, GXM finish, deadline/presentation intervals and FPS. Target typical renderer <=28 ms with sustained 30 FPS. An OFF comparison at same commit uses restored legacy shader. If rows still costly, determine actual remaining pass workload before considering row-only specialization. If plan/expand/upload dominate, optimize the measured stage; do not blindly remove the staging copy. P1.2 remains open.
+
+Unrelated correctness backlog remains separate: Camp exit current 0x58 falls through to next 0x00 (intro), missing borrowed dragon during E022, missing blue/gray plant billboards in E022/Camp. None is fixed by a graphics optimization; do not conflate these with a new rendering regression. E021/E022 progression and save/load passed on hardware.
+
+## 6. Do-not-repeat quick reference
+
+- Arithmetic dither in place of accepted 2x2 lookup; rejected cross-frame menu tile cache; cloud shader isolation alone; cloud clip when full raster is covered; forced row color for horizontal coefficient selection; shared P1.1 map branch that slowed rows; assuming static field cache hit rate means deadlines are solved.
+- Do not re-propose lower output resolution, fewer Gouraud vertices, altered blend/mesh behavior, omitted effects or simulation changes as equivalent optimizations. These are separate quality choices, not accepted performance wins.
+- Do not globally disable cache invalidation, change resource lifetime or remove GPU completion synchronization to save time without a proved replacement contract.
+- Do not re-run historical work unchanged merely because an old result is not in the latest chat. A repeat is justified when the workload, architecture or hypothesis materially changes; name the old ID and what is different.
+
+## 7. Append template (one entry per independent experiment)
+
+    ID / date:
+    Status: KEEP / PARTIAL / REJECTED / PENDING / DIAGNOSTIC
+    Hypothesis and prior IDs reviewed:
+    Branch, baseline SHA, candidate SHA, flags and hardware:
+    Source files / technical doc / test commands:
+    Scene/save/phase/camera; capture filenames and sample boundaries:
+    Graphics/gameplay/audio before and after (including pre-existing defects):
+    Host parity / compile-link / device visuals / device performance:
+    Timing and deadline counts before/after; sample sizes and attribution limits:
+    Disposition, rollback or retained fallback, retest condition:
+    Next action:
+
+Update the index and benchmark table at each device report, including negative results. If an optimization has no demonstrated gain, record that explicitly even when its host tests pass. Preserve previous results and link superseding entries. Where historical evidence is missing, use unknown/pending rather than invent a timing or commit. Documentation-only commits do not need hardware recompilation.
