@@ -37,6 +37,9 @@ using std::abs;using std::floor;using std::fmod;using std::min;
 #define main shade
 #include "rbg_ratio_composite_host.inc"
 #undef main
+#define main shadeMap
+#include "rbg_line_map_composite_host.inc"
+#undef main
 static float3 color(unsigned w){return {float(w&31)/31,float((w>>5)&31)/31,float((w>>10)&31)/31};}
 static unsigned word(float3 c){return unsigned(std::round(c.x*31))|(unsigned(std::round(c.y*31))<<5)|(unsigned(std::round(c.z*31))<<10);}
 int main(int argc,char** argv){
@@ -58,7 +61,7 @@ int main(int argc,char** argv){
             samples[2]=float4(0,float(add?3:2)/255,float(ratio)/255,float(sp)/255);
             lookupReads=mapReads=0;
             auto old=shade(uv,0,1,2,3,{960.f/1024.f,1,1,3},float4(color(0x71),1),{0,float(ratio),float(add),3},{0,0,0,0},{0,0,0,inverse});
-            auto next=shade(uv,0,1,2,4,{960.f/1024.f,1,1,3},float4(color(0x71),1),{0,float(ratio),float(add),4},{0,0,0,0},{0,0,0,inverse});
+            auto next=shadeMap(uv,0,1,2,4,{960.f/1024.f,1,1,3},float4(color(0x71),1),{0,float(ratio),float(add),4});
             const bool wins=visible&&sp<3;
             assert(word(old.rgb)==word(next.rgb)&&old.a==next.a);
             assert(lookupReads==(wins?2u:0u)&&mapReads==(wins?1u:0u));++cases;
