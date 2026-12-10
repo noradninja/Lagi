@@ -6,6 +6,7 @@
 #if LAGI_BATTLE_VFX_TRACE
 static bool g_battleVfxMeasure=false;
 static unsigned g_battleVfxHistoryBeginUs=0,g_battleVfxClearUs=0;
+static bool g_battleVfxClearSkipped=false;
 #endif
 // Called at an inactive native publication or movie boundary, on the render
 // thread. Keep the legacy bank zero; retire the additional boss-only storage.
@@ -602,6 +603,11 @@ static bool prepareSpriteComposite(bool native,bool menu,NeptuneVdp1FrameScope& 
     // Raw +4/+5 observations do not authorize replay. Only a scoped
     // authored request enables retain-with-swap on this publication.
     const bool retain=g_sceneVdp1Control.control.request!=0;
+#if LAGI_VDP1_REPLAY_SKIP_CLEAR
+    // First allocation still receives the original pitched clear. A later
+    // scratch descriptor comes from a previously initialized retired bank.
+    const bool scratchAlreadyAllocated=g_vdp1ReplayScratch.pixels!=nullptr;
+#endif
     if(g_viewMode==7 && g_sceneVdp1Control.control.epoch) {
         const unsigned layout=(g_spriteColor.spctl&15u) |
             (unsigned(rbgRatio)<<4) | (unsigned(g_spriteUiPriorityFrame)<<5);
@@ -614,12 +620,28 @@ static bool prepareSpriteComposite(bool native,bool menu,NeptuneVdp1FrameScope& 
 #endif
         if(!historyReady && retain)return false;
     } else if(retain)return false;
-#if LAGI_BATTLE_VFX_TRACE
-    const auto clearStart=g_battleVfxMeasure?sceKernelGetProcessTimeWide():0u;
+    // Experimental, opt-in: replay is the first draw, overwriting the
+    // entire visible scratch color/metadata surface with an unblended
+    // point-sampled quad. Existing depth initialization, failure handling,
+    // descriptor exchange, final GPU finish and receipt wait are unchanged.
+    // Restrict to the known native battle FULL RBG-ratio path; diagnostic
+    // views, initial allocations, ordinary frames and other paths still clear.
+    bool skipClear=false;
+#if LAGI_VDP1_REPLAY_SKIP_CLEAR
+    skipClear=retain && scratchAlreadyAllocated && frame.willReplay() &&
+        g_spriteLayerBank==&g_vdp1ReplayScratch && g_sceneGameMode==4u &&
+        g_viewMode==7 && rbgRatio && !g_halfResolution &&
+        viewerRenderWidth()==kWidth && viewerRenderHeight()==kHeight &&
+        viewerRenderPitch()==kGxmPitch && !g_gpuPassSample;
 #endif
-    const bool cleared=clearNativeSceneColorBuffer(static_cast<std::uint32_t*>(g_spriteLayerBank->pixels),kWidth,kHeight,kGxmPitch);
 #if LAGI_BATTLE_VFX_TRACE
-    if(g_battleVfxMeasure)g_battleVfxClearUs=static_cast<unsigned>(sceKernelGetProcessTimeWide()-clearStart);
+    const auto clearStart=g_battleVfxMeasure && !skipClear?sceKernelGetProcessTimeWide():0u;
+    if(g_battleVfxMeasure)g_battleVfxClearSkipped=skipClear;
+#endif
+    const bool cleared=skipClear || clearNativeSceneColorBuffer(
+        static_cast<std::uint32_t*>(g_spriteLayerBank->pixels),kWidth,kHeight,kGxmPitch);
+#if LAGI_BATTLE_VFX_TRACE
+    if(g_battleVfxMeasure && !skipClear)g_battleVfxClearUs=static_cast<unsigned>(sceKernelGetProcessTimeWide()-clearStart);
 #endif
     if(!cleared) {
         frame.cancel();return false;

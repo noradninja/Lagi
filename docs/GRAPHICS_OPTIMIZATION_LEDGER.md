@@ -172,3 +172,5 @@ Update the index and benchmark table at each device report, including negative r
 ### P1.3 measured screen-feedback checkpoint
 
 G33 — retained replay diagnostics device-validated at 1ae6072: 198/201 replay intervals >2 vblanks vs 169/9878 ordinary, despite 22.977 ms median replay render. KEEP diagnostics opt-in. Receipt wait serializes next authored update; residual ~10.2 ms on 34 consecutive detailed replay frames. See [P1.3](GIGRALYPH_SCREEN_FEEDBACK_P13.md). G34 — exact handoff stage trace: pending hardware, no early receipt or change to frame pacing.
+
+G35 — P1.3C.2 conditional scratch clear elision: opt-in, first allocation and other paths retain existing clear. Source-level full overwrite rationale, no ownership change, actual SGX parity/performance pending. Do not claim hardware acceptance or actual bandwidth from logical byte count.

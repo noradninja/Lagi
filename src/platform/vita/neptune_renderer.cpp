@@ -91,6 +91,9 @@ unsigned char* getVdp1Pointer(unsigned int EA);
 #ifndef LAGI_BATTLE_VFX_TRACE
 #define LAGI_BATTLE_VFX_TRACE 0
 #endif
+#ifndef LAGI_VDP1_REPLAY_SKIP_CLEAR
+#define LAGI_VDP1_REPLAY_SKIP_CLEAR 0
+#endif
 #ifndef LAGI_RBG_DECODED_PAGES
 #define LAGI_RBG_DECODED_PAGES 0
 #endif
@@ -16551,7 +16554,7 @@ static void renderBasicWingViewer()
     // Two buckets: successful retained replay and other battle presentations.
     // No new GPU waits/readbacks; report only after the existing display wait.
     struct BattleVfxBucket {
-        unsigned frames=0,intervals=0,late=0,maxVblanks=0,maxRender=0;
+        unsigned frames=0,intervals=0,late=0,maxVblanks=0,maxRender=0,clearSkipped=0;
         std::uint64_t render=0,finish=0,clear=0,replaySubmit=0,intervalUs=0;
     };
     struct BattleVfxWindow {
@@ -16564,6 +16567,7 @@ static void renderBasicWingViewer()
     static BattleVfxWindow battleVfx;
     g_battleVfxMeasure=g_sceneGameMode==4u;
     g_battleVfxHistoryBeginUs=g_battleVfxClearUs=0;
+    g_battleVfxClearSkipped=false;
     unsigned battleVfxReplaySubmitUs=0;
     if(!g_battleVfxMeasure || battleVfx.epoch!=g_sceneVdp1Control.control.epoch) {
         battleVfx={};
@@ -17895,7 +17899,7 @@ static void renderBasicWingViewer()
         battleVfx.viewValid=g_nativeSceneViewValid;
         auto& b=battleVfx.buckets[unsigned(replayed)];
         ++b.frames;b.render+=g_profileRenderUs;b.finish+=g_profileGxmFinishUs;
-        b.clear+=g_battleVfxClearUs;b.replaySubmit+=battleVfxReplaySubmitUs;
+        b.clear+=g_battleVfxClearUs;b.clearSkipped+=unsigned(g_battleVfxClearSkipped);b.replaySubmit+=battleVfxReplaySubmitUs;
         b.maxRender=std::max(b.maxRender,g_profileRenderUs);
         const bool late=intervalValid && intervalVblanks>g_nativeFrameVblanks;
         if(intervalValid) {
@@ -17915,7 +17919,7 @@ static void renderBasicWingViewer()
             logging::writef("[BattleVfxPerf] frame=%llu epoch=%llu request=%llu replay=%u receipt=%u "
                 "intervalValid=%u boundary=%u gap=%llu vblanks=%u target=%u intervalUs=%llu "
                 "render=%u tasks=%u publish=%u prep=%u finish=%u present=%u "
-                "historyBegin=%u clear=%u replaySubmit=%u composite=%u lineMode=%u rowShader=%u "
+                "historyBegin=%u clear=%u clearSkipped=%u replaySubmit=%u composite=%u lineMode=%u rowShader=%u "
                 "sprites=%u bbox=%llu polys=%u viewDeltaValid=%u viewChanged=%u "
                 "queueUs=%llu preRenderUs=%llu postRenderUs=%llu osd=%u presentedUs=%llu\n",
                 static_cast<unsigned long long>(frame),
@@ -17927,7 +17931,7 @@ static void renderBasicWingViewer()
                 intervalVblanks,g_nativeFrameVblanks,static_cast<unsigned long long>(intervalUs),
                 g_profileRenderUs,g_profileTasksUs,g_profileFramePublishUs,g_profileRenderCpuPrepUs,
                 g_profileGxmFinishUs,g_profilePresentUs,g_battleVfxHistoryBeginUs,g_battleVfxClearUs,
-                battleVfxReplaySubmitUs,unsigned(spriteComposite),g_profileLineMode,g_profileLineRowSpecial,
+                unsigned(g_battleVfxClearSkipped),battleVfxReplaySubmitUs,unsigned(spriteComposite),g_profileLineMode,g_profileLineRowSpecial,
                 g_profileSprites.draws,static_cast<unsigned long long>(g_profileSprites.bboxPixels),
                 static_cast<unsigned>(g_sceneCpuMesh.polygonRecords.size()),unsigned(viewDeltaValid),unsigned(viewChanged),
                 static_cast<unsigned long long>(g_battleVfxQueuedUs && g_battleVfxWakeUs>=g_battleVfxQueuedUs?g_battleVfxWakeUs-g_battleVfxQueuedUs:0u),
@@ -17942,10 +17946,10 @@ static void renderBasicWingViewer()
                 const auto& totals=battleVfx.buckets[i];
                 if(!totals.frames)continue;
                 logging::writef("[BattleVfxWindow] endFrame=%llu replay=%u frames=%u intervals=%u late=%u maxVblanks=%u "
-                    "renderTotal=%llu maxRender=%u finishTotal=%llu clearTotal=%llu replaySubmitTotal=%llu intervalTotalUs=%llu\n",
+                    "renderTotal=%llu maxRender=%u finishTotal=%llu clearTotal=%llu clearSkipped=%u replaySubmitTotal=%llu intervalTotalUs=%llu\n",
                     static_cast<unsigned long long>(frame),i,totals.frames,totals.intervals,totals.late,totals.maxVblanks,
                     static_cast<unsigned long long>(totals.render),totals.maxRender,
-                    static_cast<unsigned long long>(totals.finish),static_cast<unsigned long long>(totals.clear),
+                    static_cast<unsigned long long>(totals.finish),static_cast<unsigned long long>(totals.clear),totals.clearSkipped,
                     static_cast<unsigned long long>(totals.replaySubmit),static_cast<unsigned long long>(totals.intervalUs));
             }
             battleVfx.frames=0;

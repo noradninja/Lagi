@@ -29,7 +29,7 @@ static lagi::NativeVdp1PublishedControl frame(unsigned epoch,unsigned pub) {
 static void normal(unsigned epoch,unsigned pub,unsigned bank,unsigned pixel){
     NeptuneVdp1FrameScope s;
     assert(s.begin(frame(epoch,pub),3,false));assert(g_spriteLayerBank==&g_vdp1ColorBanks[bank]);
-    assert(s.replay());g_spriteLayerBank->pixel=pixel;assert(!s.accept());
+    assert(!s.willReplay());assert(s.replay());g_spriteLayerBank->pixel=pixel;assert(!s.accept());
 }
 int main(){
     normal(1,1,0,0x81123456u);normal(1,2,1,0xFFABCDEFu);
@@ -38,13 +38,14 @@ int main(){
     {
         NeptuneVdp1FrameScope s;assert(s.begin(frame(1,3),3,true));
         assert(g_spriteLayerBank==&g_vdp1ReplayScratch&&nextId==3);
-        assert(s.replay()&&g_spriteLayerBank->pixel==0x81123456u);
+        assert(s.willReplay());assert(s.replay()&&g_spriteLayerBank->pixel==0x81123456u);
+        assert(!s.willReplay());
         g_spriteLayerBank->pixel=0x80223344u;assert(s.accept());assert(!s.accept());
     }
     assert(g_vdp1ColorBanks[0].pixel==0x80223344u&&g_vdp1ReplayScratch.id==old0);
     assert(g_vdp1ColorBanks[1].pixel==0xFFABCDEFu&&replayCalls==1);
     {NeptuneVdp1FrameScope s;assert(s.begin(frame(1,4),3,true));failReplayDraw=true;
-     assert(!s.replay());failReplayDraw=false;} // abort before present
+     assert(s.willReplay());assert(!s.replay());assert(!s.willReplay());failReplayDraw=false;} // abort before present
     assert(g_vdp1ColorBanks[1].pixel==0xFFABCDEFu);
     {NeptuneVdp1FrameScope s;assert(!s.begin(frame(1,5),3,true));}
     normal(1,5,0,3);normal(1,6,1,4);

@@ -49,6 +49,7 @@ public:
         return replayed_;
     }
     bool replayed() const {return replayed_;}
+    bool willReplay() const {return pending_ && source_ && !replayAttempted_;}
     void cancel() {
         if(pending_)g_vdp1RenderHistory.finish(ticket_,false);
         pending_=false;source_=nullptr;replayAttempted_=replayed_=false;
