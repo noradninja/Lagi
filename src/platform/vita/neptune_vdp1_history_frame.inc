@@ -48,6 +48,7 @@ public:
         replayed_=drawVdp1Replay(*source_,*g_spriteLayerBank);
         return replayed_;
     }
+    bool replayed() const {return replayed_;}
     void cancel() {
         if(pending_)g_vdp1RenderHistory.finish(ticket_,false);
         pending_=false;source_=nullptr;replayAttempted_=replayed_=false;

@@ -3,6 +3,10 @@
 #include "neptune_vdp1_color_banks.inc"
 #include "neptune_vdp1_replay.inc"
 #include "neptune_vdp1_history_frame.inc"
+#if LAGI_BATTLE_VFX_TRACE
+static bool g_battleVfxMeasure=false;
+static unsigned g_battleVfxHistoryBeginUs=0,g_battleVfxClearUs=0;
+#endif
 // Called at an inactive native publication or movie boundary, on the render
 // thread. Keep the legacy bank zero; retire the additional boss-only storage.
 static void retireVdp1HistoryExtras() {
@@ -601,9 +605,23 @@ static bool prepareSpriteComposite(bool native,bool menu,NeptuneVdp1FrameScope& 
     if(g_viewMode==7 && g_sceneVdp1Control.control.epoch) {
         const unsigned layout=(g_spriteColor.spctl&15u) |
             (unsigned(rbgRatio)<<4) | (unsigned(g_spriteUiPriorityFrame)<<5);
-        if(!frame.begin(g_sceneVdp1Control,layout,retain) && retain)return false;
+#if LAGI_BATTLE_VFX_TRACE
+        const auto historyStart=g_battleVfxMeasure?sceKernelGetProcessTimeWide():0u;
+#endif
+        const bool historyReady=frame.begin(g_sceneVdp1Control,layout,retain);
+#if LAGI_BATTLE_VFX_TRACE
+        if(g_battleVfxMeasure)g_battleVfxHistoryBeginUs=static_cast<unsigned>(sceKernelGetProcessTimeWide()-historyStart);
+#endif
+        if(!historyReady && retain)return false;
     } else if(retain)return false;
-    if(!clearNativeSceneColorBuffer(static_cast<std::uint32_t*>(g_spriteLayerBank->pixels),kWidth,kHeight,kGxmPitch)) {
+#if LAGI_BATTLE_VFX_TRACE
+    const auto clearStart=g_battleVfxMeasure?sceKernelGetProcessTimeWide():0u;
+#endif
+    const bool cleared=clearNativeSceneColorBuffer(static_cast<std::uint32_t*>(g_spriteLayerBank->pixels),kWidth,kHeight,kGxmPitch);
+#if LAGI_BATTLE_VFX_TRACE
+    if(g_battleVfxMeasure)g_battleVfxClearUs=static_cast<unsigned>(sceKernelGetProcessTimeWide()-clearStart);
+#endif
+    if(!cleared) {
         frame.cancel();return false;
     }
     g_rbgRatioCompositeFrame=rbgRatio;
