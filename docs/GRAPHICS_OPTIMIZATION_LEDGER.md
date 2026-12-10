@@ -117,9 +117,28 @@ Separate correctness regression: user explicitly pressed Start during E022 to sk
 
 Prioritize exact scanline-only specialization for current mode 2, with legacy shader fallback and native-map path untouched. First capture same-frame native camera movement/quadrant and mode, final presentation interval, geometry and sprite workload. Keep 960x544, no extra pass or waits. See [P1.2 implementation and acceptance](GIGRALYPH_SCANLINE_COMPOSITOR_P12.md). Do not demote precision or change coordinate/ratio rounding until separate proof. 
 
-| G30 — P1.2A sampled battle camera and coefficient correlation | Existing ScenePerf heartbeat paired with BattleCameraPerf: published frame, fixed-dot word, camera pose validity, camera delta and selected row shader. No extra GPU wait. | STAGED; compare actual pose and mode; not an authored quadrant or input flag. |
-| G31 — P1.2B dedicated scanline-only compositor | Existing 256x1 ABGR8888 rows, no new texture/pass; 4,177,920 final-resolution host comparisons and fetch counts passed. Removes irrelevant NBG0/raw/affine logic, keeps FP32. | PENDING hardware; retain independent opt-in flag LAGI_RBG_LINE_ROW_COMPOSITE. |
+| G30 — P1.2A sampled battle camera and coefficient correlation | Existing ScenePerf heartbeat paired with BattleCameraPerf: published frame, fixed-dot word, camera pose validity, camera delta and selected row shader. No extra GPU wait. | PARTIAL diagnostic; mode/selection valid, direct-view pose delta unsuitable. |
+| G31 — P1.2B dedicated scanline-only compositor | Existing 256x1 ABGR8888 rows, no new texture/pass; 4,177,920 final-resolution host comparisons and fetch counts passed. Removes irrelevant NBG0/raw/affine logic, keeps FP32. | KEEP; device 10/10 PASS, default ON with legacy OFF control retained. |
 | G32 — P1.2C precision audit | IEEE half model: 32,768 bounded ratio cases and 256 metadata byte recoveries exact; blanket half demotion changes 30/544 row coordinates, two byte-to-RGB555 decisions, one final UNORM8 level. | REJECT blanket demotion. Only isolated integer-domain FP16 arithmetic is a future candidate; actual PSP2CGC lowering and device results required. |
+
+### P1.2 hardware acceptance — 2026-12-10, 35cfefd
+
+User checklist 10/10 PASS, stationary and moving combat both 30 FPS, no visual or new audio regression, victory/E021 functional. Remaining observed slowdown during first morph screen-repeating VFX. Capture lagi(20261210-220830).log / Lagi - Lagi(20261210-220842).mp4. Recount uses every complete adjacent ScenePerf/BattleCameraPerf pair, lines 4056–6931, including late battle/result samples: 190 (132 rows, 58 map), superseding earlier narrower 183-sample summary. Zero sampled renderer times >33.333 ms; maximum 29.778 ms. This is not continuous presentation measurement or controlled A/B.
+
+| Metric | Previous ON row / map | P1.2 row / map |
+| --- | --- | --- |
+| Samples | 116 / 74 | 132 / 58 |
+| Median render ms | 31.475 / 26.848 | 25.231 / 26.367 |
+| P90 render ms | 33.577 / 28.990 | 27.737 / 28.280 |
+| Median finish ms | 18.913 / 12.193 | 12.567 / 12.362 |
+| Median CPU prep ms | 10.218 / 12.284 | 10.347 / 12.011 |
+| Renderer deadline misses | 14 / 0 | 0 / 0 |
+
+Overall median 25.669 ms. All 132 mode-2 pairs have rowShader=1; all 58 mode-4 pairs rowShader=0. Row median render -19.8%, finish -33.6%, CPU prep essentially unchanged. Keep both accepted paths. G31 promoted to default ON for fresh configurations; existing CMake cache can override, retain explicit ON for tests. Native-map flag remains separately enabled by known-good build configuration. No further FP16 compositor experiments before measuring a need.
+
+G30 limitation: all 190 pairs report directView=1 and presentation pose is identity-like (0,0,0 to 0,0,1); do not infer movement from these pose deltas. Use actual published direct view matrix in future diagnostics. E022 natural completion into Camp observed in latest run; previous Start-skip failure remains independent.
+
+Next: P1.3 isolate actual screen-repeat VFX route and presentation timing before any optimization.
 
 ### Historical P1.1 capture instructions (completed)
 

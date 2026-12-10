@@ -224,7 +224,7 @@ option(LAGI_AUDIO_DIAGNOSTICS "Enable SCSP/PCM/MPRO traces, audio profiling and 
 option(LAGI_RBG_DECODED_PAGES "Cache native RBG source pages before GPU rotation" ON)
 option(LAGI_RBG_COEFFICIENT_ROWS "Predecode scanline-constant native RBG coefficients" ON)
 option(LAGI_RBG_LINE_COLOR_NATIVE_MAP "Predecode per-dot RBG line color at native resolve resolution" OFF)
-option(LAGI_RBG_LINE_ROW_COMPOSITE "Use dedicated exact scanline-only RBG/VDP1 compositor" OFF)
+option(LAGI_RBG_LINE_ROW_COMPOSITE "Use dedicated exact scanline-only RBG/VDP1 compositor" ON)
 option(LAGI_WORLD_MAP_BRINGUP "Enable the in-progress native WORLD scene for device testing" ON)
 option(LAGI_E021_ACTIVATE "Opt in to native E021 dispatcher for integration validation" OFF)
 option(LAGI_E022_BUILD_SERVICES "Compile staged E022 native services without enabling its dispatcher" OFF)
