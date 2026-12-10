@@ -6,6 +6,8 @@ This is the persistent index of graphics performance experiments: what we tried,
 
 ## Operating rules
 
+All graphics changes must follow the [Neptune PowerVR graphics standard](NEPTUNE_POWERVR_GRAPHICS_STANDARD.md): target Series5XT, review precision domains and conversions, MAD opportunities, dependent reads, bandwidth, tile-based visibility and safe GXM resource lifetime. Record compliance and any justified exception in the experiment entry. This is a review requirement, not a blanket shader conversion.
+
 - Azel decides; Lagi services; Neptune renders. Do not alter authored simulation, animation cadence, culling/LOD, effects, visibility, priority or blending to hide a renderer performance problem.
 - Acceptance baseline is 960x544 full-resolution output, Saturn Gouraud subdivision, intended world point sampling, accepted UI/video filtering, no MSAA. Native VDP2 resolve at 352x224 is not a change to output resolution. Lower-resolution experiments require explicit approval and a separate acceptance profile.
 - At nominal 60 Hz, 30 FPS has a two-vblank (33.33 ms) presentation interval; one missed vblank can yield 50 ms / 20 FPS. Prefer typical rendering around 28 ms or lower for headroom, not just median below 33.33 ms. Do not treat the extra vblank as measured GPU work.
