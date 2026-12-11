@@ -381,6 +381,8 @@ void runtime_frame()
 #if LAGI_BATTLE_VFX_TRACE && LAGI_BATTLE_BUILD_EXECUTE_A3
     const auto traceFrameStart=sceKernelGetProcessTimeWide();
     std::uint64_t traceTasksEnd=0,traceSlotStart=0,traceSlotEnd=0,tracePublishEnd=0,traceReceiptEnd=0;
+    std::uint64_t traceCaptureStart=0,traceCaptureEnd=0,traceSceneEnd=0,traceSoundUpdateStart=0,
+        traceSoundUpdateEnd=0,traceVdp2End=0,traceLastUpdateEnd=0,traceMovieClearStart=0,traceMovieClearEnd=0;
     lagi::NativeVdp1Control traceControl{};
     lagi::NativeVdp1RetentionReceipt traceReceipt{};
 #endif
@@ -492,7 +494,13 @@ void runtime_frame()
     // Capture the VDP1 commands Azel emitted this frame before the transient
     // command tail is rewound on the next host frame. Neptune publishes this
     // snapshot only after it owns the front-end render slot.
+#if LAGI_BATTLE_VFX_TRACE && LAGI_BATTLE_BUILD_EXECUTE_A3
+    traceCaptureStart=sceKernelGetProcessTimeWide();
+#endif
     capture_azel_vdp1_frontend_commands();
+#if LAGI_BATTLE_VFX_TRACE && LAGI_BATTLE_BUILD_EXECUTE_A3
+    traceCaptureEnd=sceKernelGetProcessTimeWide();
+#endif
 
     const bool battleCoverActive = lagi::battleLoadingCover.active;
     const bool incomingBattleSceneReady = battleCoverActive &&
@@ -509,6 +517,9 @@ void runtime_frame()
             lagi::platform::renderer::presentation_set_scene_mode(lastNativeSceneMode);
     }
 
+#if LAGI_BATTLE_VFX_TRACE && LAGI_BATTLE_BUILD_EXECUTE_A3
+    traceSceneEnd=sceKernelGetProcessTimeWide();
+#endif
     if (gGameStatus.m4_gameStatus == 2 &&
         (vdp2Controls.m4_pendingVdp2Regs->m20_BGON & 0x1u) != 0) {
         static unsigned int d5Vdp1DiagFrames = 0;
@@ -541,12 +552,21 @@ void runtime_frame()
     // Preserve the upstream PDS frame ordering for audio. The Vita runtime
     // owns the host loop, so service Azel's sound driver here at the same
     // post-task boundary where upstream PDS.cpp calls updateSound().
+#if LAGI_BATTLE_VFX_TRACE && LAGI_BATTLE_BUILD_EXECUTE_A3
+    traceSoundUpdateStart=sceKernelGetProcessTimeWide();
+#endif
     updateSound();
+#if LAGI_BATTLE_VFX_TRACE && LAGI_BATTLE_BUILD_EXECUTE_A3
+    traceSoundUpdateEnd=sceKernelGetProcessTimeWide();
+#endif
 
     // Service the Saturn-side VDP2 deferred register/DMA work and the platform
     // movie backend at the same host-frame boundary used by the existing
     // native runtime integration.
     interruptVDP2Update();
+#if LAGI_BATTLE_VFX_TRACE && LAGI_BATTLE_BUILD_EXECUTE_A3
+    traceVdp2End=sceKernelGetProcessTimeWide();
+#endif
     if (gGameStatus.m0_gameMode == 0) {
         // Movie subtitles and matte are native VDP2 layers too. Stage them
         // after DMA, before lastUpdateFunction submits the next movie frame.
@@ -562,6 +582,9 @@ void runtime_frame()
             graphicEngineStatus.m40BC_layersConfig[3].scrollY);
     }
     lastUpdateFunction();
+#if LAGI_BATTLE_VFX_TRACE && LAGI_BATTLE_BUILD_EXECUTE_A3
+    traceLastUpdateEnd=sceKernelGetProcessTimeWide();
+#endif
 
     // Tasks above can start a new fade and change CLOFEN/CLOFSL as part of
     // the same VDP2 update that makes new front-end artwork visible. Refresh
@@ -1266,7 +1289,13 @@ void runtime_frame()
         // frame and therefore did not acquire the scene producer slot. Release
         // the retained movie immediately, but publish only on a frame that
         // began in a supported native scene mode.
+#if LAGI_BATTLE_VFX_TRACE && LAGI_BATTLE_BUILD_EXECUTE_A3
+    traceMovieClearStart=sceKernelGetProcessTimeWide();
+#endif
         lagi::platform::renderer::movie_clear_frame();
+#if LAGI_BATTLE_VFX_TRACE && LAGI_BATTLE_BUILD_EXECUTE_A3
+    traceMovieClearEnd=sceKernelGetProcessTimeWide();
+#endif
         if (nativeSceneFrame) {
             lagi::platform::renderer::presentation_profile_field_phase(
                 nativeTransitionFrame || gGameStatus.m0_gameMode == -1,
@@ -1350,6 +1379,20 @@ void runtime_frame()
             static_cast<unsigned long long>(traceSlotStart),static_cast<unsigned long long>(traceSlotEnd),
             static_cast<unsigned long long>(tracePublishEnd),static_cast<unsigned long long>(traceReceiptEnd),
             static_cast<unsigned long long>(traceSoundStart),static_cast<unsigned long long>(end));
+        const auto us=[](std::uint64_t a,std::uint64_t b)->unsigned {
+            return a && b>=a?static_cast<unsigned>(b-a):0u;
+        };
+        platform::logging::writef("[BattleVfxPrep] frame=%llu request=%llu "
+            "preCapture=%u vdp1Capture=%u sceneBridge=%u preSound=%u soundUpdate=%u "
+            "vdp2Update=%u lastUpdate=%u staging=%u movieClear=%u postClear=%u total=%u\n",
+            static_cast<unsigned long long>(traceReceipt.publication),
+            static_cast<unsigned long long>(traceControl.request),
+            us(traceTasksEnd,traceCaptureStart),us(traceCaptureStart,traceCaptureEnd),
+            us(traceCaptureEnd,traceSceneEnd),us(traceSceneEnd,traceSoundUpdateStart),
+            us(traceSoundUpdateStart,traceSoundUpdateEnd),us(traceSoundUpdateEnd,traceVdp2End),
+            us(traceVdp2End,traceLastUpdateEnd),us(traceLastUpdateEnd,traceMovieClearStart),
+            us(traceMovieClearStart,traceMovieClearEnd),us(traceMovieClearEnd,traceSlotStart),
+            us(traceTasksEnd,traceSlotStart));
     }
 #endif
 

@@ -174,3 +174,5 @@ Update the index and benchmark table at each device report, including negative r
 G33 — retained replay diagnostics device-validated at 1ae6072: 198/201 replay intervals >2 vblanks vs 169/9878 ordinary, despite 22.977 ms median replay render. KEEP diagnostics opt-in. Receipt wait serializes next authored update; residual ~10.2 ms on 34 consecutive detailed replay frames. See [P1.3](GIGRALYPH_SCREEN_FEEDBACK_P13.md). G34 — exact handoff stage trace: pending hardware, no early receipt or change to frame pacing.
 
 G35 — P1.3C.2 conditional scratch clear elision: opt-in, first allocation and other paths retain existing clear. Source-level full overwrite rationale, no ownership change, actual SGX parity/performance pending. Do not claim hardware acceptance or actual bandwidth from logical byte count.
+
+G35 hardware result: visually PASS (7/7 checklist), 200/201 clear elisions, no net cadence gain (198/201 late both runs). Keep OFF by default; no claim of measured bandwidth. G36 — P1.3C.3A partition of ~9.856 ms post-task prep; BattleVfxPrep bounded alongside existing producer trace; pending hardware. Battle positioning investigation separate.
