@@ -153,6 +153,17 @@ std::uint32_t submission_count();
 // Bounded callers may inspect native actor/view transforms without changing
 // the matrix stack, visibility, or submitted model.
 void trace_actor_submission_matrix(const char* label);
+#if LAGI_BATTLE_MATRIX_TRACE
+// Only generated native battleDragon Draw enters this diagnostic scope.
+void begin_battle_dragon_matrix_trace();
+void end_battle_dragon_matrix_trace();
+struct BattleDragonMatrixTraceScope {
+    BattleDragonMatrixTraceScope(){begin_battle_dragon_matrix_trace();}
+    ~BattleDragonMatrixTraceScope(){end_battle_dragon_matrix_trace();}
+    BattleDragonMatrixTraceScope(const BattleDragonMatrixTraceScope&)=delete;
+    BattleDragonMatrixTraceScope& operator=(const BattleDragonMatrixTraceScope&)=delete;
+};
+#endif
 
 // Most recently submitted Azel processed model. This remains opaque at the
 // bridge layer until the live-model adapter converts it to Vdp1ModelSource.

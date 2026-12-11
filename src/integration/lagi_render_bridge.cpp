@@ -13,6 +13,7 @@
 #include <cstring>
 #include <unordered_map>
 #include <atomic>
+#include <cmath>
 
 struct sProcessed3dModel;
 extern unsigned char* getVdp1Pointer(unsigned int address) __attribute__((weak));
@@ -172,6 +173,77 @@ static void removeViewTransform(
     }
 }
 
+#if LAGI_BATTLE_MATRIX_TRACE
+// Store only raw producer-side evidence; no heap allocation, no mutation of
+// submitted state, and no renderer thread reads. Every 30th publication.
+struct BattleMatrixSample {
+    std::int32_t native[12]{}, root[12]{}, world[12]{};
+    unsigned ordinal=0;
+};
+static std::array<BattleMatrixSample,128> g_battleMatrixSamples{};
+static unsigned g_battleMatrixCount=0,g_battleMatrixMissing=0,g_battleMatrixOverflow=0;
+static bool g_battleMatrixScope=false;
+void begin_battle_dragon_matrix_trace() {
+    g_battleMatrixScope=((g_publishedFrameNumber+1u)%30u)==0u;
+}
+void end_battle_dragon_matrix_trace(){g_battleMatrixScope=false;}
+static void captureBattleMatrixSample(const SubmissionState& state) {
+    if(!g_battleMatrixScope)return;
+    if(!state.hasModelMatrix || !(&pCurrentMatrix && pCurrentMatrix) ||
+       (!g_viewRelativeScope && !g_nativeSceneViewValid)) {++g_battleMatrixMissing;return;}
+    if(g_battleMatrixCount==g_battleMatrixSamples.size()){++g_battleMatrixOverflow;return;}
+    auto& s=g_battleMatrixSamples[g_battleMatrixCount++];
+    copyMatrixRaw(*pCurrentMatrix,s.native);
+    std::copy_n(g_viewRelativeScope?g_viewScopeMatrix:g_nativeSceneViewMatrix,12,s.root);
+    std::copy_n(state.modelMatrix,12,s.world);
+    s.ordinal=g_submissionCount;
+}
+// Error is measured in raw fixed-point units; use double only in sampled
+// diagnostics to avoid overflow and extra rounding of the reference product.
+static double battleMatrixError(const BattleMatrixSample& s,const std::int32_t* view,bool translation) {
+    double maximum=0;
+    for(unsigned row=0;row<3;++row) {
+        for(unsigned col=translation?3u:0u;col<(translation?4u:3u);++col) {
+            double v=col==3u?double(view[row*4+3]):0.0;
+            for(unsigned k=0;k<3;++k)v+=double(view[row*4+k])*s.world[k*4+col]/65536.0;
+            maximum=std::max(maximum,std::fabs(v-double(s.native[row*4+col])));
+        }
+    }
+    return maximum;
+}
+static void reportBattleMatrixSamples(bool retainPreviousScene) {
+    if(retainPreviousScene || !g_battleMatrixCount)return;
+    double localT=0,localB=0,finalT=0,finalB=0;
+    unsigned changedRoots=0,worst=0;
+    for(unsigned i=0;i<g_battleMatrixCount;++i) {
+        const auto& s=g_battleMatrixSamples[i];
+        const double t=battleMatrixError(s,s.root,true);
+        localT=std::max(localT,t);
+        localB=std::max(localB,battleMatrixError(s,s.root,false));
+        if(g_nativeSceneViewValid) {
+            changedRoots+=unsigned(std::memcmp(s.root,g_nativeSceneViewMatrix,sizeof(s.root))!=0);
+            const double e=battleMatrixError(s,g_nativeSceneViewMatrix,true);
+            if(e>=finalT){finalT=e;worst=i;}
+            finalB=std::max(finalB,battleMatrixError(s,g_nativeSceneViewMatrix,false));
+        } else if(t>=localT)worst=i;
+    }
+    const auto& s=g_battleMatrixSamples[worst];
+    lagi::platform::logging::writef("[BattleMatrix] frame=%llu count=%u missing=%u overflow=%u finalValid=%u rootsChanged=%u "
+        "localTranslation=%.3f localBasis=%.3f finalTranslation=%.3f finalBasis=%.3f ordinal=%u "
+        "nativeOrigin=%d,%d,%d worldOrigin=%d,%d,%d\n",
+        static_cast<unsigned long long>(g_publishedFrameNumber+1u),g_battleMatrixCount,g_battleMatrixMissing,g_battleMatrixOverflow,
+        unsigned(g_nativeSceneViewValid),changedRoots,localT,localB,finalT,finalB,s.ordinal,
+        s.native[3],s.native[7],s.native[11],s.world[3],s.world[7],s.world[11]);
+    const auto matrix=[](const char* kind,const std::int32_t* m) {
+        lagi::platform::logging::writef("[BattleMatrixWords] frame=%llu kind=%s m=%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n",
+            static_cast<unsigned long long>(g_publishedFrameNumber+1u),kind,
+            m[0],m[1],m[2],m[3],m[4],m[5],m[6],m[7],m[8],m[9],m[10],m[11]);
+    };
+    matrix("native",s.native);matrix("root",s.root);matrix("world",s.world);
+    if(g_nativeSceneViewValid)matrix("final",g_nativeSceneViewMatrix);
+}
+#endif
+
 void retire_native_model(sProcessed3dModel* model)
 {
     if (!model) return;
@@ -184,6 +256,10 @@ void retire_native_model(sProcessed3dModel* model)
 
 void begin_frame(bool forceDynamicSubmissions)
 {
+#if LAGI_BATTLE_MATRIX_TRACE
+    g_battleMatrixCount=g_battleMatrixMissing=g_battleMatrixOverflow=0;
+    g_battleMatrixScope=false;
+#endif
     g_fieldEnvironmentPointLight={};
     g_fieldActorBaseLight={};
     clear_battle_point_light();
@@ -308,6 +384,9 @@ void publish_frame(bool retainPreviousScene)
     g_publishedExplicitStaticContextsSet = g_explicitStaticContextsSet;
     g_publishedExplicitStaticContextsConsumed =
         g_explicitStaticContextsConsumed;
+ #if LAGI_BATTLE_MATRIX_TRACE
+    reportBattleMatrixSamples(retainPreviousScene);
+#endif
     ++g_publishedFrameNumber;
 }
 
@@ -1200,6 +1279,12 @@ static void record_submission(sProcessed3dModel* model, bool billboard,
                 submission.state.animatedColorCount);
         }
     }
+#if LAGI_BATTLE_MATRIX_TRACE
+    if(g_battleMatrixScope) {
+        if(g_hasPendingTownSubmission)++g_battleMatrixMissing;
+        else captureBattleMatrixSample(submission.state);
+    }
+#endif
     g_submissions.push_back(submission);
     g_pendingTownSubmission = {};
     g_hasPendingTownSubmission = false;
