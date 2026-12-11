@@ -176,3 +176,5 @@ G33 — retained replay diagnostics device-validated at 1ae6072: 198/201 replay 
 G35 — P1.3C.2 conditional scratch clear elision: opt-in, first allocation and other paths retain existing clear. Source-level full overwrite rationale, no ownership change, actual SGX parity/performance pending. Do not claim hardware acceptance or actual bandwidth from logical byte count.
 
 G35 hardware result: visually PASS (7/7 checklist), 200/201 clear elisions, no net cadence gain (198/201 late both runs). Keep OFF by default; no claim of measured bandwidth. G36 — P1.3C.3A partition of ~9.856 ms post-task prep; BattleVfxPrep bounded alongside existing producer trace; pending hardware. Battle positioning investigation separate.
+
+B1.1 — opt-in battle motion trace added for progressive positioning jumps (independent of compositor optimizations). Raw actor/engine/center, native movement and camera words, bounded peak deltas, publication IDs. See [B1.1](BATTLE_POSITION_TRACE_B11.md). Hardware pending; no positional correction.

@@ -26,6 +26,12 @@
 #include "battle/BTL_A3/BTL_A3_map6.h"
 #include "battle/battleManager.h"
 #include "battle/battleOverlay.h"
+#if LAGI_BATTLE_POSITION_TRACE && LAGI_BATTLE_BUILD_EXECUTE_A3
+#include "battle/battleEngine.h"
+#include "battle/battleDragon.h"
+#include "battle/battleGrid.h"
+#include "lagi/native_task_disposal.h"
+#endif
 #include "audio/soundDriver.h"
 
 extern int numActiveTask;
@@ -374,10 +380,92 @@ void correct_reconstructed_fade_steps()
 
 } // namespace
 
+#if LAGI_BATTLE_POSITION_TRACE && LAGI_BATTLE_BUILD_EXECUTE_A3
+// Producer-owned diagnostic only. No task state is modified and no pointers
+// cross to the renderer. Compare raw native coordinates before any FP32
+// conversion. Only sample the current supported battle's live task graph.
+struct BattlePositionTrace {
+    const void* owner{};
+    std::uint64_t previousFrame=0,peakFrame=0;
+    std::array<std::int32_t,3> previousActor{},previousEngine{},previousCenter{},peakActor{},peakEngine{},peakCenter{};
+    std::uint64_t peak=0;
+    unsigned ticks=0,transitionBudget=80;
+    int quadrant=-1,mode=-1,moving=-1;
+};
+static BattlePositionTrace battlePositionTrace;
+
+static void traceBattlePosition(bool retainedLoadingScene) {
+    auto& t=battlePositionTrace;
+    if(retainedLoadingScene || gGameStatus.m0_gameMode!=4 || !gBattleManager) {t={};return;}
+    auto* overlay=gBattleManager->m10_battleOverlay;
+    const auto live=[](const void* p) {
+        auto* task=p?lagi::tasks::find_linked_work_area_task(p):nullptr;
+        return task && !task->isFinished();
+    };
+    if(!live(overlay)) {t={};return;}
+    const auto* engine=overlay->m4_battleEngine;
+    const auto* dragon=overlay->m18_dragon;
+    const auto* grid=overlay->m8_gridTask;
+    if(!live(engine) || !live(dragon) || !live(grid)) {t={};return;}
+    if(t.owner!=overlay) {t={};t.owner=overlay;}
+    const auto frame=lagi::azel_bridge::published_frame_number();
+    const auto raw=[](const sVec3_FP& v) {
+        return std::array<std::int32_t,3>{v[0].asS32(),v[1].asS32(),v[2].asS32()};
+    };
+    const auto actor=raw(dragon->m8_position),enginePos=raw(engine->m104_dragonPosition),center=raw(engine->mC_battleCenter);
+    const int quadrant=engine->m22C_dragonCurrentQuadrant,mode=int(engine->m38C_battleMode);
+    const int moving=engine->m188_flags.m1000000_dragonMoving;
+    const bool contiguous=t.previousFrame && frame==t.previousFrame+1;
+    if(contiguous) {
+        std::uint64_t delta=0;
+        for(unsigned i=0;i<3;++i) {
+            // Relative to battle center, rather than mistaking auto-scroll
+            // for a positional error. int64 avoids signed overflow.
+            const auto d=(std::int64_t(actor[i])-center[i])-
+                (std::int64_t(t.previousActor[i])-t.previousCenter[i]);
+            const auto mag=static_cast<std::uint64_t>(d<0?-d:d);
+            if(mag>delta)delta=mag;
+        }
+        if(delta>t.peak) {t.peak=delta;t.peakFrame=frame;t.peakActor=actor;t.peakEngine=enginePos;t.peakCenter=center;}
+    }
+    const bool transition=quadrant!=t.quadrant || mode!=t.mode || moving!=t.moving;
+    const bool report=(t.ticks++%30u)==0u || (transition && t.transitionBudget);
+    if(transition && t.transitionBudget)--t.transitionBudget;
+    if(report) {
+        const auto velocity=raw(dragon->m5C_deltaPosition),integrate=raw(engine->m6C_dragonIntegrateStep);
+        const auto rot=raw(dragon->m14_rotation),cam=raw(grid->m34_cameraPosition),camRot=raw(grid->mB4_cameraRotation);
+        const auto scroll=raw(engine->m1A0_battleAutoScrollDelta);
+        std::int32_t view[12]{};
+        const bool viewValid=lagi::azel_bridge::native_scene_view_matrix(view);
+        platform::logging::writef("[BattlePosition] frame=%llu tick=%u quadrant=%d previous=%d direction=%d mode=%d submode=%d moving=%d "
+            "actor=%d,%d,%d engine=%d,%d,%d center=%d,%d,%d delta=%d,%d,%d integrate=%d,%d,%d scroll=%d,%d,%d "
+            "rot=%d,%d,%d camera=%d,%d,%d cameraRot=%d,%d,%d contiguous=%u peak=%llu peakFrame=%llu\n",
+            static_cast<unsigned long long>(frame),unsigned(frameIndex),quadrant,int(engine->m22D_dragonPreviousQuadrant),
+            int(engine->m22E_dragonMoveDirection),mode,int(engine->m38D_battleSubMode),moving,
+            actor[0],actor[1],actor[2],enginePos[0],enginePos[1],enginePos[2],center[0],center[1],center[2],
+            velocity[0],velocity[1],velocity[2],integrate[0],integrate[1],integrate[2],scroll[0],scroll[1],scroll[2],
+            rot[0],rot[1],rot[2],cam[0],cam[1],cam[2],camRot[0],camRot[1],camRot[2],
+            unsigned(contiguous),static_cast<unsigned long long>(t.peak),static_cast<unsigned long long>(t.peakFrame));
+        platform::logging::writef("[BattlePositionView] frame=%llu valid=%u matrix=%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d "
+            "peakActor=%d,%d,%d peakEngine=%d,%d,%d peakCenter=%d,%d,%d\n",
+            static_cast<unsigned long long>(frame),unsigned(viewValid),view[0],view[1],view[2],view[3],view[4],view[5],
+            view[6],view[7],view[8],view[9],view[10],view[11],
+            t.peakActor[0],t.peakActor[1],t.peakActor[2],t.peakEngine[0],t.peakEngine[1],t.peakEngine[2],
+            t.peakCenter[0],t.peakCenter[1],t.peakCenter[2]);
+        t.peak=0;t.peakFrame=0;t.peakActor={};t.peakEngine={};t.peakCenter={};
+    }
+    t.previousFrame=frame;t.previousActor=actor;t.previousEngine=enginePos;t.previousCenter=center;
+    t.quadrant=quadrant;t.mode=mode;t.moving=moving;
+}
+#endif
+
 void runtime_frame()
 {
     static unsigned int startupFrame = 0;
     const bool traceStartup = startupFrame < 3;
+#if LAGI_BATTLE_POSITION_TRACE && LAGI_BATTLE_BUILD_EXECUTE_A3
+    if(gGameStatus.m0_gameMode!=4)battlePositionTrace={};
+#endif
 #if LAGI_BATTLE_VFX_TRACE && LAGI_BATTLE_BUILD_EXECUTE_A3
     const auto traceFrameStart=sceKernelGetProcessTimeWide();
     std::uint64_t traceTasksEnd=0,traceSlotStart=0,traceSlotEnd=0,tracePublishEnd=0,traceReceiptEnd=0;
@@ -1320,6 +1408,9 @@ void runtime_frame()
 #endif
             lagi::platform::renderer::presentation_set_native_vdp1_control(frameControl);
             lagi::platform::renderer::presentation_publish_frame();
+#if LAGI_BATTLE_POSITION_TRACE && LAGI_BATTLE_BUILD_EXECUTE_A3
+            traceBattlePosition(retainBattleLoadingScene);
+#endif
 #if LAGI_BATTLE_BUILD_EXECUTE_A3
             // The effect belongs to THIS pose. Wait for its receipt only
             // after releasing the producer slot; normal frames stay pipelined.
