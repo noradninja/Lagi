@@ -65,6 +65,11 @@ struct FrontendRbg0State {
     lagi::RbgFixedCoefficient fixedCoefficientA{}, fixedCoefficientB{};
 };
 void frontend_set_rbg0_state(const FrontendRbg0State& state);
+#if LAGI_VDP2_STAGING_TRACE
+// Producer-only counters; no publication ownership or GPU waits.
+void presentation_vdp2_staging_trace_begin(bool active);
+void presentation_vdp2_staging_trace_report(std::uint64_t frame,std::uint64_t request);
+#endif
 void presentation_set_vdp2_background(const FrontendRbg0State& state,
     const unsigned char* vram, const unsigned char* cram, bool enabled);
 void set_azel_color_offset_state(

@@ -463,6 +463,9 @@ void runtime_frame()
 {
     static unsigned int startupFrame = 0;
     const bool traceStartup = startupFrame < 3;
+#if LAGI_VDP2_STAGING_TRACE
+    lagi::platform::renderer::presentation_vdp2_staging_trace_begin(gGameStatus.m0_gameMode==4);
+#endif
 #if LAGI_BATTLE_POSITION_TRACE && LAGI_BATTLE_BUILD_EXECUTE_A3
     if(gGameStatus.m0_gameMode!=4)battlePositionTrace={};
 #endif
@@ -1484,6 +1487,9 @@ void runtime_frame()
             us(traceVdp2End,traceLastUpdateEnd),us(traceLastUpdateEnd,traceMovieClearStart),
             us(traceMovieClearStart,traceMovieClearEnd),us(traceMovieClearEnd,traceSlotStart),
             us(traceTasksEnd,traceSlotStart));
+#if LAGI_VDP2_STAGING_TRACE
+        lagi::platform::renderer::presentation_vdp2_staging_trace_report(traceReceipt.publication,traceControl.request);
+#endif
     }
 #endif
 

@@ -4252,16 +4252,63 @@ void frontend_set_rbg0_state(const FrontendRbg0State& state)
     g_movieRbg0 = makeRbgGpuState(state);
 }
 
+#if LAGI_VDP2_STAGING_TRACE
+struct Vdp2StagingTrace {
+    bool active=false;
+    unsigned bgCalls=0,textCalls=0,skipped=0,blocks=0,changed=0,changedBytes=0;
+    std::uint64_t stateUs=0,vramUs=0,cramUs=0,scanUs=0,shadowCopyUs=0,
+        textVramUs=0,textCramUs=0,textLineUs=0;
+};
+static Vdp2StagingTrace g_vdp2StagingTrace{};
+void presentation_vdp2_staging_trace_begin(bool active) {
+    g_vdp2StagingTrace={};g_vdp2StagingTrace.active=active;
+}
+void presentation_vdp2_staging_trace_report(std::uint64_t frame,std::uint64_t request) {
+    const auto& t=g_vdp2StagingTrace;
+    if(!t.active)return;
+    logging::writef("[BattleVdp2Stage] frame=%llu request=%llu bgCalls=%u textCalls=%u skipped=%u "
+        "blocks=%u changed=%u changedBytes=%u state=%llu vramCopy=%llu cramCopy=%llu "
+        "scan=%llu shadowCopy=%llu textVramCopy=%llu textCramCopy=%llu textLineCopy=%llu\n",
+        static_cast<unsigned long long>(frame),static_cast<unsigned long long>(request),
+        t.bgCalls,t.textCalls,t.skipped,t.blocks,t.changed,t.changedBytes,
+        static_cast<unsigned long long>(t.stateUs),static_cast<unsigned long long>(t.vramUs),
+        static_cast<unsigned long long>(t.cramUs),static_cast<unsigned long long>(t.scanUs),
+        static_cast<unsigned long long>(t.shadowCopyUs),static_cast<unsigned long long>(t.textVramUs),
+        static_cast<unsigned long long>(t.textCramUs),static_cast<unsigned long long>(t.textLineUs));
+}
+#endif
 void presentation_set_vdp2_background(const FrontendRbg0State& state,
     const unsigned char* vram, const unsigned char* cram, bool enabled)
 {
     // Producer staging only; publish transfers ownership with the world frame.
     g_pendingSceneRbg0Enabled = enabled && vram && cram;
-    if (!vram || !cram || (!enabled && !(state.bgon&1u)))
+#if LAGI_VDP2_STAGING_TRACE
+    auto& trace=g_vdp2StagingTrace;
+    const bool measure=trace.active;
+    if(measure)++trace.bgCalls;
+#endif
+    if (!vram || !cram || (!enabled && !(state.bgon&1u))) {
+#if LAGI_VDP2_STAGING_TRACE
+        if(measure)++trace.skipped;
+#endif
         return;
+    }
+#if LAGI_VDP2_STAGING_TRACE
+    auto stageStart=measure?sceKernelGetProcessTimeWide():0u;
+#endif
     g_pendingSceneRbg0 = makeRbgGpuState(state);
+#if LAGI_VDP2_STAGING_TRACE
+    if(measure){const auto now=sceKernelGetProcessTimeWide();trace.stateUs+=now-stageStart;stageStart=now;}
+#endif
     std::memcpy(g_pendingSceneVdp2Raw, vram, 0x80000u);
+#if LAGI_VDP2_STAGING_TRACE
+    if(measure){const auto now=sceKernelGetProcessTimeWide();trace.vramUs+=now-stageStart;stageStart=now;}
+#endif
     std::memcpy(g_pendingSceneVdp2Raw + 0x80000u, cram, 0x1000u);
+#if LAGI_VDP2_STAGING_TRACE
+    if(measure){const auto now=sceKernelGetProcessTimeWide();trace.cramUs+=now-stageStart;stageStart=now;
+        trace.blocks+=kSceneVdp2BlockCount;}
+#endif
     for (unsigned int block = 0u; block < kSceneVdp2BlockCount; ++block) {
         const std::size_t offset =
             static_cast<std::size_t>(block) * kSceneVdp2BlockBytes;
@@ -4270,8 +4317,15 @@ void presentation_set_vdp2_background(const FrontendRbg0State& state,
         if (!g_stagedSceneVdp2RawInitialized ||
             std::memcmp(g_stagedSceneVdp2RawShadow + offset,
                 g_pendingSceneVdp2Raw + offset, bytes) != 0) {
+#if LAGI_VDP2_STAGING_TRACE
+            const auto shadowStart=measure?sceKernelGetProcessTimeWide():0u;
+#endif
             std::memcpy(g_stagedSceneVdp2RawShadow + offset,
                 g_pendingSceneVdp2Raw + offset, bytes);
+#if LAGI_VDP2_STAGING_TRACE
+            if(measure){trace.shadowCopyUs+=sceKernelGetProcessTimeWide()-shadowStart;
+                ++trace.changed;trace.changedBytes+=static_cast<unsigned>(bytes);}
+#endif
             // Reserve zero as the never-published value so wraparound cannot
             // accidentally look like a pristine block.
             if (++g_stagedSceneVdp2BlockGenerations[block] == 0u)
@@ -4280,6 +4334,9 @@ void presentation_set_vdp2_background(const FrontendRbg0State& state,
         g_pendingSceneVdp2BlockGenerations[block] =
             g_stagedSceneVdp2BlockGenerations[block];
     }
+#if LAGI_VDP2_STAGING_TRACE
+    if(measure)trace.scanUs+=sceKernelGetProcessTimeWide()-stageStart;
+#endif
     g_stagedSceneVdp2RawInitialized = true;
     g_pendingSceneVdp2RawDirty = true;
 }
@@ -19621,18 +19678,33 @@ void presentation_set_vdp2_text(
         return;
     }
 
+#if LAGI_VDP2_STAGING_TRACE
+    auto& trace=g_vdp2StagingTrace;
+    const bool measure=trace.active;
+    if(measure)++trace.textCalls;
+    auto stageStart=measure?sceKernelGetProcessTimeWide():0u;
+#endif
     std::memcpy(
         g_pendingVdp2TextVram,
         vram,
         sizeof(g_pendingVdp2TextVram));
+#if LAGI_VDP2_STAGING_TRACE
+    if(measure){const auto now=sceKernelGetProcessTimeWide();trace.textVramUs+=now-stageStart;stageStart=now;}
+#endif
     std::memcpy(
         g_pendingVdp2Cram,
         cram,
         sizeof(g_pendingVdp2Cram));
+#if LAGI_VDP2_STAGING_TRACE
+    if(measure){const auto now=sceKernelGetProcessTimeWide();trace.textCramUs+=now-stageStart;stageStart=now;}
+#endif
     std::memcpy(
         g_pendingVdp2LineScroll,
         lineScroll,
         sizeof(g_pendingVdp2LineScroll));
+#if LAGI_VDP2_STAGING_TRACE
+    if(measure)trace.textLineUs+=sceKernelGetProcessTimeWide()-stageStart;
+#endif
     g_pendingVdp2TextValid = true;
     g_pendingVdp2MenuId = menuId;
     g_pendingVdp2SaveLayout = saveLayout;
