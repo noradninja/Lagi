@@ -2,6 +2,7 @@
 #if LAGI_VDP2_NEON_BLOCK_COMPARE
 #include "lagi/vdp2_block_equal.h"
 #endif
+#include "lagi/vdp2_dirty_audit.h"
 #include "lagi/vdp1_priority_coverage.h"
 #include "lagi/vdp1_surface_priority_audit.h"
 #include "lagi/ui_lut_palette.h"
@@ -4316,12 +4317,19 @@ void presentation_set_vdp2_background(const FrontendRbg0State& state,
     if(measure){const auto now=sceKernelGetProcessTimeWide();trace.cramUs+=now-stageStart;stageStart=now;
         trace.blocks+=kSceneVdp2BlockCount;}
 #endif
+#if LAGI_VDP2_DIRTY_AUDIT
+    static_assert(kSceneVdp2BlockCount==lagi::vdp2_dirty::blockCount &&
+                  kSceneVdp2BlockBytes==lagi::vdp2_dirty::blockBytes,"VDP2 audit layout mismatch");
+    if(!g_stagedSceneVdp2RawInitialized)lagi::vdp2_dirty::invalidate();
+    const auto candidates=lagi::vdp2_dirty::candidates;
+    lagi::vdp2_dirty::Observation audit{};
+#endif
     for (unsigned int block = 0u; block < kSceneVdp2BlockCount; ++block) {
         const std::size_t offset =
             static_cast<std::size_t>(block) * kSceneVdp2BlockBytes;
         const std::size_t bytes = std::min<std::size_t>(
             kSceneVdp2BlockBytes, kRawVdp2Bytes - offset);
-        if (!g_stagedSceneVdp2RawInitialized ||
+        const bool different = !g_stagedSceneVdp2RawInitialized ||
 #if LAGI_VDP2_NEON_BLOCK_COMPARE
             !lagi::vdp2BlockEqual(g_stagedSceneVdp2RawShadow + offset,
                 g_pendingSceneVdp2Raw + offset, bytes)
@@ -4329,7 +4337,11 @@ void presentation_set_vdp2_background(const FrontendRbg0State& state,
             std::memcmp(g_stagedSceneVdp2RawShadow + offset,
                 g_pendingSceneVdp2Raw + offset, bytes) != 0
 #endif
-            ) {
+            ;
+#if LAGI_VDP2_DIRTY_AUDIT
+        audit.observe(candidates,block,different);
+#endif
+        if (different) {
 #if LAGI_VDP2_STAGING_TRACE
             const auto shadowStart=measure?sceKernelGetProcessTimeWide():0u;
 #endif
@@ -4352,6 +4364,29 @@ void presentation_set_vdp2_background(const FrontendRbg0State& state,
 #endif
     g_stagedSceneVdp2RawInitialized = true;
     g_pendingSceneVdp2RawDirty = true;
+#if LAGI_VDP2_DIRTY_AUDIT
+    lagi::vdp2_dirty::candidates.clear(); // successful background stage only
+    static unsigned long long serial=0,totalTouched=0,totalChanged=0,totalMissed=0,totalConservative=0;
+    static unsigned missReports=0;
+    static lagi::vdp2_dirty::Mask cumulativeMisses{};
+    ++serial;totalTouched+=audit.touched;totalChanged+=audit.changed;
+    totalMissed+=audit.uncovered;totalConservative+=audit.conservative;
+    for(unsigned i=0;i<3;++i)cumulativeMisses.words[i]|=audit.misses.words[i];
+    if(serial<=8 || serial%120==0 || (audit.uncovered && missReports<16)){
+        if(audit.uncovered)++missReports;
+        logging::writef("[VDP2DirtyAudit] stage=%llu touched=%u changed=%u uncovered=%u conservative=%u "
+            "missMask=%016llx:%016llx:%016llx cumulativeMissMask=%016llx:%016llx:%016llx "
+            "totals=%llu/%llu/%llu/%llu fullScan=1\n",
+            serial,audit.touched,audit.changed,audit.uncovered,audit.conservative,
+            static_cast<unsigned long long>(audit.misses.words[2]),
+            static_cast<unsigned long long>(audit.misses.words[1]),
+            static_cast<unsigned long long>(audit.misses.words[0]),
+            static_cast<unsigned long long>(cumulativeMisses.words[2]),
+            static_cast<unsigned long long>(cumulativeMisses.words[1]),
+            static_cast<unsigned long long>(cumulativeMisses.words[0]),
+            totalTouched,totalChanged,totalMissed,totalConservative);
+    }
+#endif
 }
 
 bool frontend_present_vdp2(

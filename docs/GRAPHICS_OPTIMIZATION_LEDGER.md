@@ -190,3 +190,5 @@ B1.4 — KEEP exact native view inverse. Hardware 6eb039b: positioning visually 
 G38 hardware acceptance — KEEP optional NEON comparator: 6eb039b device marker arm-neon, 19 steady retained samples scan 6.272→4.539 ms (27.6% lower), post-task 9.859→7.932 ms, median changed blocks 3/129; visual PASS in tested battle/field; no measured retained cadence gain. Distinct runs with inverse also enabled, not controlled A/B. Default remains OFF; test ON. Next: audit write provenance, do not bypass comparisons yet.
 
 G39 — P1.3C.3B.3B DIAGNOSTIC design audit: [VDP2 write boundaries](VDP2_DIRTY_WRITE_AUDIT.md), concrete bypasses confirmed, generated/indirect coverage incomplete. Next 3C full-scan candidate verification only; no performance claim or comparison bypass. Preserve timing and ownership.
+
+G40 — 3C candidate dirty tracking instrumentation, default OFF; full scan truth remains. No performance claim; exact host fixture PASS ASan/UBSan with audit OFF and ON, native build and hardware validation pending. See [audit](VDP2_DIRTY_WRITE_AUDIT.md).

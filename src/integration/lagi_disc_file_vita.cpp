@@ -1,3 +1,4 @@
+#include "lagi/vdp2_dirty_audit.h"
 #include "lagi/lagi_azel_upstream_prelude.h"
 
 #include "lagi/disc_image.h"
@@ -94,6 +95,7 @@ int loadFile(const char* fileName, u8* destination, u16)
         return -1;
 
     std::memcpy(destination, data.data(), data.size());
+    lagi::vdp2_dirty::markDestination(destination, data.size());
 #if LAGI_TRACK_RESIDENT_VIDEO
     lagi::resident_video::record_load(fileName,destination,data.size());
 #endif

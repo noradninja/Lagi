@@ -1,0 +1,60 @@
+#pragma once
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+namespace lagi::vdp2_dirty {
+constexpr unsigned blockBytes=4096, vramBlocks=128, blockCount=129;
+struct Mask {
+    std::uint64_t words[3]{};
+    void clear(){words[0]=words[1]=words[2]=0;}
+    void all(){words[0]=words[1]=~std::uint64_t{0};words[2]=1;}
+    void set(unsigned b){if(b<blockCount)words[b/64]|=std::uint64_t{1}<<(b%64);}
+    bool has(unsigned b)const{return b<blockCount && (words[b/64]&(std::uint64_t{1}<<(b%64)));}
+    unsigned count()const{unsigned n=0;for(unsigned b=0;b<blockCount;++b)n+=has(b);return n;}
+    void wrapped(unsigned first,unsigned blocks,std::size_t offset,std::size_t bytes){
+        if(!bytes)return;
+        if(!blocks||first>=blockCount||blocks>blockCount-first){all();return;}
+        const std::size_t size=std::size_t(blocks)*blockBytes;
+        if(bytes>=size){for(unsigned i=0;i<blocks;++i)set(first+i);return;}
+        offset%=size;
+        while(bytes){
+            set(first+static_cast<unsigned>(offset/blockBytes));
+            const auto step=std::size_t(blockBytes)-offset%blockBytes;
+            const auto n=bytes<step?bytes:step;
+            bytes-=n;offset=(offset+n)%size;
+        }
+    }
+    // Contiguous copies cannot wrap. Uncertain overlap fails closed.
+    void intersection(std::uintptr_t address,std::size_t bytes,std::uintptr_t base,
+                      unsigned first,unsigned blocks){
+        if(!bytes)return;
+        if(!blocks||first>=blockCount||blocks>blockCount-first){all();return;}
+        const auto max=(std::numeric_limits<std::uintptr_t>::max)();
+        const std::size_t size=std::size_t(blocks)*blockBytes;
+        if(bytes>max-address||size>max-base){all();return;}
+        const auto end=address+bytes,limit=base+size;
+        if(end<=base||address>=limit)return;
+        if(address<base||end>limit){all();return;}
+        wrapped(first,blocks,address-base,bytes);
+    }
+};
+struct Observation {
+    unsigned touched=0,changed=0,uncovered=0,conservative=0;
+    Mask misses{};
+    void observe(const Mask& c,unsigned b,bool different){
+        const bool marked=c.has(b);
+        touched+=marked;changed+=different;
+        if(different&&!marked){++uncovered;misses.set(b);}
+        if(marked&&!different)++conservative;
+    }
+};
+#if LAGI_VDP2_DIRTY_AUDIT
+// Engine producer only; never consume from text snapshot or GPU worker.
+inline Mask candidates{{~std::uint64_t{0},~std::uint64_t{0},1}};
+void markDestination(const void* destination,std::size_t bytes);
+inline void invalidate(){candidates.all();}
+#else
+inline void markDestination(const void*,std::size_t){}
+inline void invalidate(){}
+#endif
+}

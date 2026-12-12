@@ -226,6 +226,7 @@ option(LAGI_BATTLE_MATRIX_TRACE "Sample actual battle dragon draw submission mat
 option(LAGI_NATIVE_VIEW_EXACT_INVERSE "Correct quantized native camera affine removal" ON)
 option(LAGI_VDP2_STAGING_TRACE "Measure producer VDP2 snapshot copies and generation scan" OFF)
 option(LAGI_VDP2_NEON_BLOCK_COMPARE "Use exact ARM NEON VDP2 block comparison" OFF)
+option(LAGI_VDP2_DIRTY_AUDIT "Audit producer VDP2 write candidates against full scan" OFF)
 option(LAGI_VDP1_REPLAY_SKIP_CLEAR "Experimental full-overwrite retained VDP1 scratch clear elision" OFF)
 option(LAGI_AUDIO_DIAGNOSTICS "Enable SCSP/PCM/MPRO traces, audio profiling and DSP captures" OFF)
 option(LAGI_RBG_DECODED_PAGES "Cache native RBG source pages before GPU rotation" ON)
@@ -1472,6 +1473,177 @@ function(lagi_prepare_upstream_azel_source relative_path out_var)
  # Vita copy. Saturn CLOFEN bit 0 is NBG0; m45_COEN must control that bit,
  # not the unrelated CCRNA ratio register.
  elseif(relative_path STREQUAL "VDP2.cpp")
+  # P1.3C.3B.3C: audit only; full comparison remains authoritative.
+  string(PREPEND source_text "#include \"lagi/vdp2_dirty_audit.h\"\n")
+  set(dirty_old_0 [=[void setVdp2VramU16(u32 offset, u16 value)
+{
+    *(u8*)getVdp2Vram(offset) = (value >> 8) & 0xFF;
+    *(u8*)getVdp2Vram(offset+1) = value & 0xFF;
+}]=])
+  set(dirty_new_0 [=[void setVdp2VramU16(u32 offset, u16 value)
+{
+    *(u8*)getVdp2Vram(offset) = (value >> 8) & 0xFF;
+    *(u8*)getVdp2Vram(offset+1) = value & 0xFF;
+#if LAGI_VDP2_DIRTY_AUDIT
+    for (unsigned i=0;i<2;++i) lagi::vdp2_dirty::markDestination(getVdp2Vram(offset+i), 1);
+#endif
+}]=])
+  string(FIND "${source_text}" "${dirty_old_0}" dirty_anchor)
+  if(dirty_anchor LESS 0)
+   message(FATAL_ERROR "VDP2 dirty audit anchor 0 changed")
+  endif()
+  string(REPLACE "${dirty_old_0}" "${dirty_new_0}" source_text "${source_text}")
+  set(dirty_old_1 [=[void setVdp2VramU8(u32 offset, u8 value)
+{
+    *(u8*)getVdp2Vram(offset) = value;
+}]=])
+  set(dirty_new_1 [=[void setVdp2VramU8(u32 offset, u8 value)
+{
+    *(u8*)getVdp2Vram(offset) = value;
+#if LAGI_VDP2_DIRTY_AUDIT
+    for (unsigned i=0;i<1;++i) lagi::vdp2_dirty::markDestination(getVdp2Vram(offset+i), 1);
+#endif
+}]=])
+  string(FIND "${source_text}" "${dirty_old_1}" dirty_anchor)
+  if(dirty_anchor LESS 0)
+   message(FATAL_ERROR "VDP2 dirty audit anchor 1 changed")
+  endif()
+  string(REPLACE "${dirty_old_1}" "${dirty_new_1}" source_text "${source_text}")
+  set(dirty_old_2 [=[void setVdp2VramU32(u32 offset, u32 value)
+{
+    *(u8*)getVdp2Vram(offset) = (value >> 24) & 0xFF;
+    *(u8*)getVdp2Vram(offset + 1) = (value >> 16) & 0xFF;
+    *(u8*)getVdp2Vram(offset + 2) = (value >> 8) & 0xFF;
+    *(u8*)getVdp2Vram(offset + 3) = value & 0xFF;
+}]=])
+  set(dirty_new_2 [=[void setVdp2VramU32(u32 offset, u32 value)
+{
+    *(u8*)getVdp2Vram(offset) = (value >> 24) & 0xFF;
+    *(u8*)getVdp2Vram(offset + 1) = (value >> 16) & 0xFF;
+    *(u8*)getVdp2Vram(offset + 2) = (value >> 8) & 0xFF;
+    *(u8*)getVdp2Vram(offset + 3) = value & 0xFF;
+#if LAGI_VDP2_DIRTY_AUDIT
+    for (unsigned i=0;i<4;++i) lagi::vdp2_dirty::markDestination(getVdp2Vram(offset+i), 1);
+#endif
+}]=])
+  string(FIND "${source_text}" "${dirty_old_2}" dirty_anchor)
+  if(dirty_anchor LESS 0)
+   message(FATAL_ERROR "VDP2 dirty audit anchor 2 changed")
+  endif()
+  string(REPLACE "${dirty_old_2}" "${dirty_new_2}" source_text "${source_text}")
+  set(dirty_old_3 [=[void clearVdp2VRam(u32 offset, u32 size)
+{
+    u8* output = VDP2_VRamStart + offset;
+    for (u32 i = 0; i < size; i++)
+    {
+        *(output++) = 0;
+    }
+}]=])
+  set(dirty_new_3 [=[void clearVdp2VRam(u32 offset, u32 size)
+{
+    u8* output = VDP2_VRamStart + offset;
+    for (u32 i = 0; i < size; i++)
+    {
+        *(output++) = 0;
+    }
+    lagi::vdp2_dirty::markDestination(VDP2_VRamStart + offset, size);
+}]=])
+  string(FIND "${source_text}" "${dirty_old_3}" dirty_anchor)
+  if(dirty_anchor LESS 0)
+   message(FATAL_ERROR "VDP2 dirty audit anchor 3 changed")
+  endif()
+  string(REPLACE "${dirty_old_3}" "${dirty_new_3}" source_text "${source_text}")
+  set(dirty_old_4 [=[void clearVdp2CRam(u32 offset, u32 size)
+{
+    u8* output = VDP2_CRamStart + offset;
+    for (u32 i = 0; i < size; i++)
+    {
+        *(output++) = 0;
+    }
+}]=])
+  set(dirty_new_4 [=[void clearVdp2CRam(u32 offset, u32 size)
+{
+    u8* output = VDP2_CRamStart + offset;
+    for (u32 i = 0; i < size; i++)
+    {
+        *(output++) = 0;
+    }
+    lagi::vdp2_dirty::markDestination(VDP2_CRamStart + offset, size);
+}]=])
+  string(FIND "${source_text}" "${dirty_old_4}" dirty_anchor)
+  if(dirty_anchor LESS 0)
+   message(FATAL_ERROR "VDP2 dirty audit anchor 4 changed")
+  endif()
+  string(REPLACE "${dirty_old_4}" "${dirty_new_4}" source_text "${source_text}")
+  set(dirty_old_5 [=[    unpackGraphicsToVDP2(fontFile, VDP2_VRamStart);]=])
+  set(dirty_new_5 [=[    unpackGraphicsToVDP2(fontFile, VDP2_VRamStart);
+    lagi::vdp2_dirty::invalidate();]=])
+  string(FIND "${source_text}" "${dirty_old_5}" dirty_anchor)
+  if(dirty_anchor LESS 0)
+   message(FATAL_ERROR "VDP2 dirty audit anchor 5 changed")
+  endif()
+  string(REPLACE "${dirty_old_5}" "${dirty_new_5}" source_text "${source_text}")
+  set(dirty_old_6 [=[    memset(getVdp2Vram(vdp2TextMemoryOffset), 0, 0x10 * 0x100);]=])
+  set(dirty_new_6 [=[    memset(getVdp2Vram(vdp2TextMemoryOffset), 0, 0x10 * 0x100);
+    lagi::vdp2_dirty::markDestination(getVdp2Vram(vdp2TextMemoryOffset), 0x10 * 0x100);]=])
+  string(FIND "${source_text}" "${dirty_old_6}" dirty_anchor)
+  if(dirty_anchor LESS 0)
+   message(FATAL_ERROR "VDP2 dirty audit anchor 6 changed")
+  endif()
+  string(REPLACE "${dirty_old_6}" "${dirty_new_6}" source_text "${source_text}")
+  set(dirty_old_7 [=[    checkCramInvalidation(target, size);]=])
+  set(dirty_new_7 [=[    lagi::vdp2_dirty::markDestination(target, size);
+    checkCramInvalidation(target, size);]=])
+  string(FIND "${source_text}" "${dirty_old_7}" dirty_anchor)
+  if(dirty_anchor LESS 0)
+   message(FATAL_ERROR "VDP2 dirty audit anchor 7 changed")
+  endif()
+  string(REPLACE "${dirty_old_7}" "${dirty_new_7}" source_text "${source_text}")
+  set(dirty_old_8 [=[            memcpy_dma(pTransfert->m0_source[0], pTransfert->m8_destination, pTransfert->mC_size * 0x10);]=])
+  set(dirty_new_8 [=[            memcpy_dma(pTransfert->m0_source[0], pTransfert->m8_destination, pTransfert->mC_size * 0x10);
+            lagi::vdp2_dirty::markDestination(pTransfert->m8_destination, pTransfert->mC_size * 0x10);]=])
+  string(FIND "${source_text}" "${dirty_old_8}" dirty_anchor)
+  if(dirty_anchor LESS 0)
+   message(FATAL_ERROR "VDP2 dirty audit anchor 8 changed")
+  endif()
+  string(REPLACE "${dirty_old_8}" "${dirty_new_8}" source_text "${source_text}")
+  set(dirty_old_9 [=[            memcpy_dma(pTransfert->m0_source[vdp2Controls.m0_doubleBufferIndex], pTransfert->m8_destination, pTransfert->mC_size * 0x10);]=])
+  set(dirty_new_9 [=[            memcpy_dma(pTransfert->m0_source[vdp2Controls.m0_doubleBufferIndex], pTransfert->m8_destination, pTransfert->mC_size * 0x10);
+            lagi::vdp2_dirty::markDestination(pTransfert->m8_destination, pTransfert->mC_size * 0x10);]=])
+  string(FIND "${source_text}" "${dirty_old_9}" dirty_anchor)
+  if(dirty_anchor LESS 0)
+   message(FATAL_ERROR "VDP2 dirty audit anchor 9 changed")
+  endif()
+  string(REPLACE "${dirty_old_9}" "${dirty_new_9}" source_text "${source_text}")
+  set(dirty_old_10 [=[void reinitVdp2()
+{]=])
+  set(dirty_new_10 [=[void reinitVdp2()
+{
+    lagi::vdp2_dirty::invalidate();]=])
+  string(FIND "${source_text}" "${dirty_old_10}" dirty_anchor)
+  if(dirty_anchor LESS 0)
+   message(FATAL_ERROR "VDP2 dirty audit anchor 10 changed")
+  endif()
+  string(REPLACE "${dirty_old_10}" "${dirty_new_10}" source_text "${source_text}")
+  set(dirty_old_11 [=[    u8* r14 = vdp2FontBase + (index << 7);]=])
+  set(dirty_new_11 [=[    u8* r14 = vdp2FontBase + (index << 7);
+    lagi::vdp2_dirty::markDestination(r14, 128);]=])
+  string(FIND "${source_text}" "${dirty_old_11}" dirty_anchor)
+  if(dirty_anchor LESS 0)
+   message(FATAL_ERROR "VDP2 dirty audit anchor 11 changed")
+  endif()
+  string(REPLACE "${dirty_old_11}" "${dirty_new_11}" source_text "${source_text}")
+  string(APPEND source_text [=[
+
+#if LAGI_VDP2_DIRTY_AUDIT
+void lagi::vdp2_dirty::markDestination(const void* destination,std::size_t bytes)
+{
+    const auto address=reinterpret_cast<std::uintptr_t>(destination);
+    candidates.intersection(address,bytes,reinterpret_cast<std::uintptr_t>(vdp2Ram),0,vramBlocks);
+    candidates.intersection(address,bytes,reinterpret_cast<std::uintptr_t>(vdp2CRam),vramBlocks,1);
+}
+#endif
+]=])
   # Native 06025EB8 uses column-major ownership (x*64+y), unlike row-major
   # VRAM. 06025F06/0E normalize both coordinates to the glyph origin.
   set(glyph_clear_read "    u16 var0 = characterMap2[(y << 6) + x];")
@@ -1549,7 +1721,7 @@ bool lagiGlobalStringTableEntryHasText(int index)
   endif()
   string(REPLACE "${font_link_old}" "${font_link_new}" source_text "${source_text}")
   set(font_rect_old "    PDS_unimplemented(\"clearVdp2TextMemoryRect\");")
-  set(font_rect_new "    // LAGI_NATIVE_FONT_RECT: native 06025166, 64 cells/row, 16-bit cells.\n    if (r6 <= 0 || r7 <= 0) return;\n    for (s32 row = 0; row < r7; ++row)\n        memset(getVdp2Vram(0x6000 + ((r5 + row) * 64 + r4) * 2), 0, r6 * 2);")
+  set(font_rect_new "    // LAGI_NATIVE_FONT_RECT: native 06025166, 64 cells/row, 16-bit cells.\n    if (r6 <= 0 || r7 <= 0) return;\n    for (s32 row = 0; row < r7; ++row) {\n        auto* dest = getVdp2Vram(0x6000 + ((r5 + row) * 64 + r4) * 2);\n        memset(dest, 0, r6 * 2);\n        lagi::vdp2_dirty::markDestination(dest, r6 * 2);\n    }")
   string(FIND "${source_text}" "${font_rect_old}" font_rect_position)
   if(font_rect_position LESS 0)
    message(FATAL_ERROR "Native font rectangle-clear target changed")
@@ -8564,7 +8736,7 @@ target_compile_definitions(lagi PRIVATE LAGI_BATTLE_VFX_TRACE=$<BOOL:${LAGI_BATT
 target_compile_definitions(lagi PRIVATE LAGI_BATTLE_POSITION_TRACE=$<BOOL:${LAGI_BATTLE_POSITION_TRACE}>)
 target_compile_definitions(lagi PRIVATE LAGI_BATTLE_MATRIX_TRACE=$<BOOL:${LAGI_BATTLE_MATRIX_TRACE}>)
 target_compile_definitions(lagi PRIVATE LAGI_NATIVE_VIEW_EXACT_INVERSE=$<BOOL:${LAGI_NATIVE_VIEW_EXACT_INVERSE}>)
-target_compile_definitions(lagi PRIVATE LAGI_VDP2_STAGING_TRACE=$<BOOL:${LAGI_VDP2_STAGING_TRACE}>)
+target_compile_definitions(lagi PRIVATE LAGI_VDP2_STAGING_TRACE=$<BOOL:${LAGI_VDP2_STAGING_TRACE}> LAGI_VDP2_DIRTY_AUDIT=$<BOOL:${LAGI_VDP2_DIRTY_AUDIT}>)
 target_compile_definitions(lagi PRIVATE LAGI_VDP2_NEON_BLOCK_COMPARE=$<BOOL:${LAGI_VDP2_NEON_BLOCK_COMPARE}>)
 if(LAGI_VDP2_NEON_BLOCK_COMPARE)
  target_sources(lagi PRIVATE src/platform/vita/vdp2_block_equal.cpp)

@@ -69,3 +69,11 @@ garil_line_replace("    setupRotationParams2(rotationParams2);" "    setupRotati
 garil_line_replace("getSaturnPtr(0x060b09d8), getVdp2Cram(0x000), 0x200, 0"
     "getSaturnPtr(0x060b09d8), getVdp2Cram(0xC00), 0x200, 0")
 string(PREPEND source_text "#include \"lagi/garil_boss_line_color.h\"\n#include \"lagi/native_formation_motion.h\"\n")
+
+# Audit actual direct line/back-screen stores; coefficient source tables are
+# ordinary RAM and are marked only when the deferred DMA writes native VRAM.
+string(PREPEND source_text "#include \"lagi/vdp2_dirty_audit.h\"\n")
+garil_line_replace("    *(u16*)getVdp2Vram(0x2A400) = 0x400;"
+    "    *(u16*)getVdp2Vram(0x2A400) = 0x400;\n    lagi::vdp2_dirty::markDestination(getVdp2Vram(0x2A400), 2);")
+garil_line_replace("    *(u16*)getVdp2Vram(0x2A600) = 0x0000;"
+    "    *(u16*)getVdp2Vram(0x2A600) = 0x0000;\n    lagi::vdp2_dirty::markDestination(getVdp2Vram(0x2A600), 2);")

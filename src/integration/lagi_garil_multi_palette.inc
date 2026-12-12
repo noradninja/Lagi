@@ -1,3 +1,4 @@
+#include "lagi/vdp2_dirty_audit.h"
 namespace {
 // 060587D4 writes one RGB555 row at CRAM byte offset 200. Slots 0 and
 // 15 are fixed, while slots 1 through 14 rotate in reverse frame order.
@@ -18,6 +19,7 @@ struct LagiGarilMultiPalette : s_workAreaTemplateWithCopy<LagiGarilMultiPalette>
             WRITE_BE_U16(cram+2*slot,readSaturnU16(palette+2*source));
         }
         WRITE_BE_U16(cram+30,readSaturnU16(palette+30));
+        lagi::vdp2_dirty::markDestination(cram, 32);
         self->angle+=0x16C16C;
         if (self->fadeRequested==1) {
             self->scale-=0x300;

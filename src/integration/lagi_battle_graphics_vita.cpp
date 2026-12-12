@@ -1,3 +1,4 @@
+#include "lagi/vdp2_dirty_audit.h"
 #include "lagi/lagi_azel_upstream_prelude.h"
 #include "lagi/battle_graphics.h"
 #include "lagi/battle_loading_cover.h"
@@ -132,10 +133,14 @@ bool lagiRestoreBattleGraphics(void*& backup)
     dragonFieldTaskDrawSub1Sub1(light.m1C_pointLightX,light.m20_pointLightY,
         light.m24_pointLightZ,light.m28_pointLightParam);
     std::memcpy(getVdp2Cram(0),saved->cram,sizeof(saved->cram));
+    lagi::vdp2_dirty::markDestination(getVdp2Cram(0), sizeof(saved->cram));
     std::memcpy(getVdp2Vram(0x3E000),saved->vram,sizeof(saved->vram));
+    lagi::vdp2_dirty::markDestination(getVdp2Vram(0x3E000), sizeof(saved->vram));
     if(saved->includeFade){
         std::memcpy(getVdp2Vram(0x3C000),saved->optionalVram,0x400);
+    lagi::vdp2_dirty::markDestination(getVdp2Vram(0x3C000), 0x400);
         std::memcpy(getVdp2Vram(0x3E000),saved->optionalVram+0x400,0x400);
+    lagi::vdp2_dirty::markDestination(getVdp2Vram(0x3E000), 0x400);
     }
     setVdp2VramU16((vdp2Controls.m4_pendingVdp2Regs->mAC_BKTA&0x7FFFF)*2,saved->backColor);
     setVdp2VramU16((vdp2Controls.m4_pendingVdp2Regs->mA8_LCTA&0x7FFFF)*2,saved->lineColor);

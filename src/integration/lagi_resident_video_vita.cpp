@@ -1,3 +1,4 @@
+#include "lagi/vdp2_dirty_audit.h"
 #include "lagi/lagi_azel_upstream_prelude.h"
 #include "lagi/resident_video.h"
 #include "lagi/disc_image.h"
@@ -116,7 +117,9 @@ bool restore(Snapshot& snapshot)
     for(const auto& span:snapshot.spans){
         const auto found=std::find_if(snapshot.files.begin(),snapshot.files.end(),
             [&](const PreparedFile& file){return file.filename==span.filename;});
-        std::memcpy(region(span.space).base+span.destination,found->bytes.data()+span.source,span.length);
+        auto* destination=region(span.space).base+span.destination;
+        std::memcpy(destination,found->bytes.data()+span.source,span.length);
+        lagi::vdp2_dirty::markDestination(destination, span.length);
     }
     resident=snapshot.spans;residentDisc=snapshot.disc;
     // Publication already snapshots native memory once per write epoch.

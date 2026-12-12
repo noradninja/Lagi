@@ -1,3 +1,4 @@
+#include "lagi/vdp2_dirty_audit.h"
 // Staged E022 native scene services. Include in the admitted scene TU only;
 // the future owner must establish liveness and generation before each call.
 #include "lagi/e022_background.h"
@@ -20,6 +21,7 @@ bool lagiInitializeE022Background(sTownOverlay& overlay){
     setupRGB0(rgb);setupRotationParams(a);setupRotationParams2(b);
     for(unsigned i=0;i<2;++i){
         auto* dest=getVdp2Vram(p.fileDest[i]);std::memcpy(dest,files[i].data(),files[i].size());
+        lagi::vdp2_dirty::markDestination(dest, files[i].size());
         lagi::resident_video::record_load(p.files[i],dest,files[i].size());
     }
     auto& regs=*vdp2Controls.m4_pendingVdp2Regs;
