@@ -1484,9 +1484,7 @@ function(lagi_prepare_upstream_azel_source relative_path out_var)
 {
     *(u8*)getVdp2Vram(offset) = (value >> 8) & 0xFF;
     *(u8*)getVdp2Vram(offset+1) = value & 0xFF;
-#if LAGI_VDP2_DIRTY_AUDIT
-    for (unsigned i=0;i<2;++i) lagi::vdp2_dirty::markDestination(getVdp2Vram(offset+i), 1);
-#endif
+    lagi::vdp2_dirty::markVramScalar<2>(offset);
 }]=])
   string(FIND "${source_text}" "${dirty_old_0}" dirty_anchor)
   if(dirty_anchor LESS 0)
@@ -1500,9 +1498,7 @@ function(lagi_prepare_upstream_azel_source relative_path out_var)
   set(dirty_new_1 [=[void setVdp2VramU8(u32 offset, u8 value)
 {
     *(u8*)getVdp2Vram(offset) = value;
-#if LAGI_VDP2_DIRTY_AUDIT
-    for (unsigned i=0;i<1;++i) lagi::vdp2_dirty::markDestination(getVdp2Vram(offset+i), 1);
-#endif
+    lagi::vdp2_dirty::markVramScalar<1>(offset);
 }]=])
   string(FIND "${source_text}" "${dirty_old_1}" dirty_anchor)
   if(dirty_anchor LESS 0)
@@ -1522,9 +1518,7 @@ function(lagi_prepare_upstream_azel_source relative_path out_var)
     *(u8*)getVdp2Vram(offset + 1) = (value >> 16) & 0xFF;
     *(u8*)getVdp2Vram(offset + 2) = (value >> 8) & 0xFF;
     *(u8*)getVdp2Vram(offset + 3) = value & 0xFF;
-#if LAGI_VDP2_DIRTY_AUDIT
-    for (unsigned i=0;i<4;++i) lagi::vdp2_dirty::markDestination(getVdp2Vram(offset+i), 1);
-#endif
+    lagi::vdp2_dirty::markVramScalar<4>(offset);
 }]=])
   string(FIND "${source_text}" "${dirty_old_2}" dirty_anchor)
   if(dirty_anchor LESS 0)

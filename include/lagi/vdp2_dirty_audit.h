@@ -10,6 +10,17 @@ struct Mask {
     void all(){words[0]=words[1]=~std::uint64_t{0};words[2]=1;}
     void set(unsigned b){if(b<blockCount)words[b/64]|=std::uint64_t{1}<<(b%64);}
     bool has(unsigned b)const{return b<blockCount && (words[b/64]&(std::uint64_t{1}<<(b%64)));}
+    // Scalar setters use the native 512 KiB address domain. The Saturn
+    // alias base 0x25E00000 and uint32 rollover are both multiples of it.
+    template<unsigned Bytes> void vramScalar(std::uint32_t offset){
+        static_assert(Bytes==1 || Bytes==2 || Bytes==4,"scalar write size");
+        const unsigned first=(offset>>12)&127u;
+        set(first);
+        if constexpr(Bytes>1){
+            const unsigned last=((offset+Bytes-1u)>>12)&127u;
+            if(last!=first)set(last);
+        }
+    }
     unsigned count()const{unsigned n=0;for(unsigned b=0;b<blockCount;++b)n+=has(b);return n;}
     void wrapped(unsigned first,unsigned blocks,std::size_t offset,std::size_t bytes){
         if(!bytes)return;
@@ -52,9 +63,13 @@ struct Observation {
 // Engine producer only; never consume from text snapshot or GPU worker.
 inline Mask candidates{{~std::uint64_t{0},~std::uint64_t{0},1}};
 void markDestination(const void* destination,std::size_t bytes);
+template<unsigned Bytes> inline void markVramScalar(std::uint32_t offset){
+    candidates.vramScalar<Bytes>(offset);
+}
 inline void invalidate(){candidates.all();}
 #else
 inline void markDestination(const void*,std::size_t){}
+template<unsigned Bytes> inline void markVramScalar(std::uint32_t){}
 inline void invalidate(){}
 #endif
 }

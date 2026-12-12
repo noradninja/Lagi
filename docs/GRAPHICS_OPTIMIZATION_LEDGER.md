@@ -194,3 +194,6 @@ G39 — P1.3C.3B.3B DIAGNOSTIC design audit: [VDP2 write boundaries](VDP2_DIRTY_
 G40 — 3C candidate dirty tracking instrumentation, default OFF; full scan truth remains. No performance claim; exact host fixture PASS ASan/UBSan with audit OFF and ON, native build and hardware validation pending. See [audit](VDP2_DIRTY_WRITE_AUDIT.md).
 
 G40 hardware / 3C.1 — a838065 visual 8/8 PASS, cinematic/Camp N/T; 1424 uncovered of 43175 changes through 15960 stages, all CRAM block 128. First miss during normal BTL_A5 subbattle entry; direct 96-byte palette animation writer instrumented. User reports sporadic combat/cinematic drops; causality not established. Full scan retained; revalidate after hot-path optimization.
+
+G41 — 3C.2 replace per-byte VRAM audit pointer intersections with inline scalar block marking (one/two bits). Preserve bulk range handling and full comparator. Hardware performance unknown; do not claim cadence recovery until measured.
+Host scalar differential fixture exact blobs verified; ASan/UBSan PASS audit OFF/ON. Native build and hardware pending.
