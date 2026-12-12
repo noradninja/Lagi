@@ -71,7 +71,8 @@ void presentation_vdp2_staging_trace_begin(bool active);
 void presentation_vdp2_staging_trace_report(std::uint64_t frame,std::uint64_t request);
 #endif
 void presentation_set_vdp2_background(const FrontendRbg0State& state,
-    const unsigned char* vram, const unsigned char* cram, bool enabled);
+    const unsigned char* vram, const unsigned char* cram, bool enabled,
+    unsigned int incrementalScope=0, std::uint32_t producerFrame=0);
 void set_azel_color_offset_state(
     unsigned int enableMask,
     unsigned int selectMask,

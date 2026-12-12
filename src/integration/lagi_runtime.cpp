@@ -4,6 +4,7 @@
 #include "lagi/lagi_compat.h"
 #include "lagi/platform.h"
 #include "lagi/native_scene_mode.h"
+#include "lagi/vdp2_dirty_audit.h"
 #include "lagi/battle_loading_cover.h"
 #if LAGI_BATTLE_BUILD_EXECUTE_A3
 #include "lagi/battle_startup.h"
@@ -1346,11 +1347,26 @@ void runtime_frame()
 
         if (d5NameSequenceActive)
             lagi::platform::renderer::frontend_set_rbg0_state(state);
-        else
+        else {
+            unsigned incrementalScope=0;
+#if LAGI_VDP2_INCREMENTAL_COMPARE
+            // Admission only for the hardware-exercised battle producers.
+            // This is an opt-in performance experiment, not a claim that
+            // other native tasks or all mutable pointer writers are covered.
+            if(gGameStatus.m0_gameMode==4 && gBattleManager &&
+               !battleCoverActive && !retainBattleLoadingScene && !saveMenuActive &&
+               gBattleManager->m10_battleOverlay &&
+               gBattleManager->m10_battleOverlay->m4_battleEngine &&
+               gBattleManager->m10_battleOverlay->m1C_envTask)
+                incrementalScope=lagi::vdp2_dirty::battleScope(4,
+                    gBattleManager->m2_currentBattleOverlayId,
+                    gBattleManager->m6_subBattleId,true);
+#endif
             lagi::platform::renderer::presentation_set_vdp2_background(
                 state, getVdp2Vram(0), getVdp2Cram(0),
                 (regs->m20_BGON & 0x10u) != 0u &&
-                (regs->mFC_PRIR & 7u) != 0u);
+                (regs->mFC_PRIR & 7u) != 0u,incrementalScope,frameIndex);
+        }
     }
 
     if (titleActive || d5NameSequenceActive) {

@@ -46,6 +46,10 @@ int main(){
     assert(policy.begin(0,true,false)); // unknown scope
     assert(policy.begin(2,true,false)); // entry
     policy.skipped();assert(policy.begin(2,true,false));
+    policy.noteFrame(99);assert(policy.begin(2,true,false));
+    policy.noteFrame(100);assert(!policy.begin(2,true,false));
+    policy.noteFrame(100);assert(!policy.begin(2,true,false));
+    policy.noteFrame(102);assert(policy.begin(2,true,false));
     assert(policy.begin(2,true,true)); // every-stage verification
     policy.mismatch();assert(policy.begin(2,true,false));
     policy.skipped();assert(policy.begin(2,true,false)); // permanent latch

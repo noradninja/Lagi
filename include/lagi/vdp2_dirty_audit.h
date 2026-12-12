@@ -64,7 +64,8 @@ struct Observation {
 struct ScanPolicy {
     unsigned previousScope=0;
     unsigned sinceFull=0;
-    bool latched=false;
+    std::uint32_t previousFrame=0;
+    bool frameValid=false,latched=false;
     static constexpr unsigned interval=120;
     bool begin(unsigned scope,bool initialized,bool verify){
         const bool full=verify || latched || !initialized || !scope ||
@@ -73,7 +74,11 @@ struct ScanPolicy {
         if(full)sinceFull=0;else ++sinceFull;
         return full;
     }
-    void skipped(){previousScope=0;sinceFull=0;}
+    void noteFrame(std::uint32_t frame){
+        if(!frameValid || (frame!=previousFrame && frame!=previousFrame+1u))skipped();
+        previousFrame=frame;frameValid=true;
+    }
+    void skipped(){previousScope=0;sinceFull=0;frameValid=false;}
     void mismatch(){latched=true;}
 };
 constexpr unsigned battleScope(int mode,int overlay,int sub,bool ready){

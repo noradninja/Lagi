@@ -4282,8 +4282,14 @@ void presentation_vdp2_staging_trace_report(std::uint64_t frame,std::uint64_t re
 }
 #endif
 void presentation_set_vdp2_background(const FrontendRbg0State& state,
-    const unsigned char* vram, const unsigned char* cram, bool enabled)
+    const unsigned char* vram, const unsigned char* cram, bool enabled,
+    unsigned int incrementalScope,std::uint32_t producerFrame)
 {
+#if LAGI_VDP2_INCREMENTAL_COMPARE
+    static lagi::vdp2_dirty::ScanPolicy scanPolicy{};
+#else
+    (void)incrementalScope;(void)producerFrame;
+#endif
     // Producer staging only; publish transfers ownership with the world frame.
     g_pendingSceneRbg0Enabled = enabled && vram && cram;
 #if LAGI_VDP2_STAGING_TRACE
@@ -4292,6 +4298,9 @@ void presentation_set_vdp2_background(const FrontendRbg0State& state,
     if(measure)++trace.bgCalls;
 #endif
     if (!vram || !cram || (!enabled && !(state.bgon&1u))) {
+#if LAGI_VDP2_INCREMENTAL_COMPARE
+        scanPolicy.skipped();
+#endif
 #if LAGI_VDP2_STAGING_TRACE
         if(measure)++trace.skipped;
 #endif
@@ -4315,7 +4324,7 @@ void presentation_set_vdp2_background(const FrontendRbg0State& state,
     std::memcpy(g_pendingSceneVdp2Raw + 0x80000u, cram, 0x1000u);
 #if LAGI_VDP2_STAGING_TRACE
     if(measure){const auto now=sceKernelGetProcessTimeWide();trace.cramUs+=now-stageStart;stageStart=now;
-        trace.blocks+=kSceneVdp2BlockCount;}
+        }
 #endif
 #if LAGI_VDP2_DIRTY_AUDIT
     static_assert(kSceneVdp2BlockCount==lagi::vdp2_dirty::blockCount &&
@@ -4324,11 +4333,28 @@ void presentation_set_vdp2_background(const FrontendRbg0State& state,
     const auto candidates=lagi::vdp2_dirty::candidates;
     lagi::vdp2_dirty::Observation audit{};
 #endif
+#if LAGI_VDP2_INCREMENTAL_COMPARE
+    scanPolicy.noteFrame(producerFrame);
+    const bool fullScan=scanPolicy.begin(incrementalScope,
+        g_stagedSceneVdp2RawInitialized,LAGI_VDP2_INCREMENTAL_VERIFY!=0);
+#endif
     for (unsigned int block = 0u; block < kSceneVdp2BlockCount; ++block) {
         const std::size_t offset =
             static_cast<std::size_t>(block) * kSceneVdp2BlockBytes;
         const std::size_t bytes = std::min<std::size_t>(
             kSceneVdp2BlockBytes, kRawVdp2Bytes - offset);
+#if LAGI_VDP2_INCREMENTAL_COMPARE
+        if(!lagi::vdp2_dirty::shouldCompare(candidates,block,fullScan)){
+            // Pending/published arrays alternate: even skipped blocks must
+            // receive the latest staged generation, not a stale bank value.
+            g_pendingSceneVdp2BlockGenerations[block]=
+                g_stagedSceneVdp2BlockGenerations[block];
+            continue;
+        }
+#endif
+#if LAGI_VDP2_STAGING_TRACE
+        if(measure)++trace.blocks;
+#endif
         const bool different = !g_stagedSceneVdp2RawInitialized ||
 #if LAGI_VDP2_NEON_BLOCK_COMPARE
             !lagi::vdp2BlockEqual(g_stagedSceneVdp2RawShadow + offset,
@@ -4353,8 +4379,7 @@ void presentation_set_vdp2_background(const FrontendRbg0State& state,
 #endif
             // Reserve zero as the never-published value so wraparound cannot
             // accidentally look like a pristine block.
-            if (++g_stagedSceneVdp2BlockGenerations[block] == 0u)
-                ++g_stagedSceneVdp2BlockGenerations[block];
+            g_stagedSceneVdp2BlockGenerations[block]=lagi::vdp2_dirty::nextGeneration(g_stagedSceneVdp2BlockGenerations[block]);
         }
         g_pendingSceneVdp2BlockGenerations[block] =
             g_stagedSceneVdp2BlockGenerations[block];
@@ -4366,6 +4391,9 @@ void presentation_set_vdp2_background(const FrontendRbg0State& state,
     g_pendingSceneVdp2RawDirty = true;
 #if LAGI_VDP2_DIRTY_AUDIT
     lagi::vdp2_dirty::candidates.clear(); // successful background stage only
+#if LAGI_VDP2_INCREMENTAL_COMPARE
+    if(incrementalScope && audit.uncovered)scanPolicy.mismatch();
+#endif
     static unsigned long long serial=0,totalTouched=0,totalChanged=0,totalMissed=0,totalConservative=0;
     static unsigned missReports=0;
     static lagi::vdp2_dirty::Mask cumulativeMisses{};
@@ -4376,7 +4404,7 @@ void presentation_set_vdp2_background(const FrontendRbg0State& state,
         if(audit.uncovered)++missReports;
         logging::writef("[VDP2DirtyAudit] stage=%llu touched=%u changed=%u uncovered=%u conservative=%u "
             "missMask=%016llx:%016llx:%016llx cumulativeMissMask=%016llx:%016llx:%016llx "
-            "totals=%llu/%llu/%llu/%llu fullScan=1\n",
+            "totals=%llu/%llu/%llu/%llu fullScan=%u\n",
             serial,audit.touched,audit.changed,audit.uncovered,audit.conservative,
             static_cast<unsigned long long>(audit.misses.words[2]),
             static_cast<unsigned long long>(audit.misses.words[1]),
@@ -4384,7 +4412,13 @@ void presentation_set_vdp2_background(const FrontendRbg0State& state,
             static_cast<unsigned long long>(cumulativeMisses.words[2]),
             static_cast<unsigned long long>(cumulativeMisses.words[1]),
             static_cast<unsigned long long>(cumulativeMisses.words[0]),
-            totalTouched,totalChanged,totalMissed,totalConservative);
+            totalTouched,totalChanged,totalMissed,totalConservative,
+#if LAGI_VDP2_INCREMENTAL_COMPARE
+            unsigned(fullScan)
+#else
+            1u
+#endif
+            );
     }
 #endif
 }
