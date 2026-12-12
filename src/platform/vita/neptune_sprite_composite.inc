@@ -614,7 +614,22 @@ static bool prepareSpriteComposite(bool native,bool menu,NeptuneVdp1FrameScope& 
 #if LAGI_BATTLE_VFX_TRACE
         const auto historyStart=g_battleVfxMeasure?sceKernelGetProcessTimeWide():0u;
 #endif
-        const bool historyReady=frame.begin(g_sceneVdp1Control,layout,retain);
+        // No scene, encounter, cutscene or dragon-form identity here. The
+        // authored request and valid history select retention; the surface
+        // contract alone selects the experimental implementation.
+        const bool allowDirect=
+#if LAGI_VDP1_DIRECT_RETAIN_COLOR
+            !g_halfResolution && viewerRenderWidth()==kWidth &&
+            viewerRenderHeight()==kHeight && viewerRenderPitch()==kGxmPitch &&
+            kMultisampleMode==SCE_GXM_MULTISAMPLE_NONE && !g_gpuPassSample
+#if LAGI_VDP1_RETAIN_COLOR_PROBE
+            && g_vdp1RetainColorProbePassed
+#endif
+            ;
+#else
+            false;
+#endif
+        const bool historyReady=frame.begin(g_sceneVdp1Control,layout,retain,allowDirect);
 #if LAGI_BATTLE_VFX_TRACE
         if(g_battleVfxMeasure)g_battleVfxHistoryBeginUs=static_cast<unsigned>(sceKernelGetProcessTimeWide()-historyStart);
 #endif
@@ -626,13 +641,13 @@ static bool prepareSpriteComposite(bool native,bool menu,NeptuneVdp1FrameScope& 
     // descriptor exchange, final GPU finish and receipt wait are unchanged.
     // Restrict to the known native battle FULL RBG-ratio path; diagnostic
     // views, initial allocations, ordinary frames and other paths still clear.
-    bool skipClear=false;
+    bool skipClear=frame.preservesInPlace();
 #if LAGI_VDP1_REPLAY_SKIP_CLEAR
-    skipClear=retain && scratchAlreadyAllocated && frame.willReplay() &&
+    skipClear=skipClear || (retain && scratchAlreadyAllocated && frame.willReplay() &&
         g_spriteLayerBank==&g_vdp1ReplayScratch && g_sceneGameMode==4u &&
         g_viewMode==7 && rbgRatio && !g_halfResolution &&
         viewerRenderWidth()==kWidth && viewerRenderHeight()==kHeight &&
-        viewerRenderPitch()==kGxmPitch && !g_gpuPassSample;
+        viewerRenderPitch()==kGxmPitch && !g_gpuPassSample);
 #endif
 #if LAGI_BATTLE_VFX_TRACE
     const auto clearStart=g_battleVfxMeasure && !skipClear?sceKernelGetProcessTimeWide():0u;

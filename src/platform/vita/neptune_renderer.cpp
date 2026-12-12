@@ -2050,6 +2050,7 @@ static void drawViewerModeOverlay(
 // Forward declarations used by the decoded title cache helpers below.
 static void* probeCdramAlloc(unsigned int size, unsigned int attribs, SceUID* uid);
 #if LAGI_VDP1_RETAIN_COLOR_PROBE
+static bool g_vdp1RetainColorProbePassed=false;
 static void runVdp1RetainedColorProbe();
 #endif
 static void* probeGpuAlloc(
@@ -16724,18 +16725,19 @@ static void renderBasicWingViewer()
 {
     NeptuneVdp1FrameScope vdp1Frame;
 #if LAGI_BATTLE_VFX_TRACE
-    // Two buckets: successful retained replay and other battle presentations.
+    // Three buckets: ordinary, texture-replayed, and directly retained frames.
     // No new GPU waits/readbacks; report only after the existing display wait.
     struct BattleVfxBucket {
         unsigned frames=0,intervals=0,late=0,maxVblanks=0,maxRender=0,clearSkipped=0;
         std::uint64_t render=0,finish=0,clear=0,replaySubmit=0,intervalUs=0;
     };
     struct BattleVfxWindow {
-        bool valid=false,previousReplay=false,viewValid=false;
+        bool valid=false,viewValid=false;
+        unsigned previousPath=0;
         std::uint64_t epoch=0,lastFrame=0,lastUs=0;
         unsigned lastVcount=0,frames=0,detailBudget=48,replayDetailBudget=32;
         float view[12]{};
-        BattleVfxBucket buckets[2]{};
+        BattleVfxBucket buckets[3]{};
     };
     static BattleVfxWindow battleVfx;
     g_battleVfxMeasure=g_sceneGameMode==4u;
@@ -17322,8 +17324,8 @@ static void renderBasicWingViewer()
         sceKernelGetProcessTimeWide() - beginSceneStartUs);
     if (beginSceneResult < 0)
         return;
-    // Retained color replay runs before any VDP1 geometry, with depth
-    // writes disabled. The scope invalidates history on an aborted replay.
+    // Before geometry, replay the reference texture or acknowledge the
+    // successful in-place scene begin. Aborted frames invalidate history.
 #if LAGI_BATTLE_VFX_TRACE
     const auto replayStart=g_battleVfxMeasure?sceKernelGetProcessTimeWide():0u;
 #endif
@@ -18061,6 +18063,8 @@ static void renderBasicWingViewer()
         const auto now=presentStartUs+g_profilePresentUs;
         const auto frame=azel_bridge::published_frame_number();
         const bool replayed=vdp1Frame.replayed();
+        const bool direct=vdp1Frame.directRetained();
+        const unsigned path=direct?2u:replayed?1u:0u;
         const bool intervalValid=battleVfx.valid && frame>battleVfx.lastFrame &&
             now>=battleVfx.lastUs;
         const unsigned intervalVblanks=intervalValid?g_lastPresentVcount-battleVfx.lastVcount:0u;
@@ -18070,7 +18074,7 @@ static void renderBasicWingViewer()
             std::memcmp(battleVfx.view,g_nativeSceneViewMatrix,sizeof(battleVfx.view))!=0;
         if(g_nativeSceneViewValid)std::memcpy(battleVfx.view,g_nativeSceneViewMatrix,sizeof(battleVfx.view));
         battleVfx.viewValid=g_nativeSceneViewValid;
-        auto& b=battleVfx.buckets[unsigned(replayed)];
+        auto& b=battleVfx.buckets[path];
         ++b.frames;b.render+=g_profileRenderUs;b.finish+=g_profileGxmFinishUs;
         b.clear+=g_battleVfxClearUs;b.clearSkipped+=unsigned(g_battleVfxClearSkipped);b.replaySubmit+=battleVfxReplaySubmitUs;
         b.maxRender=std::max(b.maxRender,g_profileRenderUs);
@@ -18079,17 +18083,17 @@ static void renderBasicWingViewer()
             ++b.intervals;b.late+=unsigned(late);
             b.maxVblanks=std::max(b.maxVblanks,intervalVblanks);b.intervalUs+=intervalUs;
         }
-        const bool transition=!battleVfx.valid || replayed!=battleVfx.previousReplay;
+        const bool transition=!battleVfx.valid || path!=battleVfx.previousPath;
         const bool outlier=late || g_profileRenderUs>33333u;
         // Bounded detailed outliers/transitions plus one periodic sample.
         // Logging follows the measured interval, but can affect the next one.
         // Keep a separate budget for the late growth sequence; ordinary
         // battle deadline misses must not consume all replay diagnostics.
-        auto& detailBudget=(replayed||battleVfx.previousReplay)?
+        auto& detailBudget=(path||battleVfx.previousPath)?
             battleVfx.replayDetailBudget:battleVfx.detailBudget;
         if((battleVfx.frames%60u)==0u || (detailBudget && (transition||outlier))) {
             if(detailBudget && (transition||outlier))--detailBudget;
-            logging::writef("[BattleVfxPerf] frame=%llu epoch=%llu request=%llu replay=%u receipt=%u "
+            logging::writef("[BattleVfxPerf] frame=%llu epoch=%llu request=%llu replay=%u receipt=%u direct=%u retained=%u "
                 "intervalValid=%u boundary=%u gap=%llu vblanks=%u target=%u intervalUs=%llu "
                 "render=%u tasks=%u publish=%u prep=%u finish=%u present=%u "
                 "historyBegin=%u clear=%u clearSkipped=%u replaySubmit=%u composite=%u lineMode=%u rowShader=%u "
@@ -18098,7 +18102,7 @@ static void renderBasicWingViewer()
                 static_cast<unsigned long long>(frame),
                 static_cast<unsigned long long>(g_sceneVdp1Control.control.epoch),
                 static_cast<unsigned long long>(g_sceneVdp1Control.control.request),
-                unsigned(replayed),unsigned(g_sceneVdp1Receipt.accepted),
+                unsigned(replayed),unsigned(g_sceneVdp1Receipt.accepted),unsigned(direct),unsigned(vdp1Frame.retained()),
                 unsigned(intervalValid),unsigned(intervalValid&&transition),
                 static_cast<unsigned long long>(intervalValid?frame-battleVfx.lastFrame:0u),
                 intervalVblanks,g_nativeFrameVblanks,static_cast<unsigned long long>(intervalUs),
@@ -18112,15 +18116,15 @@ static void renderBasicWingViewer()
                 static_cast<unsigned long long>(presentStartUs-renderStartUs-g_profileRenderUs),
                 unsigned(g_showThreadTimingOsd),static_cast<unsigned long long>(now));
         }
-        battleVfx.valid=true;battleVfx.previousReplay=replayed;
+        battleVfx.valid=true;battleVfx.previousPath=path;
         battleVfx.lastFrame=frame;battleVfx.lastUs=now;battleVfx.lastVcount=g_lastPresentVcount;
         if(++battleVfx.frames==60u) {
-            for(unsigned i=0;i<2;++i) {
+            for(unsigned i=0;i<3;++i) {
                 const auto& totals=battleVfx.buckets[i];
                 if(!totals.frames)continue;
-                logging::writef("[BattleVfxWindow] endFrame=%llu replay=%u frames=%u intervals=%u late=%u maxVblanks=%u "
+                logging::writef("[BattleVfxWindow] endFrame=%llu replay=%u direct=%u retained=%u frames=%u intervals=%u late=%u maxVblanks=%u "
                     "renderTotal=%llu maxRender=%u finishTotal=%llu clearTotal=%llu clearSkipped=%u replaySubmitTotal=%llu intervalTotalUs=%llu\n",
-                    static_cast<unsigned long long>(frame),i,totals.frames,totals.intervals,totals.late,totals.maxVblanks,
+                    static_cast<unsigned long long>(frame),unsigned(i==1),unsigned(i==2),unsigned(i!=0),totals.frames,totals.intervals,totals.late,totals.maxVblanks,
                     static_cast<unsigned long long>(totals.render),totals.maxRender,
                     static_cast<unsigned long long>(totals.finish),static_cast<unsigned long long>(totals.clear),totals.clearSkipped,
                     static_cast<unsigned long long>(totals.replaySubmit),static_cast<unsigned long long>(totals.intervalUs));

@@ -114,6 +114,7 @@ static void runVdp1RetainedColorProbe(){
     releaseVdp1ColorBank(bank);
     sceGxmSetFrontDepthFunc(g_probeContext,SCE_GXM_DEPTH_FUNC_LESS_EQUAL);
     sceGxmSetBackDepthFunc(g_probeContext,SCE_GXM_DEPTH_FUNC_LESS_EQUAL);
-    logging::writef("[VDP1RetainProbe] result=%s reason=%s code=0x%08x gameplayPath=replay\n",
-        passed?"PASS":"FAIL",passed?"none":failure,unsigned(result));
+    g_vdp1RetainColorProbePassed=passed;
+    logging::writef("[VDP1RetainProbe] result=%s reason=%s code=0x%08x directEligible=%u\n",
+        passed?"PASS":"FAIL",passed?"none":failure,unsigned(result),unsigned(passed && LAGI_VDP1_DIRECT_RETAIN_COLOR));
 }

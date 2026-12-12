@@ -203,3 +203,5 @@ G42 host incremental stage model PASS ASan/UBSan audit OFF and ON, exact source 
 
 R1.A/B — defer P1.3C.4 by user request; one-shot opt-in GXM in-place retained RGBA/depth probe on private offscreen surfaces. Full replay remains gameplay reference. Native build and hardware results pending; no performance claim. See [retained color probe](VDP1_RETAINED_COLOR_PROBE.md).
 R1.A/B host pixel oracle fixture PASS with ASan/UBSan, exact repository blobs verified. Native build and hardware probe outstanding.
+
+R1.A/B hardware PASS: all four 522240-pixel phases exact RGBA, independent depth proven. R1.C/D — optional scene-independent direct retained-bank transaction, no scratch clear/replay/descriptor exchange; receipt and GPU retirement preserved. Native build and morph benchmark pending. Phase 4 remains deferred.
