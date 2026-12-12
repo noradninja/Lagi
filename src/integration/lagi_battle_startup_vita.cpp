@@ -20,8 +20,22 @@
 namespace {
 std::string startupError;
 int genericDisc=-1;
-lagi::NativeVdp1OverlayEpoch vdp1OverlayEpoch;
+lagi::NativeVdp1OwnerRegistration vdp1Owner;
 lagi::NativeVdp1Retention vdp1Retention;
+bool linkedLive(const void* area) {
+    auto* task=area?lagi::tasks::find_linked_work_area_task(area):nullptr;
+    return task && !task->isFinished();
+}
+// This is the existing authored integration's readiness predicate, NOT
+// an admission rule for the generic service or the renderer.
+bool bossGrowthOwnerReady(const void* owner){
+    if(!gBattleManager || !linkedLive(gBattleManager) || gBattleManager->m0_status!=3 ||
+       gBattleManager->m2_currentBattleOverlayId!=0x11 || gBattleManager->m6_subBattleId!=0)
+        return false;
+    auto* overlay=gBattleManager->m10_battleOverlay;
+    return overlay && static_cast<const void*>(overlay)==owner &&
+           linkedLive(overlay) && linkedLive(overlay->m4_battleEngine);
+}
 bool reject(const std::string& error)
 {
     if(startupError!=error){
@@ -102,33 +116,34 @@ bool lagiEnterNativeA3Battle(s_workArea* parent)
     else return reject("overlay entry not integrated: "+name);
     if(!task)
         return reject("native battle main-task allocation failed: "+name);
-    vdp1Retention.reset();
-    vdp1OverlayEpoch.enter(parent,name=="BTL_A5_2.PRG" &&
-        gBattleManager->m2_currentBattleOverlayId==0x11 && gBattleManager->m6_subBattleId==0);
+    const bool authoredGrowth=name=="BTL_A5_2.PRG" &&
+        gBattleManager->m2_currentBattleOverlayId==0x11 && gBattleManager->m6_subBattleId==0;
+    lagiRegisterNativeVdp1Owner(authoredGrowth?parent:nullptr,
+        authoredGrowth?&bossGrowthOwnerReady:nullptr);
     lagi::platform::logging::writef("[BattleStartup] enter %s overlay=%d sub=%d parent=%p\n",name.c_str(),
         int(gBattleManager->m2_currentBattleOverlayId),int(gBattleManager->m6_subBattleId),static_cast<void*>(parent));
     startupError.clear();
     return true;
 }
 
+void lagiRegisterNativeVdp1Owner(const void* owner,lagi::NativeVdp1OwnerRegistration::Ready ready)
+{
+    vdp1Retention.reset();
+    vdp1Owner.enter(owner,ready);
+}
+void lagiRetireNativeVdp1Owner(const void* owner)
+{
+    if(vdp1Owner.retire(owner))vdp1Retention.reset();
+}
 void lagiRetireNativeVdp1Overlay(const s_workArea* owner)
 {
-    if(vdp1OverlayEpoch.epoch(owner))vdp1Retention.reset();
-    vdp1OverlayEpoch.retire(owner);
+    lagiRetireNativeVdp1Owner(owner);
 }
 
 lagi::NativeVdp1Control lagiCaptureNativeVdp1Control()
 {
-    const auto linkedLive=[](const void* area) {
-        auto* task=lagi::tasks::find_linked_work_area_task(area);
-        return task && !task->isFinished();
-    };
-    if(!gBattleManager || !linkedLive(gBattleManager) || gBattleManager->m0_status!=3 ||
-       gBattleManager->m2_currentBattleOverlayId!=0x11 || gBattleManager->m6_subBattleId!=0)
-        return {};
-    auto* overlay=gBattleManager->m10_battleOverlay;
-    const auto epoch=vdp1OverlayEpoch.epoch(overlay);
-    if(!epoch || !linkedLive(overlay) || !linkedLive(overlay->m4_battleEngine))return {};
+    const auto epoch=vdp1Owner.readyEpoch();
+    if(!epoch)return {};
     // Capture original bytes, not inferred screen state. No global graphics
     // flag clearing: request acknowledgement belongs to the real consumer.
     return {epoch,static_cast<std::uint8_t>(graphicEngineStatus.m4),
@@ -139,6 +154,10 @@ std::uint64_t lagiRequestNativeVdp1Retention()
 {
     const auto control=lagiCaptureNativeVdp1Control();
     return vdp1Retention.request(control.epoch);
+}
+std::uint64_t lagiRequestNativeVdp1RetentionFor(const void* owner)
+{
+    return owner && owner==vdp1Owner.owner()?lagiRequestNativeVdp1Retention():0;
 }
 void lagiCompleteNativeVdp1Retention(const lagi::NativeVdp1RetentionReceipt& receipt)
 {

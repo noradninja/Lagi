@@ -14,6 +14,18 @@ int main() {
     scope.enter(&b,true);assert(scope.epoch(&b)>epoch);epoch=scope.epoch(&b);
     scope.enter(nullptr,true);assert(!scope.epoch(nullptr)&&!scope.epoch(&b));
     scope.enter(&b,true);assert(scope.epoch(&b)>epoch);epoch=scope.epoch(&b);
+    NativeVdp1OwnerRegistration registered;
+    const auto ready=[](const void* owner){return *static_cast<const int*>(owner)!=0;};
+    registered.enter(&a,ready);assert(!registered.readyEpoch());
+    a=1;const auto first=registered.readyEpoch();assert(first);
+    assert(!registered.retire(&b)&&registered.readyEpoch()==first);
+    b=1;registered.enter(&b,ready);
+    assert(registered.owner()==&b&&registered.readyEpoch()>first);
+    assert(!registered.retire(&a));assert(registered.retire(&b));
+    assert(!registered.readyEpoch());
+    registered.enter(&a,nullptr);assert(!registered.owner()&&!registered.readyEpoch());
+    registered.enter(&a,ready);assert(registered.readyEpoch()>first);
+    registered.enter(nullptr,nullptr);assert(!registered.readyEpoch());
     NativeVdp1ControlMailbox mailbox;
     std::uint64_t publication=1;
     unsigned cases=0;

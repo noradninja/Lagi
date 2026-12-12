@@ -10,13 +10,7 @@ constexpr std::uint32_t battle_generic_minimum_bytes=0x060B08F8-0x06054000;
 }
 bool lagiPrepareNativeA3Battle();
 bool lagiEnterNativeA3Battle(s_workArea* parent);
-// Game-thread capture only; raw bytes are not consumed by observation.
-lagi::NativeVdp1Control lagiCaptureNativeVdp1Control();
+// Retention service declarations are shared by battle and future native
+// evolution owners. The legacy retirement adapter remains for battle exit.
+#include "lagi/native_vdp1_frame_service.h"
 void lagiRetireNativeVdp1Overlay(const s_workArea* owner);
-
-// Only an authored growth update may request +5 retention; observed raw
-// graphics bytes never authorize a replay. Game-thread functions.
-std::uint64_t lagiRequestNativeVdp1Retention();
-void lagiCompleteNativeVdp1Retention(const lagi::NativeVdp1RetentionReceipt& receipt);
-bool lagiTakeNativeVdp1Retention(std::uint64_t serial);
-void lagiCancelNativeVdp1Retention(std::uint64_t serial);

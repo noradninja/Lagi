@@ -19,6 +19,29 @@ private:
     const void* owner_{};
     std::uint64_t generation_{};
 };
+// Explicit game-side owner registration. Readiness belongs to the native
+// adapter; the renderer sees only a generation and authored request serial.
+// No battle ID, scene ID or dragon form is part of this service.
+class NativeVdp1OwnerRegistration {
+public:
+    using Ready=bool(*)(const void*);
+    void enter(const void* owner,Ready ready){
+        owner_=ready?owner:nullptr;ready_=ready;
+        epoch_.enter(owner_,owner_!=nullptr);
+    }
+    bool retire(const void* owner){
+        if(!owner || owner!=owner_)return false;
+        epoch_.retire(owner);owner_=nullptr;ready_=nullptr;return true;
+    }
+    const void* owner()const{return owner_;}
+    std::uint64_t readyEpoch()const{
+        return owner_ && ready_ && ready_(owner_)?epoch_.epoch(owner_):0;
+    }
+private:
+    NativeVdp1OverlayEpoch epoch_{};
+    const void* owner_{};
+    Ready ready_{};
+};
 struct NativeVdp1Control {
     std::uint64_t epoch{};
     std::uint8_t inhibitSwap{},retain{};
