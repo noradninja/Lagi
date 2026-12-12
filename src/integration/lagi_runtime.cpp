@@ -12,6 +12,7 @@
 #include "lagi/play_time_clock.h"
 #include "lagi/lagi_render_bridge.h"
 #include "lagi/lagi_scene_bridge.h"
+#include "lagi/vdp1_local_origin.h"
 #include "lagi/lagi_input_bridge.h"
 #include "lagi/lagi_diagnostics.h"
 #include "lagi/disc_image.h"
@@ -98,6 +99,17 @@ static void capture_azel_vdp1_frontend_commands()
         nativeSortKeys[index] = packet->m4_bucketTypes;
         nativeSortKeyValid[index] = true;
     }
+    // Azel's list uses a shared logical local origin (its setup command
+    // precedes the transient draw tail). Match the model bridge's logical
+    // canvas convention, including the existing centered Y=112 mapping.
+    lagi::Vdp1LocalOrigin origin;
+    lagi::scene_bridge::capture_local_coordinates(origin.x, origin.y);
+    static lagi::Vdp1LocalOrigin previousOrigin;
+    if (origin.x != previousOrigin.x || origin.y != previousOrigin.y) {
+        lagi::platform::logging::writef("[VDP1LocalOrigin] logical=%d,%d centeredDelta=%d,%d\n",
+            int(origin.x), int(origin.y), int(origin.x)-176, int(origin.y)-112);
+        previousOrigin = origin;
+    }
     unsigned int commandCount = 0u;
     unsigned int normalSprites = 0u;
     unsigned int scaledSprites = 0u;
@@ -139,6 +151,7 @@ static void capture_azel_vdp1_frontend_commands()
         ui.xb = cmd->m10_CMDXB;  ui.yb = cmd->m12_CMDYB;
         ui.xc = cmd->m14_CMDXC;  ui.yc = cmd->m16_CMDYC;
         ui.xd = cmd->m18_CMDXD;  ui.yd = cmd->m1A_CMDYD;
+        origin.normalize(ui);
         lagi::azel_bridge::record_vdp1_ui_command(ui);
 
         ++commandCount;
