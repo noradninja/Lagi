@@ -4323,8 +4323,7 @@ void presentation_set_vdp2_background(const FrontendRbg0State& state,
 #endif
     std::memcpy(g_pendingSceneVdp2Raw + 0x80000u, cram, 0x1000u);
 #if LAGI_VDP2_STAGING_TRACE
-    if(measure){const auto now=sceKernelGetProcessTimeWide();trace.cramUs+=now-stageStart;stageStart=now;
-        }
+    if(measure){const auto now=sceKernelGetProcessTimeWide();trace.cramUs+=now-stageStart;stageStart=now;}
 #endif
 #if LAGI_VDP2_DIRTY_AUDIT
     static_assert(kSceneVdp2BlockCount==lagi::vdp2_dirty::blockCount &&
@@ -4336,7 +4335,8 @@ void presentation_set_vdp2_background(const FrontendRbg0State& state,
 #if LAGI_VDP2_INCREMENTAL_COMPARE
     scanPolicy.noteFrame(producerFrame);
     const bool fullScan=scanPolicy.begin(incrementalScope,
-        g_stagedSceneVdp2RawInitialized,LAGI_VDP2_INCREMENTAL_VERIFY!=0);
+        g_stagedSceneVdp2RawInitialized,LAGI_VDP2_INCREMENTAL_VERIFY!=0 || candidates.isAll());
+    unsigned skippedBlocks=0;
 #endif
     for (unsigned int block = 0u; block < kSceneVdp2BlockCount; ++block) {
         const std::size_t offset =
@@ -4349,11 +4349,9 @@ void presentation_set_vdp2_background(const FrontendRbg0State& state,
             // receive the latest staged generation, not a stale bank value.
             g_pendingSceneVdp2BlockGenerations[block]=
                 g_stagedSceneVdp2BlockGenerations[block];
+            ++skippedBlocks;
             continue;
         }
-#endif
-#if LAGI_VDP2_STAGING_TRACE
-        if(measure)++trace.blocks;
 #endif
         const bool different = !g_stagedSceneVdp2RawInitialized ||
 #if LAGI_VDP2_NEON_BLOCK_COMPARE
@@ -4385,13 +4383,21 @@ void presentation_set_vdp2_background(const FrontendRbg0State& state,
             g_stagedSceneVdp2BlockGenerations[block];
     }
 #if LAGI_VDP2_STAGING_TRACE
-    if(measure)trace.scanUs+=sceKernelGetProcessTimeWide()-stageStart;
+    if(measure){
+        trace.scanUs+=sceKernelGetProcessTimeWide()-stageStart;
+        trace.blocks+=kSceneVdp2BlockCount
+#if LAGI_VDP2_INCREMENTAL_COMPARE
+            -skippedBlocks
+#endif
+            ;
+    }
 #endif
     g_stagedSceneVdp2RawInitialized = true;
     g_pendingSceneVdp2RawDirty = true;
 #if LAGI_VDP2_DIRTY_AUDIT
     lagi::vdp2_dirty::candidates.clear(); // successful background stage only
 #if LAGI_VDP2_INCREMENTAL_COMPARE
+    const bool newlyLatched=incrementalScope && audit.uncovered && !scanPolicy.latched;
     if(incrementalScope && audit.uncovered)scanPolicy.mismatch();
 #endif
     static unsigned long long serial=0,totalTouched=0,totalChanged=0,totalMissed=0,totalConservative=0;
@@ -4400,6 +4406,21 @@ void presentation_set_vdp2_background(const FrontendRbg0State& state,
     ++serial;totalTouched+=audit.touched;totalChanged+=audit.changed;
     totalMissed+=audit.uncovered;totalConservative+=audit.conservative;
     for(unsigned i=0;i<3;++i)cumulativeMisses.words[i]|=audit.misses.words[i];
+#if LAGI_VDP2_INCREMENTAL_COMPARE
+    static unsigned long long fullStages=0,partialStages=0,scopedStages=0,
+        scopedFullStages=0,totalCompared=0,totalSkipped=0,potentialSkipped=0;
+    fullStages+=fullScan;partialStages+=!fullScan;
+    scopedStages+=incrementalScope!=0;scopedFullStages+=(incrementalScope!=0 && fullScan);
+    totalCompared+=kSceneVdp2BlockCount-skippedBlocks;totalSkipped+=skippedBlocks;
+    if(incrementalScope)potentialSkipped+=kSceneVdp2BlockCount-audit.touched;
+    if(serial<=8 || serial%120==0 || newlyLatched){
+        logging::writef("[VDP2Incremental] stage=%llu frame=%u scope=%u verify=%u full=%u compared=%u skipped=%u latched=%u "
+            "fullStages=%llu partialStages=%llu scopedStages=%llu scopedFullStages=%llu totalCompared=%llu totalSkipped=%llu scopedPotentialSkipped=%llu\\n",
+            serial,static_cast<unsigned>(producerFrame),incrementalScope,unsigned(LAGI_VDP2_INCREMENTAL_VERIFY!=0),unsigned(fullScan),
+            kSceneVdp2BlockCount-skippedBlocks,skippedBlocks,unsigned(scanPolicy.latched),
+            fullStages,partialStages,scopedStages,scopedFullStages,totalCompared,totalSkipped,potentialSkipped);
+    }
+#endif
     if(serial<=8 || serial%120==0 || (audit.uncovered && missReports<16)){
         if(audit.uncovered)++missReports;
         logging::writef("[VDP2DirtyAudit] stage=%llu touched=%u changed=%u uncovered=%u conservative=%u "

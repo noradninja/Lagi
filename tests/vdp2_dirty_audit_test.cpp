@@ -2,7 +2,7 @@
 #include <cassert>
 using namespace lagi::vdp2_dirty;
 int main(){
-    Mask m{};m.all();assert(m.count()==129);m.clear();assert(!m.count());
+    Mask m{};m.all();assert(m.count()==129 && m.isAll());m.clear();assert(!m.count() && !m.isAll());
     m.wrapped(0,128,4095,2);assert(m.count()==2&&m.has(0)&&m.has(1));
     m.clear();m.wrapped(0,128,0x7ffff,4);assert(m.count()==2&&m.has(127)&&m.has(0));
     m.clear();m.wrapped(128,1,4095,2);assert(m.count()==1&&m.has(128));

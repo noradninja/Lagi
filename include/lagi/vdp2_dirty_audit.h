@@ -8,6 +8,7 @@ struct Mask {
     std::uint64_t words[3]{};
     void clear(){words[0]=words[1]=words[2]=0;}
     void all(){words[0]=words[1]=~std::uint64_t{0};words[2]=1;}
+    bool isAll()const{return words[0]==~std::uint64_t{0} && words[1]==~std::uint64_t{0} && words[2]==1;}
     void set(unsigned b){if(b<blockCount)words[b/64]|=std::uint64_t{1}<<(b%64);}
     bool has(unsigned b)const{return b<blockCount && (words[b/64]&(std::uint64_t{1}<<(b%64)));}
     // Scalar setters use the native 512 KiB address domain. The Saturn
