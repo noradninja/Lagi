@@ -200,7 +200,7 @@ void sync_field_presentation_state()
 
 } // namespace
 
-void sync_presentation_state()
+void sync_presentation_state(unsigned textScope,std::uint32_t producerFrame)
 {
 #if LAGI_FIELD_MOTION_TRACE
     if(gGameStatus.m0_gameMode!=3)g_fieldMotion.reset();
@@ -232,7 +232,8 @@ void sync_presentation_state()
             graphicEngineStatus.m40BC_layersConfig[1].scrollX,
             graphicEngineStatus.m40BC_layersConfig[1].scrollY,
             graphicEngineStatus.m40BC_layersConfig[3].scrollX,
-            graphicEngineStatus.m40BC_layersConfig[3].scrollY);
+            graphicEngineStatus.m40BC_layersConfig[3].scrollY,
+            statusLayout?0u:textScope,producerFrame);
         if (regs) {
             lagi::SceneNbg0State nbg;
             nbg.enabled=(regs->m20_BGON&1) && !statusLayout &&

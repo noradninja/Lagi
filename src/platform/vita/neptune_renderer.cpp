@@ -1448,6 +1448,13 @@ static std::uint8_t g_pendingVdp2Cram[kVdp2CramSnapshotBytes]{};
 static std::uint8_t g_vdp2TextVram[kVdp2TextSnapshotBytes]{};
 static std::uint8_t g_vdp2Cram[kVdp2CramSnapshotBytes]{};
 static bool g_pendingVdp2TextValid = false;
+#if LAGI_VDP2_INCREMENTAL_SNAPSHOT_COPY
+// Producer-only debt between the fixed pending and published text arrays.
+// Frontend writes to published text invalidate this debt under the slot.
+static lagi::vdp2_dirty::Mask g_textPublishDebt{{~std::uint64_t{0},~std::uint64_t{0},1}};
+static lagi::vdp2_dirty::ScanPolicy g_textScanPolicy;
+static bool g_textStageInitialized=false;
+#endif
 static lagi::MenuNbg2State g_pendingMenuNbg2{},g_menuNbg2{};
 static lagi::Vdp2SpriteColorState g_pendingSpriteColor{},g_spriteColor{};
 static lagi::NativeVdp1ControlMailbox g_pendingVdp1Control;
@@ -3896,6 +3903,9 @@ static void publishMovieOverlaySnapshot()
         return;
     std::memcpy(g_vdp2TextVram, g_pendingVdp2TextVram, sizeof(g_vdp2TextVram));
     std::memcpy(g_vdp2Cram, g_pendingVdp2Cram, sizeof(g_vdp2Cram));
+#if LAGI_VDP2_INCREMENTAL_SNAPSHOT_COPY
+    g_textPublishDebt.clear();
+#endif
     std::memcpy(g_vdp2LineScroll, g_pendingVdp2LineScroll, sizeof(g_vdp2LineScroll));
     std::memcpy(g_vdp2MenuScroll, g_pendingVdp2MenuScroll, sizeof(g_vdp2MenuScroll));
     g_vdp2MenuId = 0u;
@@ -4653,6 +4663,9 @@ bool frontend_present_vdp2(
     // decoded RGBA text layer so SGX can bilinear-filter the final glyph image
     // instead of filtering packed Saturn memory.
     std::memcpy(g_vdp2TextVram, vram, sizeof(g_vdp2TextVram));
+#if LAGI_VDP2_INCREMENTAL_SNAPSHOT_COPY
+    g_textPublishDebt.all();
+#endif
     g_vdp2TextValid = true;
 
     g_movieVdp2Info[0] = static_cast<float>(layout);
@@ -19598,6 +19611,17 @@ void presentation_publish_frame()
     }
     previousVdp1Control=control;
     if (g_pendingVdp2TextValid) {
+#if LAGI_VDP2_INCREMENTAL_SNAPSHOT_COPY
+        const unsigned publishBlocks=lagi::vdp2_snapshot::copyMarked(
+            g_vdp2TextVram,g_pendingVdp2TextVram,g_textPublishDebt,0,128)+
+            lagi::vdp2_snapshot::copyMarked(g_vdp2Cram,g_pendingVdp2Cram,g_textPublishDebt,128,1);
+        g_textPublishDebt.clear();
+        static unsigned long long publishStages=0,publishCopied=0;
+        ++publishStages;publishCopied+=publishBlocks;
+        if(publishStages<=8 || publishStages%120==0)
+            logging::writef("[VDP2SnapshotTextPublish] stage=%llu copied=%u totalCopied=%llu\n",
+                publishStages,publishBlocks,publishCopied);
+#else
         std::memcpy(
             g_vdp2TextVram,
             g_pendingVdp2TextVram,
@@ -19606,6 +19630,7 @@ void presentation_publish_frame()
             g_vdp2Cram,
             g_pendingVdp2Cram,
             sizeof(g_vdp2Cram));
+#endif
         std::memcpy(
             g_vdp2LineScroll,
             g_pendingVdp2LineScroll,
@@ -19834,8 +19859,12 @@ void presentation_set_vdp2_text(
     int nbg1ScrollX,
     int nbg1ScrollY,
     int nbg3ScrollX,
-    int nbg3ScrollY)
+    int nbg3ScrollY,
+    unsigned incrementalScope,std::uint32_t producerFrame)
 {
+#if !LAGI_VDP2_INCREMENTAL_SNAPSHOT_COPY
+    (void)incrementalScope;(void)producerFrame;
+#endif
     // Each VRAM/text publication starts without an NBG2 plane. Only its
     // native scene capture can attach matching register/scroll state after it.
     g_pendingMenuNbg2 = {};
@@ -19843,6 +19872,9 @@ void presentation_set_vdp2_text(
     g_pendingSpriteColor = {};
     if (!vram || !cram || !lineScroll) {
         g_pendingVdp2TextValid = false;
+#if LAGI_VDP2_INCREMENTAL_SNAPSHOT_COPY
+        g_textScanPolicy.skipped();
+#endif
         return;
     }
 
@@ -19852,17 +19884,59 @@ void presentation_set_vdp2_text(
     if(measure)++trace.textCalls;
     auto stageStart=measure?sceKernelGetProcessTimeWide():0u;
 #endif
+#if LAGI_VDP2_INCREMENTAL_SNAPSHOT_COPY
+    using namespace lagi::vdp2_dirty;
+    const auto candidates=textCandidates;
+    const bool sameScope=g_textScanPolicy.frameValid &&
+        (producerFrame==g_textScanPolicy.previousFrame || producerFrame==g_textScanPolicy.previousFrame+1u) &&
+        incrementalScope && incrementalScope==g_textScanPolicy.previousScope;
+    g_textScanPolicy.noteFrame(producerFrame);
+    const bool full=g_textScanPolicy.begin(incrementalScope,g_textStageInitialized,
+        LAGI_VDP2_INCREMENTAL_VERIFY!=0 || candidates.isAll() || saveLayout || menuId!=0);
+    unsigned missed=0;
+    if(full && sameScope && g_textStageInitialized){
+        for(unsigned b=0;b<blockCount;++b){
+            if(candidates.has(b))continue;
+            const auto* src=b<128?vram+b*blockBytes:cram;
+            const auto* old=b<128?g_pendingVdp2TextVram+b*blockBytes:g_pendingVdp2Cram;
+#if LAGI_VDP2_NEON_BLOCK_COMPARE
+            missed+=!lagi::vdp2BlockEqual(old,src,blockBytes);
+#else
+            missed+=std::memcmp(old,src,blockBytes)!=0;
+#endif
+        }
+        if(missed)g_textScanPolicy.mismatch();
+    }
+    Mask copy=candidates;
+    if(full)copy.all();
+    const unsigned textVramBlocks=lagi::vdp2_snapshot::copyMarked(
+        g_pendingVdp2TextVram,vram,copy,0,128);
+#else
     std::memcpy(
         g_pendingVdp2TextVram,
         vram,
         sizeof(g_pendingVdp2TextVram));
+#endif
 #if LAGI_VDP2_STAGING_TRACE
     if(measure){const auto now=sceKernelGetProcessTimeWide();trace.textVramUs+=now-stageStart;stageStart=now;}
 #endif
+#if LAGI_VDP2_INCREMENTAL_SNAPSHOT_COPY
+    const unsigned textCramBlocks=lagi::vdp2_snapshot::copyMarked(
+        g_pendingVdp2Cram,cram,copy,128,1);
+    lagi::vdp2_snapshot::merge(g_textPublishDebt,copy);
+    textCandidates.clear();g_textStageInitialized=true;
+    static unsigned long long textStages=0,textCopied=0,textPartial=0,textMissed=0;
+    ++textStages;textCopied+=textVramBlocks+textCramBlocks;textPartial+=!full;textMissed+=missed;
+    if(textStages<=8 || textStages%120==0 || missed)
+        logging::writef("[VDP2SnapshotText] stage=%llu frame=%u scope=%u full=%u copied=%u missed=%u latched=%u totalCopied=%llu partialStages=%llu totalMissed=%llu\n",
+            textStages,unsigned(producerFrame),incrementalScope,unsigned(full),
+            textVramBlocks+textCramBlocks,missed,unsigned(g_textScanPolicy.latched),textCopied,textPartial,textMissed);
+#else
     std::memcpy(
         g_pendingVdp2Cram,
         cram,
         sizeof(g_pendingVdp2Cram));
+#endif
 #if LAGI_VDP2_STAGING_TRACE
     if(measure){const auto now=sceKernelGetProcessTimeWide();trace.textCramUs+=now-stageStart;stageStart=now;}
 #endif

@@ -604,7 +604,19 @@ void runtime_frame()
         // Azel owns the active scene and all of its task/gameplay state.
         // Lagi snapshots only renderer-facing state through the generic scene
         // bridge after the native task pass.
-        lagi::scene_bridge::sync_presentation_state();
+        unsigned textScope=0;
+#if LAGI_VDP2_INCREMENTAL_SNAPSHOT_COPY
+        // Capture BEFORE interruptVDP2Update, with an independent dirty
+        // mask. The later save-menu capture, if any, always copies in full.
+        if(gGameStatus.m0_gameMode==4 && gBattleManager && !battleCoverActive &&
+           gBattleManager->m10_battleOverlay &&
+           gBattleManager->m10_battleOverlay->m4_battleEngine &&
+           gBattleManager->m10_battleOverlay->m1C_envTask)
+            textScope=lagi::vdp2_dirty::battleScope(4,
+                gBattleManager->m2_currentBattleOverlayId,
+                gBattleManager->m6_subBattleId,true);
+#endif
+        lagi::scene_bridge::sync_presentation_state(textScope,frameIndex);
         if (gGameStatus.m0_gameMode == -1 && lastNativeSceneMode != 0u)
             lagi::platform::renderer::presentation_set_scene_mode(lastNativeSceneMode);
     }

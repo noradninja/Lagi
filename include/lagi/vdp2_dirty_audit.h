@@ -97,11 +97,21 @@ inline std::uint32_t nextGeneration(std::uint32_t old){
 #if LAGI_VDP2_DIRTY_AUDIT
 // Engine producer only; never consume from text snapshot or GPU worker.
 inline Mask candidates{{~std::uint64_t{0},~std::uint64_t{0},1}};
+#if LAGI_VDP2_INCREMENTAL_SNAPSHOT_COPY
+inline Mask textCandidates{{~std::uint64_t{0},~std::uint64_t{0},1}};
+#endif
 void markDestination(const void* destination,std::size_t bytes);
 template<unsigned Bytes> inline void markVramScalar(std::uint32_t offset){
     candidates.vramScalar<Bytes>(offset);
+#if LAGI_VDP2_INCREMENTAL_SNAPSHOT_COPY
+    textCandidates.vramScalar<Bytes>(offset);
+#endif
 }
-inline void invalidate(){candidates.all();}
+inline void invalidate(){candidates.all();
+#if LAGI_VDP2_INCREMENTAL_SNAPSHOT_COPY
+    textCandidates.all();
+#endif
+}
 #else
 inline void markDestination(const void*,std::size_t){}
 template<unsigned Bytes> inline void markVramScalar(std::uint32_t){}

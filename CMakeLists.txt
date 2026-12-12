@@ -1646,6 +1646,10 @@ void lagi::vdp2_dirty::markDestination(const void* destination,std::size_t bytes
     const auto address=reinterpret_cast<std::uintptr_t>(destination);
     candidates.intersection(address,bytes,reinterpret_cast<std::uintptr_t>(vdp2Ram),0,vramBlocks);
     candidates.intersection(address,bytes,reinterpret_cast<std::uintptr_t>(vdp2CRam),vramBlocks,1);
+#if LAGI_VDP2_INCREMENTAL_SNAPSHOT_COPY
+    textCandidates.intersection(address,bytes,reinterpret_cast<std::uintptr_t>(vdp2Ram),0,vramBlocks);
+    textCandidates.intersection(address,bytes,reinterpret_cast<std::uintptr_t>(vdp2CRam),vramBlocks,1);
+#endif
 }
 #endif
 ]=])
