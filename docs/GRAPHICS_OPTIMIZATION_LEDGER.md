@@ -180,3 +180,5 @@ G35 hardware result: visually PASS (7/7 checklist), 200/201 clear elisions, no n
 B1.1 — opt-in battle motion trace added for progressive positioning jumps (independent of compositor optimizations). Raw actor/engine/center, native movement and camera words, bounded peak deltas, publication IDs. See [B1.1](BATTLE_POSITION_TRACE_B11.md). Hardware pending; no positional correction.
 
 G37 — P1.3C.3B.1 opt-in VDP2 producer staging timers: 7.640 ms staging and 2.123 ms scene bridge from prior capture; isolate copies and 129-block generation scan before optimization. No snapshot or synchronization changes. B1.2A — actual native dragon draw matrix round-trip diagnostics (independent opt-in); see [battle position trace](BATTLE_POSITION_TRACE_B11.md). Both pending hardware.
+
+B1.2B — exact affine inverse opt-in (default OFF). Host ASan/UBSan replay 449 actual matrix triples, corrected maximum 0.726028 raw vs 5474.888596, max basis 0.750793. Native draw math unchanged, directional light transpose preserved by covector identity. Actual Vita visuals/performance pending; see B1.1 doc.

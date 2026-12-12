@@ -6,6 +6,9 @@
 #include "lagi/lagi_point_light.h"
 #include "lagi/lagi_scene_bridge.h"
 #include "lagi/native_sprite_order.h"
+#if LAGI_NATIVE_VIEW_EXACT_INVERSE
+#include "lagi/native_view_inverse.h"
+#endif
 
 #include <algorithm>
 #include <cstdlib>
@@ -132,7 +135,7 @@ static void copyMatrixRaw(const LagiMatrix4x3& source, std::int32_t out[12])
             out[row * 4u + col] = source.m[row][col].asS32();
 }
 
-static void removeViewTransform(
+static void removeViewTransformLegacy(
     const std::int32_t view[12],
     const LagiMatrix4x3& current,
     std::int32_t out[12])
@@ -171,6 +174,32 @@ static void removeViewTransform(
                  cur[k * 4u + 3];
         out[row * 4u + 3] = static_cast<std::int32_t>(t >> 16);
     }
+}
+
+static void removeViewTransform(
+    const std::int32_t view[12],const LagiMatrix4x3& current,std::int32_t out[12])
+{
+#if LAGI_NATIVE_VIEW_EXACT_INVERSE
+    // Producer-owned, exact basis key: scene and scoped roots can alternate.
+    // Explicit authored world-space submissions do not enter this path.
+    static lagi::NativeViewInverse inverse;
+    std::int32_t raw[12]{};
+    copyMatrixRaw(current,raw);
+    if(inverse.remove(view,raw,out)) {
+        static bool reported=false;
+        if(!reported) {
+            reported=true;
+            lagi::platform::logging::writef("[NativeViewInverse] exact=1 cache=2 precision=double final=16.16\n");
+        }
+        return;
+    }
+    static unsigned fallbackBudget=8;
+    if(fallbackBudget) {
+        --fallbackBudget;
+        lagi::platform::logging::writef("[NativeViewInverse] fallback=legacy singular-or-range\n");
+    }
+#endif
+    removeViewTransformLegacy(view,current,out);
 }
 
 #if LAGI_BATTLE_MATRIX_TRACE
@@ -817,9 +846,10 @@ void capture_current_light(SubmissionState& state)
         }
 
         // Native scene currentLightVector_M is paired with view-relative
-        // model matrices. When the bridge publishes world-space geometry,
-        // rotate the light back through inverse(view) too. Later Neptune's
-        // model-space transpose multiply then reproduces the same dot product.
+        // model matrices. With W=R^-1*M, the light is a covector and must
+        // transform as Lworld=R^T*Lview: W^T*Lworld=M^T*Lview.
+        // Keep the existing transpose (including native quantization) rather
+        // than using the geometric inverse for directional light.
         if (g_viewRelativeScope || g_nativeSceneViewValid) {
             // Geometry removes the scope's own root, which can differ from
             // the last scene-camera capture for early cinematic actors. Use
