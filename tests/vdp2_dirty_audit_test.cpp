@@ -34,6 +34,25 @@ int main(){
     for(std::uint32_t offset=0xfffffff0u;offset!=0;++offset)check(offset);
     std::uint32_t random=0x12345678u;
     for(unsigned i=0;i<65536;++i){random=random*1664525u+1013904223u;check(random);}
+    ScanPolicy policy{};
+    assert(battleScope(4,1,12,true)==1 && battleScope(4,17,0,true)==2);
+    assert(!battleScope(3,1,12,true) && !battleScope(4,1,12,false));
+    assert(!battleScope(4,1,13,true) && !battleScope(4,17,1,true));
+    assert(policy.begin(1,false,false));
+    for(unsigned i=0;i<119;++i)assert(!policy.begin(1,true,false));
+    assert(policy.begin(1,true,false)); // periodic full scan
+    assert(!policy.begin(1,true,false));
+    assert(policy.begin(2,true,false)); // different admitted scope
+    assert(policy.begin(0,true,false)); // unknown scope
+    assert(policy.begin(2,true,false)); // entry
+    policy.skipped();assert(policy.begin(2,true,false));
+    assert(policy.begin(2,true,true)); // every-stage verification
+    policy.mismatch();assert(policy.begin(2,true,false));
+    policy.skipped();assert(policy.begin(2,true,false)); // permanent latch
+    assert(nextGeneration(0)==1 && nextGeneration(41)==42);
+    assert(nextGeneration(0xffffffffu)==1);
+    m.clear();m.set(2);assert(shouldCompare(m,2,false));
+    assert(!shouldCompare(m,5,false) && shouldCompare(m,5,true));
     m.clear();m.set(7);Observation reverted{};
     for(unsigned i=0;i<blockCount;++i)reverted.observe(m,i,false);
     assert(reverted.conservative==1&&!reverted.uncovered);

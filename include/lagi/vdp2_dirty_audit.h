@@ -59,6 +59,35 @@ struct Observation {
         if(marked&&!different)++conservative;
     }
 };
+// Stage policy is producer-owned. Scope 0 is never admitted; nonzero scope
+// identities must describe a reviewed native producer configuration.
+struct ScanPolicy {
+    unsigned previousScope=0;
+    unsigned sinceFull=0;
+    bool latched=false;
+    static constexpr unsigned interval=120;
+    bool begin(unsigned scope,bool initialized,bool verify){
+        const bool full=verify || latched || !initialized || !scope ||
+                        scope!=previousScope || sinceFull>=interval-1;
+        previousScope=scope;
+        if(full)sinceFull=0;else ++sinceFull;
+        return full;
+    }
+    void skipped(){previousScope=0;sinceFull=0;}
+    void mismatch(){latched=true;}
+};
+constexpr unsigned battleScope(int mode,int overlay,int sub,bool ready){
+    if(mode!=4 || !ready)return 0;
+    if(overlay==1 && sub==12)return 1;
+    if(overlay==17 && sub==0)return 2;
+    return 0;
+}
+inline bool shouldCompare(const Mask& candidates,unsigned block,bool full){
+    return full || candidates.has(block);
+}
+inline std::uint32_t nextGeneration(std::uint32_t old){
+    ++old;return old?old:1u;
+}
 #if LAGI_VDP2_DIRTY_AUDIT
 // Engine producer only; never consume from text snapshot or GPU worker.
 inline Mask candidates{{~std::uint64_t{0},~std::uint64_t{0},1}};
