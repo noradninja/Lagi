@@ -94,7 +94,7 @@ try{
 
  $slot=Read-Native 58 0x6006000 (0x6027AAC+(0x54-1)*2) 2
  if(0x6027AA8+$slot-ne0x6027C7A){throw 'Native status54 switch target differs'}
- foreach($status in @(0x55,0x56,0x5A)) {
+ foreach($status in @(0x55,0x56,0x58,0x5A)) {
   $target=0x6027AA8+(Read-Native 58 0x6006000 (0x6027AAC+($status-1)*2) 2)
   if($target-ne0x60283F0){throw 'Native camp/Garil return target differs'}
  }
@@ -109,6 +109,7 @@ try{
   if((Read-Native 58 0x6006000 $pair[0] 1)-ne$pair[1]){throw 'Native story mask differs'}
  }
  if((Read-Native 182 0x200000 (0x212EAC+0x55*2) 2)-ne0x0201){throw 'Status55 no longer resolves town pair1'}
+ if((Read-Native 182 0x200000 (0x212EAC+0x58*2) 2)-ne0x0202){throw 'Status58 no longer resolves town pair2'}
  # Tie the production movie-exit mutation to WORLD's actual Garil gate,
  # rather than assuming camp completion or another unlock is required.
  if((Read-Native 244259 0x6054000 (0x6059688+6*0x24) 2)-ne(13*8+4)){

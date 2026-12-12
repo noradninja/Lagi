@@ -29,6 +29,7 @@
         break;
     case 0x55: // Cainus camp
     case 0x56: // Garil Desert
+    case 0x58: // Camp after E022 (native setup 2)
     case 0x5A: // Camp gift setup
         // These native jump-table slots resolve to MAIN060283F0: request
         // WORLD4F without story mutations. setNextGameStatus retains any

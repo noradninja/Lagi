@@ -51,17 +51,22 @@ int main(){
         }
     }
     pending=0x4F;calls=0;exitStatus(0x54);assert(pending==0x4F && calls==1);
-    for(int status : {0x55,0x56,0x5A})
+    for(int status : {0x55,0x56,0x58,0x5A})
         for(unsigned value=0;value<256;++value){
             for(unsigned i=0;i<32;++i)mainGameState.bitField[i]=std::uint8_t(value+i*7);
             const auto before=mainGameState.bitField;
+            const int level=mainGameState.gameStats.m1_dragonLevel;
+            const int changes=dragonChanges;
             pending=calls=0;exitStatus(status);
             assert(pending==0x4F&&calls==1&&mainGameState.bitField==before);
             pending=0x58;calls=0;exitStatus(status);
             assert(pending==0x58&&calls==1&&mainGameState.bitField==before);
+            pending=0x56;calls=0;exitStatus(status);
+            assert(pending==0x56&&calls==1&&mainGameState.bitField==before);
+            assert(mainGameState.gameStats.m1_dragonLevel==level&&dragonChanges==changes);
         }
     const auto before=mainGameState.bitField;
     pending=calls=0;exitStatus(0x53);
     assert(mainGameState.bitField==before && !pending && !calls);
-    puts("PASS production status54 story mutations/status55 request, camp55/Garil56 exits to WORLD4F, pending destinations and unrelated bits preserved; device route acceptance pending");
+    puts("PASS production status54 story mutations/status55 request, camp55/58/5A and Garil56 exits to WORLD4F, pending destinations and unrelated bits preserved; device route acceptance pending");
 }
