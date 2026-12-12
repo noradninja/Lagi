@@ -42,5 +42,16 @@ int main(){
     }
     copyMarked(publishedText.data(),pendingText.data(),publishDebt,0,blockCount);
     assert(publishedText==pendingText);
+    publishedText[128*blockBytes+1]^=1;
+    assert(repairMismatch(publishedText.data(),pendingText.data(),publishedText.size()));
+    assert(!repairMismatch(publishedText.data(),pendingText.data(),publishedText.size()));
+#if LAGI_VDP2_DIRTY_AUDIT && LAGI_VDP2_INCREMENTAL_SNAPSHOT_COPY
+    candidates.clear();textCandidates.clear();markVramScalar<4>(4094);
+    assert(candidates.count()==2 && textCandidates.count()==2);
+    candidates.clear();markVramScalar<1>(8192);
+    assert(candidates.count()==1 && textCandidates.count()==3);
+    textCandidates.clear();assert(candidates.count()==1);
+    invalidate();assert(candidates.isAll() && textCandidates.isAll());
+#endif
     std::puts("PASS independent physical snapshot debt, skipped swaps, publication debt and frontend overwrite");
 }

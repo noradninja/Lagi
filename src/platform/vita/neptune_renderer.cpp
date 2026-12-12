@@ -4355,7 +4355,8 @@ void presentation_set_vdp2_background(const FrontendRbg0State& state,
 #endif
 #if LAGI_VDP2_INCREMENTAL_SNAPSHOT_COPY
     const unsigned bank=g_pendingSceneVdp2Raw==g_sceneVdp2RawBuffers[0]?0u:1u;
-    const bool partialCopy=!fullScan;
+    const bool partialCopy=!fullScan || (LAGI_VDP2_INCREMENTAL_VERIFY && incrementalScope &&
+        !scanPolicy.latched && g_stagedSceneVdp2RawInitialized && !candidates.isAll());
     if(!partialCopy) {
 #endif
     std::memcpy(g_pendingSceneVdp2Raw, vram, 0x80000u);
@@ -4450,12 +4451,19 @@ void presentation_set_vdp2_background(const FrontendRbg0State& state,
         if(measure)trace.cramUs+=sceKernelGetProcessTimeWide()-copyStart;
 #endif
     }
+    unsigned verifyMismatch=0;
+    if(partialCopy && LAGI_VDP2_INCREMENTAL_VERIFY){
+        verifyMismatch+=lagi::vdp2_snapshot::repairMismatch(g_pendingSceneVdp2Raw,vram,0x80000u);
+        verifyMismatch+=lagi::vdp2_snapshot::repairMismatch(g_pendingSceneVdp2Raw+0x80000u,cram,0x1000u);
+        if(verifyMismatch){scanPolicy.mismatch();g_bgCopyDebt.invalidate(bank^1u);}
+    }
     g_bgCopyDebt.completed(bank);
-    static unsigned long long copyStages=0,copyBlocks=0,copyPartial=0;
-    ++copyStages;copyBlocks+=bgCopied;copyPartial+=partialCopy;
-    if(copyStages<=8 || copyStages%120==0)
-        logging::writef("[VDP2SnapshotBg] stage=%llu frame=%u scope=%u bank=%u partial=%u copied=%u totalCopied=%llu partialStages=%llu\n",
-            copyStages,unsigned(producerFrame),incrementalScope,bank,unsigned(partialCopy),bgCopied,copyBlocks,copyPartial);
+    static unsigned long long copyStages=0,copyBlocks=0,copyPartial=0,copyMismatch=0;
+    ++copyStages;copyBlocks+=bgCopied;copyPartial+=partialCopy;copyMismatch+=verifyMismatch;
+    if(copyStages<=8 || copyStages%120==0 || verifyMismatch)
+        logging::writef("[VDP2SnapshotBg] stage=%llu frame=%u scope=%u bank=%u partial=%u copied=%u totalCopied=%llu partialStages=%llu verify=%u mismatch=%u totalMismatch=%llu\n",
+            copyStages,unsigned(producerFrame),incrementalScope,bank,unsigned(partialCopy),bgCopied,copyBlocks,copyPartial,
+            unsigned(LAGI_VDP2_INCREMENTAL_VERIFY!=0),verifyMismatch,copyMismatch);
 #endif
     g_stagedSceneVdp2RawInitialized = true;
     g_pendingSceneVdp2RawDirty = true;
@@ -19615,12 +19623,18 @@ void presentation_publish_frame()
         const unsigned publishBlocks=lagi::vdp2_snapshot::copyMarked(
             g_vdp2TextVram,g_pendingVdp2TextVram,g_textPublishDebt,0,128)+
             lagi::vdp2_snapshot::copyMarked(g_vdp2Cram,g_pendingVdp2Cram,g_textPublishDebt,128,1);
+        unsigned verifyMismatch=0;
+        if(LAGI_VDP2_INCREMENTAL_VERIFY){
+            verifyMismatch+=lagi::vdp2_snapshot::repairMismatch(g_vdp2TextVram,g_pendingVdp2TextVram,sizeof(g_vdp2TextVram));
+            verifyMismatch+=lagi::vdp2_snapshot::repairMismatch(g_vdp2Cram,g_pendingVdp2Cram,sizeof(g_vdp2Cram));
+            if(verifyMismatch)g_textScanPolicy.mismatch();
+        }
         g_textPublishDebt.clear();
-        static unsigned long long publishStages=0,publishCopied=0;
-        ++publishStages;publishCopied+=publishBlocks;
-        if(publishStages<=8 || publishStages%120==0)
-            logging::writef("[VDP2SnapshotTextPublish] stage=%llu copied=%u totalCopied=%llu\n",
-                publishStages,publishBlocks,publishCopied);
+        static unsigned long long publishStages=0,publishCopied=0,publishMismatch=0;
+        ++publishStages;publishCopied+=publishBlocks;publishMismatch+=verifyMismatch;
+        if(publishStages<=8 || publishStages%120==0 || verifyMismatch)
+            logging::writef("[VDP2SnapshotTextPublish] stage=%llu copied=%u totalCopied=%llu verify=%u mismatch=%u totalMismatch=%llu\n",
+                publishStages,publishBlocks,publishCopied,unsigned(LAGI_VDP2_INCREMENTAL_VERIFY!=0),verifyMismatch,publishMismatch);
 #else
         std::memcpy(
             g_vdp2TextVram,
@@ -19894,21 +19908,26 @@ void presentation_set_vdp2_text(
     const bool full=g_textScanPolicy.begin(incrementalScope,g_textStageInitialized,
         LAGI_VDP2_INCREMENTAL_VERIFY!=0 || candidates.isAll() || saveLayout || menuId!=0);
     unsigned missed=0;
+    const bool verifyCopy=LAGI_VDP2_INCREMENTAL_VERIFY && sameScope &&
+        g_textStageInitialized && !g_textScanPolicy.latched && !candidates.isAll() && !saveLayout && menuId==0;
+    Mask referenceChanges{};
     if(full && sameScope && g_textStageInitialized){
         for(unsigned b=0;b<blockCount;++b){
-            if(candidates.has(b))continue;
+            if(candidates.has(b) && !verifyCopy)continue;
             const auto* src=b<128?vram+b*blockBytes:cram;
             const auto* old=b<128?g_pendingVdp2TextVram+b*blockBytes:g_pendingVdp2Cram;
 #if LAGI_VDP2_NEON_BLOCK_COMPARE
-            missed+=!lagi::vdp2BlockEqual(old,src,blockBytes);
+            const bool different=!lagi::vdp2BlockEqual(old,src,blockBytes);
 #else
-            missed+=std::memcmp(old,src,blockBytes)!=0;
+            const bool different=std::memcmp(old,src,blockBytes)!=0;
 #endif
+            if(different){referenceChanges.set(b);missed+=!candidates.has(b);}
         }
         if(missed)g_textScanPolicy.mismatch();
     }
     Mask copy=candidates;
-    if(full)copy.all();
+    if(verifyCopy)copy=referenceChanges;
+    else if(full)copy.all();
     const unsigned textVramBlocks=lagi::vdp2_snapshot::copyMarked(
         g_pendingVdp2TextVram,vram,copy,0,128);
 #else
@@ -19923,14 +19942,25 @@ void presentation_set_vdp2_text(
 #if LAGI_VDP2_INCREMENTAL_SNAPSHOT_COPY
     const unsigned textCramBlocks=lagi::vdp2_snapshot::copyMarked(
         g_pendingVdp2Cram,cram,copy,128,1);
+    unsigned verifyMismatch=0;
+    if(verifyCopy){
+        verifyMismatch+=lagi::vdp2_snapshot::repairMismatch(g_pendingVdp2TextVram,vram,sizeof(g_pendingVdp2TextVram));
+        verifyMismatch+=lagi::vdp2_snapshot::repairMismatch(g_pendingVdp2Cram,cram,sizeof(g_pendingVdp2Cram));
+        if(verifyMismatch){copy.all();g_textScanPolicy.mismatch();}
+    }
     lagi::vdp2_snapshot::merge(g_textPublishDebt,copy);
     textCandidates.clear();g_textStageInitialized=true;
-    static unsigned long long textStages=0,textCopied=0,textPartial=0,textMissed=0;
-    ++textStages;textCopied+=textVramBlocks+textCramBlocks;textPartial+=!full;textMissed+=missed;
-    if(textStages<=8 || textStages%120==0 || missed)
-        logging::writef("[VDP2SnapshotText] stage=%llu frame=%u scope=%u full=%u copied=%u missed=%u latched=%u totalCopied=%llu partialStages=%llu totalMissed=%llu\n",
+    static unsigned long long textStages=0,textCopied=0,textPartial=0,textMissed=0,textMismatch=0;
+    static unsigned textMissReports=0;
+    ++textStages;textCopied+=textVramBlocks+textCramBlocks;textPartial+=!full || verifyCopy;
+    textMissed+=missed;textMismatch+=verifyMismatch;
+    if(textStages<=8 || textStages%120==0 || ((missed||verifyMismatch)&&textMissReports<16)){
+        if(missed||verifyMismatch)++textMissReports;
+        logging::writef("[VDP2SnapshotText] stage=%llu frame=%u scope=%u full=%u copied=%u missed=%u latched=%u totalCopied=%llu partialStages=%llu totalMissed=%llu verify=%u mismatch=%u totalMismatch=%llu\n",
             textStages,unsigned(producerFrame),incrementalScope,unsigned(full),
-            textVramBlocks+textCramBlocks,missed,unsigned(g_textScanPolicy.latched),textCopied,textPartial,textMissed);
+            textVramBlocks+textCramBlocks,missed,unsigned(g_textScanPolicy.latched),textCopied,textPartial,textMissed,
+            unsigned(verifyCopy),verifyMismatch,textMismatch);
+    }
 #else
     std::memcpy(
         g_pendingVdp2Cram,

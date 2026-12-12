@@ -27,6 +27,12 @@ inline unsigned copyMarked(unsigned char* destination,const unsigned char* sourc
     }
     return copied;
 }
+// Diagnostic reference comparison. Repair before publication, and let the
+// caller latch full copies for the rest of the process.
+inline bool repairMismatch(unsigned char* destination,const unsigned char* source,std::size_t bytes){
+    if(std::memcmp(destination,source,bytes)==0)return false;
+    std::memcpy(destination,source,bytes);return true;
+}
 inline void merge(vdp2_dirty::Mask& a,const vdp2_dirty::Mask& b){
     for(unsigned i=0;i<3;++i)a.words[i]|=b.words[i];
 }
