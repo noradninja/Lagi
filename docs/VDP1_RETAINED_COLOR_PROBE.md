@@ -8,3 +8,5 @@ VitaSDK public GXM API exposes depth/stencil force load/store, not a correspondi
 
 ## Acceptance
 [VDP1RetainProbe] phase=0..3, pixels=522240, mismatch=0 rgb=0 alpha=0 untouched=0 drawn=0, followed by result=PASS gameplayPath=replay. Any missing phase or FAIL is not acceptance. Phase 1 failure may indicate depth-control limitations, not necessarily color loss: inspect actual/expected and coordinates. Probe only verifies exact unblended partial draw preservation and depth control under this setup; it does not prove every native blend/priority path or timing. No direct gameplay rendering path in this commit. If accepted, implement opt-in direct bank selection with transaction invalidation after abort (cannot undo in-place writes), no scratch replay or clear, preserve final GPU retirement/receipt and fallback on safe boundaries. Benchmark against 12cc634 with probe disabled and identical configuration. No performance claim from diagnostic readbacks.
+
+Host fixture checks exact CPU oracle and mismatch classification separately from the GPU probe. Hardware still required; the fixture cannot prove color-load behavior.

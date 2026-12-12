@@ -14,6 +14,9 @@
 #include "lagi/native_scene_mode.h"
 #include "lagi/native_vdp1_sprite_slots.h"
 #include "lagi/native_vdp1_render_history.h"
+#if LAGI_VDP1_RETAIN_COLOR_PROBE
+#include "lagi/vdp1_retain_color_probe.h"
+#endif
 #include "neptune/subdivision_topology.h"
 #include "neptune/subdivision_streams.h"
 #if NEPTUNE_RESIDENT_MODEL_GEOMETRY

@@ -1,6 +1,5 @@
 // One-shot startup experiment. No live VDP1 banks, texture feedback,
 // scanout, history state, or gameplay. Same format/pitch as history banks.
-#include "lagi/vdp1_retain_color_probe.h"
 
 static void runVdp1RetainedColorProbe(){
     using namespace lagi::retain_probe;
