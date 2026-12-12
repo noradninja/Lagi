@@ -209,3 +209,4 @@ R1 reusable native retention owner registration: scene-independent service and r
 R1.C/D host history and publication fixtures PASS ASan/UBSan, all seven source hashes matched, including 65536 raw flag combinations. Native build and R1.E hardware acceptance pending.
 
 P1.3C.4 — snapshot copy debt per physical background buffer and independent pre-DMA text stage/publish debt. Opt-in, verified scope only, exact reference verification with repair before publication. Direct retention and receipts unchanged. Native hardware validation pending. See VDP2_INCREMENTAL_SNAPSHOT_COPY.md.
+P1.3C.4 host copy fixture PASS ASan/UBSan for audit/snapshot 0/0, 1/0, 1/1; exact three Git blobs verified. cd3088d measured baseline 24.892 FPS (119/201 on time), median background/text VRAM copies 1.247/1.991 ms. Verification hardware run first; performance run with VERIFY OFF only after correctness acceptance.
