@@ -3,6 +3,9 @@
 #include "lagi/vdp2_block_equal.h"
 #endif
 #include "lagi/vdp2_dirty_audit.h"
+#if LAGI_VDP2_INCREMENTAL_SNAPSHOT_COPY
+#include "lagi/vdp2_snapshot_copy.h"
+#endif
 #include "lagi/vdp1_priority_coverage.h"
 #include "lagi/vdp1_surface_priority_audit.h"
 #include "lagi/ui_lut_palette.h"
@@ -1242,6 +1245,9 @@ static std::uint32_t* g_sceneVdp2BlockGenerations =
 alignas(64) static unsigned char g_stagedSceneVdp2RawShadow[kRawVdp2Bytes]{};
 static std::uint32_t g_stagedSceneVdp2BlockGenerations[kSceneVdp2BlockCount]{};
 static bool g_stagedSceneVdp2RawInitialized = false;
+#if LAGI_VDP2_INCREMENTAL_SNAPSHOT_COPY
+static lagi::vdp2_snapshot::CopyDebt g_bgCopyDebt;
+#endif
 static bool g_pendingSceneVdp2RawDirty = false;
 static bool g_pendingSceneRbg0Enabled = false, g_sceneRbg0Enabled = false;
 static void* g_sceneVdp2GpuRaw = nullptr;
@@ -4324,14 +4330,6 @@ void presentation_set_vdp2_background(const FrontendRbg0State& state,
 #if LAGI_VDP2_STAGING_TRACE
     if(measure){const auto now=sceKernelGetProcessTimeWide();trace.stateUs+=now-stageStart;stageStart=now;}
 #endif
-    std::memcpy(g_pendingSceneVdp2Raw, vram, 0x80000u);
-#if LAGI_VDP2_STAGING_TRACE
-    if(measure){const auto now=sceKernelGetProcessTimeWide();trace.vramUs+=now-stageStart;stageStart=now;}
-#endif
-    std::memcpy(g_pendingSceneVdp2Raw + 0x80000u, cram, 0x1000u);
-#if LAGI_VDP2_STAGING_TRACE
-    if(measure){const auto now=sceKernelGetProcessTimeWide();trace.cramUs+=now-stageStart;stageStart=now;}
-#endif
 #if LAGI_VDP2_DIRTY_AUDIT
     static_assert(kSceneVdp2BlockCount==lagi::vdp2_dirty::blockCount &&
                   kSceneVdp2BlockBytes==lagi::vdp2_dirty::blockBytes,"VDP2 audit layout mismatch");
@@ -4344,6 +4342,26 @@ void presentation_set_vdp2_background(const FrontendRbg0State& state,
     const bool fullScan=scanPolicy.begin(incrementalScope,
         g_stagedSceneVdp2RawInitialized,LAGI_VDP2_INCREMENTAL_VERIFY!=0 || candidates.isAll());
     unsigned skippedBlocks=0;
+#endif
+#if LAGI_VDP2_INCREMENTAL_SNAPSHOT_COPY
+    const unsigned bank=g_pendingSceneVdp2Raw==g_sceneVdp2RawBuffers[0]?0u:1u;
+    const bool partialCopy=!fullScan;
+    if(!partialCopy) {
+#endif
+    std::memcpy(g_pendingSceneVdp2Raw, vram, 0x80000u);
+#if LAGI_VDP2_STAGING_TRACE
+    if(measure){const auto now=sceKernelGetProcessTimeWide();trace.vramUs+=now-stageStart;stageStart=now;}
+#endif
+    std::memcpy(g_pendingSceneVdp2Raw + 0x80000u, cram, 0x1000u);
+#if LAGI_VDP2_STAGING_TRACE
+    if(measure){const auto now=sceKernelGetProcessTimeWide();trace.cramUs+=now-stageStart;stageStart=now;}
+#endif
+#if LAGI_VDP2_INCREMENTAL_SNAPSHOT_COPY
+    } else {
+#if LAGI_VDP2_STAGING_TRACE
+        if(measure)stageStart=sceKernelGetProcessTimeWide();
+#endif
+    }
 #endif
     for (unsigned int block = 0u; block < kSceneVdp2BlockCount; ++block) {
         const std::size_t offset =
@@ -4360,13 +4378,17 @@ void presentation_set_vdp2_background(const FrontendRbg0State& state,
             continue;
         }
 #endif
+        const unsigned char* blockSource=g_pendingSceneVdp2Raw+offset;
+#if LAGI_VDP2_INCREMENTAL_SNAPSHOT_COPY
+        if(partialCopy)blockSource=block<128?vram+offset:cram;
+#endif
         const bool different = !g_stagedSceneVdp2RawInitialized ||
 #if LAGI_VDP2_NEON_BLOCK_COMPARE
             !lagi::vdp2BlockEqual(g_stagedSceneVdp2RawShadow + offset,
-                g_pendingSceneVdp2Raw + offset, bytes)
+                blockSource, bytes)
 #else
             std::memcmp(g_stagedSceneVdp2RawShadow + offset,
-                g_pendingSceneVdp2Raw + offset, bytes) != 0
+                blockSource, bytes) != 0
 #endif
             ;
 #if LAGI_VDP2_DIRTY_AUDIT
@@ -4376,8 +4398,10 @@ void presentation_set_vdp2_background(const FrontendRbg0State& state,
 #if LAGI_VDP2_STAGING_TRACE
             const auto shadowStart=measure?sceKernelGetProcessTimeWide():0u;
 #endif
-            std::memcpy(g_stagedSceneVdp2RawShadow + offset,
-                g_pendingSceneVdp2Raw + offset, bytes);
+            std::memcpy(g_stagedSceneVdp2RawShadow + offset,blockSource,bytes);
+#if LAGI_VDP2_INCREMENTAL_SNAPSHOT_COPY
+            g_bgCopyDebt.changed(block);
+#endif
 #if LAGI_VDP2_STAGING_TRACE
             if(measure){trace.shadowCopyUs+=sceKernelGetProcessTimeWide()-shadowStart;
                 ++trace.changed;trace.changedBytes+=static_cast<unsigned>(bytes);}
@@ -4398,6 +4422,30 @@ void presentation_set_vdp2_background(const FrontendRbg0State& state,
 #endif
             ;
     }
+#endif
+#if LAGI_VDP2_INCREMENTAL_SNAPSHOT_COPY
+    unsigned bgCopied=kSceneVdp2BlockCount;
+    if(partialCopy){
+#if LAGI_VDP2_STAGING_TRACE
+        auto copyStart=measure?sceKernelGetProcessTimeWide():0u;
+#endif
+        bgCopied=lagi::vdp2_snapshot::copyMarked(g_pendingSceneVdp2Raw,
+            g_stagedSceneVdp2RawShadow,g_bgCopyDebt.stale[bank],0,128);
+#if LAGI_VDP2_STAGING_TRACE
+        if(measure){const auto now=sceKernelGetProcessTimeWide();trace.vramUs+=now-copyStart;copyStart=now;}
+#endif
+        bgCopied+=lagi::vdp2_snapshot::copyMarked(g_pendingSceneVdp2Raw+0x80000u,
+            g_stagedSceneVdp2RawShadow+0x80000u,g_bgCopyDebt.stale[bank],128,1);
+#if LAGI_VDP2_STAGING_TRACE
+        if(measure)trace.cramUs+=sceKernelGetProcessTimeWide()-copyStart;
+#endif
+    }
+    g_bgCopyDebt.completed(bank);
+    static unsigned long long copyStages=0,copyBlocks=0,copyPartial=0;
+    ++copyStages;copyBlocks+=bgCopied;copyPartial+=partialCopy;
+    if(copyStages<=8 || copyStages%120==0)
+        logging::writef("[VDP2SnapshotBg] stage=%llu frame=%u scope=%u bank=%u partial=%u copied=%u totalCopied=%llu partialStages=%llu\n",
+            copyStages,unsigned(producerFrame),incrementalScope,bank,unsigned(partialCopy),bgCopied,copyBlocks,copyPartial);
 #endif
     g_stagedSceneVdp2RawInitialized = true;
     g_pendingSceneVdp2RawDirty = true;
