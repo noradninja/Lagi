@@ -72,5 +72,36 @@ int main(){
     {NeptuneVdp1FrameScope s;assert(!s.begin(frame(5,4),3,true));}
     releaseVdp1HistoryFrameResources();
     assert(g_spriteLayerBank==&g_vdp1ColorBanks[0]);
-    std::puts("PASS live bank selection, exact metadata replay model, accepted exchange, failure/reset containment");
+    // Generic in-place mode: no scratch resources, no replay invocation,
+    // both physical bank identities remain stable across retained frames.
+    normal(6,1,0,0x80112233u);normal(6,2,1,0xff556677u);
+    const unsigned id0=g_vdp1ColorBanks[0].id,id1=g_vdp1ColorBanks[1].id;
+    const unsigned calls=replayCalls,allocations=nextId;
+    failReplayPrepare=true;failReplayDraw=true;failStorage=true;
+    for(unsigned pub=3;pub<=6;++pub){
+        const unsigned b=(pub-1)&1u;
+        NeptuneVdp1FrameScope s;assert(s.begin(frame(6,pub),3,true,true));
+        assert(g_spriteLayerBank==&g_vdp1ColorBanks[b]);
+        assert(s.preservesInPlace() && !s.willReplay() && !s.directRetained());
+        assert(s.replay());assert(!s.replay());
+        const unsigned previous=g_spriteLayerBank->pixel;
+        assert(previous==(pub<=4?(b?0xff556677u:0x80112233u):pub-2));
+        g_spriteLayerBank->pixel=pub;
+        assert(s.accept()&&s.directRetained()&&s.retained()&&!s.replayed());
+        assert(!s.accept());
+    }
+    assert(!g_vdp1ReplayScratch.allocated && replayCalls==calls && nextId==allocations);
+    assert(g_vdp1ColorBanks[0].id==id0&&g_vdp1ColorBanks[1].id==id1);
+    failReplayPrepare=failReplayDraw=failStorage=false;
+    {NeptuneVdp1FrameScope s;assert(s.begin(frame(6,7),3,true,true));assert(s.replay());
+     g_spriteLayerBank->pixel=0xdeadbeefu;} // in-place abort invalidates both histories
+    {NeptuneVdp1FrameScope s;assert(!s.begin(frame(6,8),3,true,true));}
+    normal(6,8,0,20);normal(6,9,1,21);
+    {NeptuneVdp1FrameScope s;assert(s.begin(frame(6,10),3,true,true));assert(!s.accept());}
+    {NeptuneVdp1FrameScope s;assert(!s.begin(frame(6,11),3,true,true));}
+    normal(7,1,0,22);normal(7,2,1,23);
+    {NeptuneVdp1FrameScope s;assert(s.begin(frame(7,3),3,true,false));assert(s.willReplay());
+     assert(s.replay()&&s.accept()&&s.retained()&&!s.directRetained());}
+    releaseVdp1HistoryFrameResources();
+    std::puts("PASS live bank selection, replay/direct retention, stable descriptors, failure/reset containment");
 }
