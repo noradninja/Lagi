@@ -223,7 +223,7 @@ option(LAGI_GPU_PASS_TIMING "Sample serialized native GPU pass timing (diagnosti
 option(LAGI_BATTLE_VFX_TRACE "Collect non-serialized battle VFX and presentation timing" OFF)
 option(LAGI_BATTLE_POSITION_TRACE "Bounded native battle dragon and camera position diagnostics" OFF)
 option(LAGI_BATTLE_MATRIX_TRACE "Sample actual battle dragon draw submission matrix round trips" OFF)
-option(LAGI_NATIVE_VIEW_EXACT_INVERSE "Correct quantized native camera affine removal" OFF)
+option(LAGI_NATIVE_VIEW_EXACT_INVERSE "Correct quantized native camera affine removal" ON)
 option(LAGI_VDP2_STAGING_TRACE "Measure producer VDP2 snapshot copies and generation scan" OFF)
 option(LAGI_VDP2_NEON_BLOCK_COMPARE "Use exact ARM NEON VDP2 block comparison" OFF)
 option(LAGI_VDP1_REPLAY_SKIP_CLEAR "Experimental full-overwrite retained VDP1 scratch clear elision" OFF)
