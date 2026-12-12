@@ -210,3 +210,22 @@ R1.C/D host history and publication fixtures PASS ASan/UBSan, all seven source h
 
 P1.3C.4 — snapshot copy debt per physical background buffer and independent pre-DMA text stage/publish debt. Opt-in, verified scope only, exact reference verification with repair before publication. Direct retention and receipts unchanged. Native hardware validation pending. See VDP2_INCREMENTAL_SNAPSHOT_COPY.md.
 P1.3C.4 host copy fixture PASS ASan/UBSan for audit/snapshot 0/0, 1/0, 1/1; exact three Git blobs verified. cd3088d measured baseline 24.892 FPS (119/201 on time), median background/text VRAM copies 1.247/1.991 ms. Verification hardware run first; performance run with VERIFY OFF only after correctness acceptance.
+
+## P1.3C.5 — Hardware acceptance (2026-12-12)
+
+KEEP scoped incremental VDP2 comparison/snapshot copying and direct VDP1 retention. Device baseline a63863c, Build A (VERIFY=ON) and Build B (VERIFY=OFF), all other requested options identical. User hardware report: Build B 14/14 executed checks PASS (startup, title/menu, save/load, field/flight, regular battle palette animation, combat cadence, dragon positioning, Gigralyph gradient/transparency, battle UI/text, direct morph fidelity, improved morph cadence, sustained 30 FPS morph, ability display, victory). E021/E022 natural completion and Camp N/T. Separate gameplay runs, not controlled identical input. No global write-coverage claim.
+
+| Retained interval measurement | A | B |
+|---|---:|---:|
+| Intervals | 201 | 201 |
+| Late | 198 | 2 |
+| Total interval us | 13296599 | 6740063 |
+| Effective FPS | 15.1166 | 29.8217 |
+| Total render us | 4449164 | 4260605 |
+| Clear skips / replay submits | 201 / 0 | 201 / 0 |
+
+Ordinary (nonretained, nonreplay, nondirect) windows: A 10478 intervals / 393993623 us / 2608 late; B 9158 / 306306003 us / 10 late. Effective FPS 26.59 / 29.90 respectively. Source: Build_A_lagi(1).log lines 9872–9979 and Build_B_lagi(1).log 7178–7292 for retained windows; all BattleVfxWindow records for ordinary intervals. Rate = sum(intervals)*1e6/sum(intervalTotalUs), not mean instantaneous FPS. Prior production references: 12cc634 replay 21.826 FPS; cd3088d direct 24.892 FPS; B 29.822 FPS (~19.8% above cd3088d). A is an intentionally expensive diagnostic control, not a production baseline. Both startup probes PASS all four 522240-pixel phases, zero mismatches, directEligible=1.
+
+A stage 15120: 1950480 compared blocks, 10702 scoped stages/full stages, 40992 actual changed, 0 uncovered, bg mismatch 0. B stage 13680: 591204 compared, 1173516 skipped; 9316 partial of 9395 scoped stages, 79 scoped full, 36773 observed changed, 0 observed uncovered, no latch. B partial scans cannot see all untracked writes. Verification mode remains available; periodic reference scans cannot detect a transient write that reverted between scans. Preserve scope admission and fallback, no expansion beyond reviewed battle producers.
+
+Next: promote validated feature switches while retaining diagnostic/reference options, startup probe gate, scope boundaries and periodic full scans; explicitly retain the test flags for the next hardware run. Integration acceptance requires E021/E022/Camp and retained history lifecycle; future evolution owners require authored integration, not scene-specific renderer patches. See VDP1_RETAINED_COLOR_PROBE.md and VDP2_INCREMENTAL_SNAPSHOT_COPY.md.
