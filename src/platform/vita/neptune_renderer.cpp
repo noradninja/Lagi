@@ -2046,6 +2046,9 @@ static void drawViewerModeOverlay(
 
 // Forward declarations used by the decoded title cache helpers below.
 static void* probeCdramAlloc(unsigned int size, unsigned int attribs, SceUID* uid);
+#if LAGI_VDP1_RETAIN_COLOR_PROBE
+static void runVdp1RetainedColorProbe();
+#endif
 static void* probeGpuAlloc(
     unsigned int size,
     unsigned int attribs,
@@ -12819,6 +12822,10 @@ void show_game_presentation()
 
     g_probeScenePassed = true;
     status("[PASS] GXM END SCENE", 0xFF80E0FFu);
+#if LAGI_VDP1_RETAIN_COLOR_PROBE
+    // No live presentation/history yet; probe owns all of its surfaces.
+    runVdp1RetainedColorProbe();
+#endif
 
     // Basic Wing is retained only as an optional renderer regression path.
     // Native 0.040 boot can enter the title movie before that debug asset has
@@ -16344,6 +16351,9 @@ static void drawSceneVdp2Background()
 }
 
 #include "neptune_sprite_composite.inc"
+#if LAGI_VDP1_RETAIN_COLOR_PROBE
+#include "neptune_vdp1_retain_color_probe.inc"
+#endif
 #include "neptune_scene_nbg0.inc"
 
 static bool renderMovieFrame()
