@@ -1,4 +1,4 @@
-# Generate the actual adapted node/traversal body from the checked-out Azel
+# Generate the actual adapted blend/node/traversal body from the checked-out Azel
 # source. Run with cmake -DAZEL_SOURCE=<dragonMorphing.cpp> -DOUTPUT=<inc> -P ...
 if(NOT DEFINED AZEL_SOURCE OR NOT DEFINED OUTPUT)
   message(FATAL_ERROR "Provide AZEL_SOURCE and OUTPUT")
@@ -6,7 +6,7 @@ endif()
 include("${CMAKE_CURRENT_LIST_DIR}/../cmake/native_model_mutation.cmake")
 file(READ "${AZEL_SOURCE}" upstream)
 lagi_adapt_native_model_mutation("${upstream}" adapted)
-string(FIND "${adapted}" "static void morphDragonProcessNode(" begin)
+string(FIND "${adapted}" "// 060134cc" begin)
 string(FIND "${adapted}" "// 0600c138" end)
 if(begin LESS 0 OR end LESS begin)
   message(FATAL_ERROR "Native node fixture boundaries changed")
