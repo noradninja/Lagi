@@ -1,4 +1,7 @@
 #include "lagi/platform.h"
+#if LAGI_VDP2_NEON_BLOCK_COMPARE
+#include "lagi/vdp2_block_equal.h"
+#endif
 #include "lagi/vdp1_priority_coverage.h"
 #include "lagi/vdp1_surface_priority_audit.h"
 #include "lagi/ui_lut_palette.h"
@@ -4297,6 +4300,10 @@ void presentation_set_vdp2_background(const FrontendRbg0State& state,
     auto stageStart=measure?sceKernelGetProcessTimeWide():0u;
 #endif
     g_pendingSceneRbg0 = makeRbgGpuState(state);
+#if LAGI_VDP2_NEON_BLOCK_COMPARE
+    static bool compareReported=false;
+    if(!compareReported){compareReported=true;logging::writef("[VDP2BlockCompare] exact=1 backend=%s\n",lagi::vdp2BlockCompareBackend());}
+#endif
 #if LAGI_VDP2_STAGING_TRACE
     if(measure){const auto now=sceKernelGetProcessTimeWide();trace.stateUs+=now-stageStart;stageStart=now;}
 #endif
@@ -4315,8 +4322,14 @@ void presentation_set_vdp2_background(const FrontendRbg0State& state,
         const std::size_t bytes = std::min<std::size_t>(
             kSceneVdp2BlockBytes, kRawVdp2Bytes - offset);
         if (!g_stagedSceneVdp2RawInitialized ||
+#if LAGI_VDP2_NEON_BLOCK_COMPARE
+            !lagi::vdp2BlockEqual(g_stagedSceneVdp2RawShadow + offset,
+                g_pendingSceneVdp2Raw + offset, bytes)
+#else
             std::memcmp(g_stagedSceneVdp2RawShadow + offset,
-                g_pendingSceneVdp2Raw + offset, bytes) != 0) {
+                g_pendingSceneVdp2Raw + offset, bytes) != 0
+#endif
+            ) {
 #if LAGI_VDP2_STAGING_TRACE
             const auto shadowStart=measure?sceKernelGetProcessTimeWide():0u;
 #endif

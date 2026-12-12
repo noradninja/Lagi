@@ -225,6 +225,7 @@ option(LAGI_BATTLE_POSITION_TRACE "Bounded native battle dragon and camera posit
 option(LAGI_BATTLE_MATRIX_TRACE "Sample actual battle dragon draw submission matrix round trips" OFF)
 option(LAGI_NATIVE_VIEW_EXACT_INVERSE "Correct quantized native camera affine removal" OFF)
 option(LAGI_VDP2_STAGING_TRACE "Measure producer VDP2 snapshot copies and generation scan" OFF)
+option(LAGI_VDP2_NEON_BLOCK_COMPARE "Use exact ARM NEON VDP2 block comparison" OFF)
 option(LAGI_VDP1_REPLAY_SKIP_CLEAR "Experimental full-overwrite retained VDP1 scratch clear elision" OFF)
 option(LAGI_AUDIO_DIAGNOSTICS "Enable SCSP/PCM/MPRO traces, audio profiling and DSP captures" OFF)
 option(LAGI_RBG_DECODED_PAGES "Cache native RBG source pages before GPU rotation" ON)
@@ -8564,6 +8565,13 @@ target_compile_definitions(lagi PRIVATE LAGI_BATTLE_POSITION_TRACE=$<BOOL:${LAGI
 target_compile_definitions(lagi PRIVATE LAGI_BATTLE_MATRIX_TRACE=$<BOOL:${LAGI_BATTLE_MATRIX_TRACE}>)
 target_compile_definitions(lagi PRIVATE LAGI_NATIVE_VIEW_EXACT_INVERSE=$<BOOL:${LAGI_NATIVE_VIEW_EXACT_INVERSE}>)
 target_compile_definitions(lagi PRIVATE LAGI_VDP2_STAGING_TRACE=$<BOOL:${LAGI_VDP2_STAGING_TRACE}>)
+target_compile_definitions(lagi PRIVATE LAGI_VDP2_NEON_BLOCK_COMPARE=$<BOOL:${LAGI_VDP2_NEON_BLOCK_COMPARE}>)
+if(LAGI_VDP2_NEON_BLOCK_COMPARE)
+ target_sources(lagi PRIVATE src/platform/vita/vdp2_block_equal.cpp)
+ # Isolate CPU ISA/codegen changes from the rest of Neptune.
+ set_source_files_properties(src/platform/vita/vdp2_block_equal.cpp
+  PROPERTIES COMPILE_OPTIONS "-O3;-mfpu=neon")
+endif()
 target_compile_definitions(lagi PRIVATE LAGI_VDP1_REPLAY_SKIP_CLEAR=$<BOOL:${LAGI_VDP1_REPLAY_SKIP_CLEAR}>)
 target_compile_definitions(lagi PRIVATE LAGI_AUDIO_DIAGNOSTICS=$<BOOL:${LAGI_AUDIO_DIAGNOSTICS}>)
 target_compile_definitions(lagi PRIVATE LAGI_RBG_DECODED_PAGES=$<BOOL:${LAGI_RBG_DECODED_PAGES}>)
