@@ -1784,3 +1784,13 @@ the original instruction anchors, fixed-point/sine literals and call target
 using read-only sector access. It passes on the current US Disc 1 image.
 This is evidence preservation, not execution of the routine or rendered
 environment acceptance. No runtime change is included in this checkpoint.
+
+### E.4.1A — post-E022 Camp return (2026-12-12)
+
+P1.3D device log at b1087b3, lines 10781–10789: E022 owner retires, story flags commit, Camp status 58 is admitted. Camp exit lines 18025–18035: module-manager state 1 enters current=58, next=00, m2=0, mC=0; after normal status exit evaluation next is still 00 and EVT000_1.CPK opens. Lines 18105–18113 and 18163–18171 repeat 00->00. This is an unset successor, not an erroneous explicit request by the movie player.
+
+Read the supplied Disc 1 extracted archive's 1ST_READ.PRG (base 06006000, SHA256 2bb6c2d66ec17fe3e2333009f82cd0df29a5e7ac6c407d84077edeec070671c6). MAIN exit table uses entry address 06027AAC+2*(status-1), target base 06027AA8. Status 58 entry at 06027B5A is 0948, yielding 060283F0, the identical handler as previously implemented 55/56/5A. Verified return service and argument: handler requests WORLD status 4F using 06027110; call literal at 06028508. The original handler does not change story flags or packed destination selection. No new route index or story unlock should be invented.
+
+Azel's supplied source kernel/moduleManager.cpp: exitMenuTaskSub1TaskDrawSub1 lacks case 58. The current Lagi generated-source adapter inserts 55/56/5A but omits 58. With assertions disabled, the missing case leaves next status 00 and the ordinary transition continues into the intro movie. Native setNextGameStatus only queues a destination if none is pending. Restore 58 at the existing common return case, preserving that rule; leave E022 owner admission, Camp exit script, save state, movie playback, WORLD initialization and renderer unchanged. Other unimplemented statuses sharing this native return handler are deliberately not admitted by this checkpoint.
+
+Next: extend the existing world_movie_exit production fixture and disc binding check for 58; verify generated adapter and hardware route. Success means Camp 58->4F, native mode 6 WORLD startup, no movie loop, correct persisted selection and unlocked destinations. Separate graphics coordinate/attachment investigation follows.
