@@ -202,3 +202,4 @@ G41 hardware: 8016ee6, 15120 full-scan stages, 41292 actual changes, zero uncove
 G42 host incremental stage model PASS ASan/UBSan audit OFF and ON, exact source blobs checked. Native integration and timing remain unvalidated.
 
 R1.A/B — defer P1.3C.4 by user request; one-shot opt-in GXM in-place retained RGBA/depth probe on private offscreen surfaces. Full replay remains gameplay reference. Native build and hardware results pending; no performance claim. See [retained color probe](VDP1_RETAINED_COLOR_PROBE.md).
+R1.A/B host pixel oracle fixture PASS with ASan/UBSan, exact repository blobs verified. Native build and hardware probe outstanding.
