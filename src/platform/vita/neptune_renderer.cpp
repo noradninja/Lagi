@@ -4415,7 +4415,7 @@ void presentation_set_vdp2_background(const FrontendRbg0State& state,
     if(incrementalScope)potentialSkipped+=kSceneVdp2BlockCount-audit.touched;
     if(serial<=8 || serial%120==0 || newlyLatched){
         logging::writef("[VDP2Incremental] stage=%llu frame=%u scope=%u verify=%u full=%u compared=%u skipped=%u latched=%u "
-            "fullStages=%llu partialStages=%llu scopedStages=%llu scopedFullStages=%llu totalCompared=%llu totalSkipped=%llu scopedPotentialSkipped=%llu\\n",
+            "fullStages=%llu partialStages=%llu scopedStages=%llu scopedFullStages=%llu totalCompared=%llu totalSkipped=%llu scopedPotentialSkipped=%llu\n",
             serial,static_cast<unsigned>(producerFrame),incrementalScope,unsigned(LAGI_VDP2_INCREMENTAL_VERIFY!=0),unsigned(fullScan),
             kSceneVdp2BlockCount-skippedBlocks,skippedBlocks,unsigned(scanPolicy.latched),
             fullStages,partialStages,scopedStages,scopedFullStages,totalCompared,totalSkipped,potentialSkipped);

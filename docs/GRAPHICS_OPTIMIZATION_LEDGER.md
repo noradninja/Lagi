@@ -199,3 +199,4 @@ G41 — 3C.2 replace per-byte VRAM audit pointer intersections with inline scala
 Host scalar differential fixture exact blobs verified; ASan/UBSan PASS audit OFF/ON. Native build and hardware pending.
 
 G41 hardware: 8016ee6, 15120 full-scan stages, 41292 actual changes, zero uncovered. User reports stable normal combat 30 FPS and resolved sporadic drops; morph ~20 FPS. E022/Camp N/T. G42 — opt-in scoped incremental comparison, verification ON default and full snapshot copies retained. Periodic full reference check/latch in performance experiment only; measure actually skipped blocks and retained timing. No measured speedup yet. See VDP2_DIRTY_WRITE_AUDIT.md for scope and risks.
+G42 host incremental stage model PASS ASan/UBSan audit OFF and ON, exact source blobs checked. Native integration and timing remain unvalidated.
