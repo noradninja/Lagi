@@ -206,3 +206,4 @@ R1.A/B host pixel oracle fixture PASS with ASan/UBSan, exact repository blobs ve
 
 R1.A/B hardware PASS: all four 522240-pixel phases exact RGBA, independent depth proven. R1.C/D — optional scene-independent direct retained-bank transaction, no scratch clear/replay/descriptor exchange; receipt and GPU retirement preserved. Native build and morph benchmark pending. Phase 4 remains deferred.
 R1 reusable native retention owner registration: scene-independent service and renderer; only existing authored growth producer activated. Future evolution adapters reuse service, not renderer patches.
+R1.C/D host history and publication fixtures PASS ASan/UBSan, all seven source hashes matched, including 65536 raw flag combinations. Native build and R1.E hardware acceptance pending.
