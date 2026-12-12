@@ -192,3 +192,5 @@ G38 hardware acceptance — KEEP optional NEON comparator: 6eb039b device marker
 G39 — P1.3C.3B.3B DIAGNOSTIC design audit: [VDP2 write boundaries](VDP2_DIRTY_WRITE_AUDIT.md), concrete bypasses confirmed, generated/indirect coverage incomplete. Next 3C full-scan candidate verification only; no performance claim or comparison bypass. Preserve timing and ownership.
 
 G40 — 3C candidate dirty tracking instrumentation, default OFF; full scan truth remains. No performance claim; exact host fixture PASS ASan/UBSan with audit OFF and ON, native build and hardware validation pending. See [audit](VDP2_DIRTY_WRITE_AUDIT.md).
+
+G40 hardware / 3C.1 — a838065 visual 8/8 PASS, cinematic/Camp N/T; 1424 uncovered of 43175 changes through 15960 stages, all CRAM block 128. First miss during normal BTL_A5 subbattle entry; direct 96-byte palette animation writer instrumented. User reports sporadic combat/cinematic drops; causality not established. Full scan retained; revalidate after hot-path optimization.

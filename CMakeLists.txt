@@ -4638,6 +4638,20 @@ string(REPLACE "${weak_weight_anchor}"
    "u16 charColor = pTrail->m14_vdp1Param + readSaturnU16(config + 0x08);"
    source_text "${source_text}")
  elseif(relative_path STREQUAL "battle/BTL_A5/BTL_A5_env.cpp" AND LAGI_BATTLE_NATIVE_BUILD)
+  # P1.3C.3B.3C.1: mark actual direct palette write, not palette reads.
+  set(a5_dirty_palette_old [=[        u8* cram = getVdp2Cram(0xC00);
+        for (int i = 0; i < 48; i++)
+            WRITE_BE_U16(cram + i * 2, pThis->m0_palette[i]);]=])
+  set(a5_dirty_palette_new [=[        u8* cram = getVdp2Cram(0xC00);
+        for (int i = 0; i < 48; i++)
+            WRITE_BE_U16(cram + i * 2, pThis->m0_palette[i]);
+        lagi::vdp2_dirty::markDestination(cram, 48 * 2);]=])
+  string(FIND "${source_text}" "${a5_dirty_palette_old}" a5_dirty_palette_position)
+  if(a5_dirty_palette_position LESS 0)
+   message(FATAL_ERROR "Garil battle direct palette writer changed")
+  endif()
+  string(REPLACE "${a5_dirty_palette_old}" "${a5_dirty_palette_new}" source_text "${source_text}")
+  string(PREPEND source_text "#include \"lagi/vdp2_dirty_audit.h\"\n")
   set(a5_environment_path "${CMAKE_CURRENT_SOURCE_DIR}/src/integration/lagi_garil_battle_environment.inc")
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${a5_environment_path}")
   file(READ "${a5_environment_path}" a5_environment_source)
