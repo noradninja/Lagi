@@ -17,7 +17,7 @@ u16 readSaturnU16(sSaturnPtr p){
  return u16(p.offset-0x6000+0xa00);
 }
 s16 readSaturnS16(sSaturnPtr p){
- switch(p.offset){case 0x5bf7:return 10;case 0x5bfb:return 20;case 0x5bff:return 30;case 0x5c03:return 40;default:assert(false);return 0;}
+ switch(p.offset){case 0x5bf7:return -160;case 0x5bfb:return 20;case 0x5bff:return -176;case 0x5c03:return 40;default:assert(false);return 0;}
 }
 struct Command {u16 m0_CMDCTRL,m4_CMDPMOD,m6_CMDCOLR,m8_CMDSRCA,mA_CMDSIZE;s16 mC_CMDXA,mE_CMDYA;};
 struct Packet {u16 m4_bucketTypes;Command* m6_vdp1EA;};
@@ -26,9 +26,10 @@ struct {struct {Command* m0_currentVdp1WriteEA=commands.data();Packet* m20_pCurr
 struct Fixed {int n;int asS32()const{return n;}};
 Fixed MTH_Mul(int a,int b){return {int((std::int64_t(a)*b)>>16)};}
 int anchored=0;
+s16 expectedOrigin=-176;
 void lagiAnchorVdp1CommandLeft(const void* command,s16 origin){
  assert(command==&commands[graphicEngineStatus.m14_vdp1Context[0].mC]);
- assert(origin==10);++anchored;
+ assert(origin==expectedOrigin);++anchored;
 }
 #include "lagi/world_map_panels_draw.h"
 #include "production.inc"
@@ -44,13 +45,13 @@ int main(){
  mainGameState.bitField[5]=1;mainGameState.bitField[4]=8;
  draw_map_panels(s,{1},&owner,true);
  assert(s.slide==94&&s.frame==0&&s.direction==1);
- assert(anchored==1);
+ assert(anchored==2);
  assert(commands[0].m0_CMDCTRL==0x1000&&commands[0].m4_CMDPMOD==0xa0);
  assert(commands[0].m6_CMDCOLR==0x2200&&commands[1].m6_CMDCOLR==0x2300);
  assert(commands[0].m8_CMDSRCA==0x1a00&&commands[1].m8_CMDSRCA==0x1b00);
  assert(commands[0].mA_CMDSIZE==0x110&&commands[1].mA_CMDSIZE==0x210);
- assert(commands[0].mC_CMDXA==10&&commands[0].mE_CMDYA==-114);
- assert(commands[1].mC_CMDXA==-64&&commands[1].mE_CMDYA==-40);
+ assert(commands[0].mC_CMDXA==-160&&commands[0].mE_CMDYA==-114);
+ assert(commands[1].mC_CMDXA==-270&&commands[1].mE_CMDYA==-40);
  assert(packets[0].m4_bucketTypes==3&&packets[1].m6_vdp1EA==&commands[1]);
  s.selected=0;s.frame=9;draw_map_panels(s,{1},&owner,false);
  assert(s.slide==96&&s.frame==10&&commands[2].m8_CMDSRCA==0x1a14);
@@ -58,6 +59,14 @@ int main(){
  assert(graphicEngineStatus.m14_vdp1Context[0].mC==6);
  mainGameState.bitField[9]=0x10;mainGameState.bitField[12]=0x40;
  draw_map_panels(s,{1},&owner,true);assert(graphicEngineStatus.m14_vdp1Context[0].mC==6);
- assert(anchored==3);
+ assert(anchored==6);
+ // Panel 0 alone anchors at its own authored left edge.
+ mainGameState.bitField[9]=0;mainGameState.bitField[12]=0;mainGameState.bitField[4]=0;
+ expectedOrigin=-160;draw_map_panels(s,{1},&owner,true);
+ assert(anchored==7 && commands[6].mC_CMDXA==-160);
+ // Panel 1 alone also anchors, including its horizontal slide.
+ mainGameState.bitField[9]=0x10;mainGameState.bitField[4]=8;
+ expectedOrigin=-176;draw_map_panels(s,{1},&owner,true);
+ assert(anchored==8 && commands[7].mC_CMDXA==-176-s.slide);
  puts("PASS production WORLD panel descriptors, source offsets, placement/slide, depth packets, pulse wrap and story hiding; no GPU pixels");
 }

@@ -10,6 +10,11 @@ void draw_map_panels(MapPanels& s,sSaturnPtr program,s_workAreaCopy* owner,bool 
     // ordinary/fleet bit 0. Keep the original offscreen motion, not a fade.
     s.slide=ordinaryMap?std::max(s.slide-2,0):std::min(s.slide+2,96);
     auto& context=graphicEngineStatus.m14_vdp1Context[0];
+    // Both WORLD panels are one left-edge presentation group. Panel 1
+    // begins at -176 and panel 0 at -160; preserve that relative placement
+    // if both are visible, including the native horizontal slide of panel 1.
+    const s16 groupLeft=readSaturnS16(program+
+        (map_panel_variant(mainGameState.bitField,1)>=0 ? 0x5BFE : 0x5BF6));
     for(unsigned panel=0;panel<2;++panel) {
         if(map_panel_variant(mainGameState.bitField,panel)<0) continue;
         int frame=0;
@@ -28,7 +33,7 @@ void draw_map_panels(MapPanels& s,sSaturnPtr program,s_workAreaCopy* owner,bool 
         cmd.mA_CMDSIZE=readSaturnU16(program+0x5BF0+panel*2);
         cmd.mC_CMDXA=s16(u32(s32(readSaturnS16(placement+2)))-(panel?u32(s.slide):0u));
         cmd.mE_CMDYA=s16(0u-u32(s32(readSaturnS16(placement+6)))-(panel?0u:u32(s.slide)));
-        if(panel==0)lagiAnchorVdp1CommandLeft(&cmd,readSaturnS16(placement+2));
+        lagiAnchorVdp1CommandLeft(&cmd,groupLeft);
         context.m20_pCurrentVdp1Packet->m4_bucketTypes=u16(MTH_Mul(
             0x199,graphicEngineStatus.m405C.m38_oneOverFarClip).asS32());
         context.m20_pCurrentVdp1Packet->m6_vdp1EA=&cmd;
