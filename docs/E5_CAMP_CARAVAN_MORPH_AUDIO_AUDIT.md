@@ -608,3 +608,117 @@ Caravan under an explicit development admission gate only when
 its reachable startup callbacks are ready. Retain validated Ruins,
 Above Excavation, Excavation, Camp and morph audio as regression
 checks for the eventual hardware build.
+
+## E.5B.1A — Shared automatic walk, camera and time-of-day lighting
+
+f65ecbf resolves the last missing address in the previous 41-signature
+Caravan static closure. CARA06070CC6 is the same native automatic-walk
+routine already used in Ruins/Excavation/Camp. All 0xF2 bytes including
+the function's local literals match the corresponding routines:
+RUIN0605762A, EXCA0605856E, CAMP0606CC0E, ZOAH06098FEA, SEEK06070D3A.
+The three CARA call sites are 06056AFC, 06056BDC and 06056DFC.
+Bind directly to existing town/town.cpp setupAutoWalk; no change to
+shared movement or collision behavior. Static address coverage is
+now 41/41 for the previously enumerated roots, not 41 verified
+complete implementations.
+
+CARA06070738 and ZOAH06098A5C have identical 0x3C instruction
+sequences. Both write fixed position and angular limits to main
+logic E4/F0/F8, zero DC, set mode1, then tail-call the common
+camera dispatcher (relocated literal CARA0606EF84/ZOAH060972A8).
+CARA06075CDA and ZOAH0609DFFE have identical 0x48 setup instruction
+sequences. Four relocated helpers CARA06075F50/76228/760DA/76284
+match Zoah counterparts by 0x300-byte comparisons at each address;
+literal relocations are +28324. Seven statically identified
+CARA setup calls reference authored 0x60-byte time-of-day tables
+06083074, 060830D4, 06083134, 06083194, 060831F4, 06083254.
+
+Move the existing pinned Azel setupCameraModeFixed body to generated
+townMainLogic.cpp and the existing zoahCamera_update, zoahCamera_draw
+and setupZoahCamera bodies to generated townCamera.cpp via
+cmake/native_town_camera_services.cmake. The adapter also removes
+those bodies from a future generated Zoah consumer to avoid duplicate
+definitions. Names and existing C++ function semantics retained;
+no new alternate camera or lighting controller, no entire Zoah
+overlay admission, no modifications to extern/Azel. Source extraction
+has unique function-body guards. The current mode1 controller remains
+authoritative. Mode2 recovery still separate; no evidence this
+fixed-camera setup requires mode2. Return registers of the original
+fixed-camera tail call have not been independently reconciled with
+the upstream C++ dummy return.
+
+Important remaining shared renderer boundary: the interpolated
+lighting draw uses generateMasterLightFalloffMapInterpolated, which
+writes the native 32xRGB lightFalloffMap directly, whereas
+lagi_render_bridge.cpp capture_native_light currently captures
+lightSetup.falloff[0..2]. Those fields are updated by
+generateLightFalloffMap, not the interpolated generator. Before
+admitting the time-interpolated lighting path, audit Neptune's
+light-state identity and falloff evaluation for exact table support.
+Do not approximate the interpolated state with stale static RGB
+anchors or add a Caravan-specific shader. Preserve the G.45 material
+lifetime separation and previous Ruins/Excavation/Camp lighting.
+
+Host verification: CMake3.31.6 generated-source fixture passed on
+exact upstream files from the user archive (Git blobs Zoah
+9548d78e1b38fc9359d689fb4378dd65c4100e9a, townCamera
+079aa3b0a8d4acf5b28ae7e1c9d1a98162c0af44, townMainLogic
+cc4ff2e5ce10ae1ef1d2c0f86d0a42d489c66886, CARA
+aaeb34ae00f46363b7a7a4aaef1fdce28e1578ac). Verified body ownership
+and removal, all three new shared CARA bindings, and disc comparison
+fixture tests/native_caravan_camera_disc_test.py. Committed new/
+updated adapter and test blobs match tested local files. No full
+Vita translation-unit compile or camera hardware acceptance yet.
+
+## E.5B.1B — Caravan background timer and typed owner
+
+83023fc replaces native-offset writes to a polymorphic C++ object
+with typed fields, preserves the existing rotation-plane task, and
+uses existing linked-task lookup and typed-disposal services.
+CARA0606E8A8: call0607150C, add1 at0606E8CA, store at task+44,
+store duration at+40. The former upstream translation set +44 to
+constant1. Original 0606E2A8 Update uses previous remaining EPK
+half-position minus current, or one when the cutscene is done,
+and disables BGON bit0 when timer expires. Existing native update
+body is retained; only initialization is corrected. A missing,
+unlinked or finishing host task cannot change the background or
+receive writes. Delete clears the pointer only if it owns the
+current task. Register disposer with existing task system. Use
+setVdp2VramU16 for line/back color words at 2A400/2A600, following
+the endian contract already applied to Excavation. No change to
+shared rotation/coefficient generation or Neptune shaders.
+
+CMake standalone generation against exact CARA blob PASS.
+Host fixture extracts actual generated enable/Delete and existing
+Update, then compiles with GCC C++20 -O2 -Wall -Wextra -Werror
+ASan/UBSan. PASS: correct remaining-position+1 baseline, paused
+cutscene frame, multi-frame advance, post-cutscene countdown,
+expiry with other BGON bits preserved, missing/finished/unlinked
+owner, replacement and deletion. Fixture mocks VDP2 registers
+and EPK position, not actual Vita scheduler or VDP2 output.
+Adapter and fixture/test blobs matched the tested files.
+
+## E.5B.1C — Next native timed cutscene callback (trace only)
+
+CARA060541F4 calls background timer(50), then 06054200 calls
+060710C6(06082BB8) before subsequent cutscene timing operations.
+Original 060710C6 checks townIsCutsceneDone, creates a draw task
+under townVar0 (native owner at06052654), definition06086748
+[0,0,06070F28,0], work area size0x10. Initializes +0 to
+townGetCutsceneHalfPosition()+1, +4/+8 to0, +C to descriptor.
+Draw begins with the same remaining-position delta convention,
+but it processes timed descriptor entries and branches into
+additional presentation work. 06082BB8 begins with 00400000,
+06082B30, then more command data. This is not just a sleep/wait
+task: recover its command/VDP1/VDP2 behavior and use existing
+cutscene and renderer services; do not replace with a no-op or
+wall-clock timer. No implementation of this callback yet.
+
+Remaining admission blockers: shared interpolated falloff snapshot,
+mode2 producer/semantics if reachable, actual point-light selector
+contract, timed cutscene descriptor, small entity initialization,
+NPC target motion/draw modes/attachments and ownership, native
+source compile/link, and status57 owner/return integration. The
+Caravan overlay is still excluded from active dispatch. No new
+hardware gate or user rebuild requested; existing main remains
+bf05a30.
