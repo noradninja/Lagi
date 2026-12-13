@@ -1093,6 +1093,17 @@ function(lagi_prepare_upstream_azel_source relative_path out_var)
   include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_morph_menu.cmake")
   lagi_adapt_native_morph_menu("${source_text}" source_text)
  endif()
+ if(relative_path STREQUAL "town/townMainLogic.cpp" OR
+    relative_path STREQUAL "town/townCamera.cpp" OR
+    relative_path STREQUAL "town/zoah/twn_zoah.cpp")
+  set(shared_town_camera_source "${LAGI_AZEL_SOURCE_ROOT}/town/zoah/twn_zoah.cpp")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+   "${shared_town_camera_source}"
+   "${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_town_camera_services.cmake")
+  file(READ "${shared_town_camera_source}" shared_town_camera_text)
+  include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_town_camera_services.cmake")
+  lagi_adapt_town_camera_services("${relative_path}" "${source_text}" "${shared_town_camera_text}" source_text)
+ endif()
  if(relative_path STREQUAL "town/cara/twn_cara.cpp")
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_caravan_shared.cmake")
   include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_caravan_shared.cmake")

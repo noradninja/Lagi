@@ -6,6 +6,7 @@ file(READ "${AZEL_CARAVAN_SOURCE}" original)
 lagi_adapt_caravan_shared("${original}" generated)
 foreach(binding IN ITEMS
  "0x06070a14] = {&setupCameraUpdateForCurrentMode"
+ "0x06070cc6] = {&setupAutoWalk"
  "0x06075b96] = {&toggleDayNight")
  string(FIND "${generated}" "${binding}" pos)
  if(pos LESS 0)

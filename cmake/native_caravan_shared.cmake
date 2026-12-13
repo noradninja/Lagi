@@ -11,12 +11,14 @@ function(lagi_adapt_caravan_shared input output)
  math(EXPR tail "${pos}+${size}")
  string(SUBSTRING "${text}" ${tail} -1 rest)
  string(FIND "${rest}" "${anchor}" duplicate)
- if(NOT duplicate LESS 0 OR text MATCHES "0x06070a14|0x06075b96")
+ if(NOT duplicate LESS 0 OR text MATCHES "0x06070a14|0x06075b96|0x06070cc6")
   message(FATAL_ERROR "Caravan shared callback binding is ambiguous")
  endif()
  string(REPLACE "${anchor}" [=[        overlayScriptFunctions.m_zeroArg[0x06070a0a] = {&disableCameraUpdate, "disableCameraUpdate"};
         // CARA06070A14 -> 0606EF84, same dispatcher as CAMP0606C95C.
         overlayScriptFunctions.m_zeroArg[0x06070a14] = {&setupCameraUpdateForCurrentMode, "setupCameraUpdateForCurrentMode"};
+        // CARA06070CC6 is identical to RUIN/EXCA/CAMP automatic walk.
+        overlayScriptFunctions.m_zeroArg[0x06070cc6] = {&setupAutoWalk, "setupAutoWalk"};
         // Same native day/night body as RUIN, EXCA and CAMP.
         overlayScriptFunctions.m_zeroArg[0x06075b96] = {&toggleDayNight, "toggleDayNight"};]=] text "${text}")
  set(${output} "${text}" PARENT_SCOPE)
