@@ -78,6 +78,41 @@ static void begin_azel_vdp1_frame()
     ctx.m10 = ctx.m14[0].begin();
 }
 
+// G.45C.0B: establish whether the canonical native palette changes at
+// scene transitions, before Neptune consumes the published frame. Sample
+// only transition boundaries, not every interactive morph update.
+static void trace_dragon_palette_boundary()
+{
+    static int previousMode=-999,previousStatus=-1,previousOriginX=-1;
+    static unsigned remaining=0,reports=0;
+    std::int16_t originX=176,originY=112;
+    lagi::scene_bridge::capture_local_coordinates(originX,originY);
+    const int mode=gGameStatus.m0_gameMode,status=gGameStatus.m4_gameStatus;
+    if(mode!=previousMode || status!=previousStatus || originX!=previousOriginX) {
+        remaining=3;
+        previousMode=mode;previousStatus=status;previousOriginX=originX;
+    }
+    if(!remaining || reports>=120 || !gDragonState)return;
+    --remaining;
+    const auto level=unsigned(mainGameState.gameStats.m1_dragonLevel);
+    if(level>=gDragonMorphDataPerLevel.size())return;
+    const auto& morph=gDragonMorphDataPerLevel[level];
+    const auto start=0x12000u+unsigned(morph.m_m8[0].m6_textureOffset)*8u;
+    if(!morph.m0_numMCBEntries || start>=0x80000u ||
+        morph.m0_numMCBEntries>(0x80000u-start)/32u)return;
+    const auto size=morph.m0_numMCBEntries*32u;
+    const auto* bytes=getVdp1Pointer(0x25C00000u+start);
+    if(!bytes)return;
+    std::uint32_t hash=2166136261u;
+    for(unsigned i=0;i<size;++i) {hash^=bytes[i];hash*=16777619u;}
+    ++reports;
+    lagi::platform::logging::writef(
+        "[DragonPaletteBoundary] mode=%d status=%02X previous=%02X origin=%d,%d level=%u cursor=%d,%d range=%05X+%u hash=%08X epoch=%llu\n",
+        mode,unsigned(status),unsigned(gGameStatus.m6_previousGameStatus),int(originX),int(originY),level,
+        int(mainGameState.gameStats.m1A_dragonCursorX),int(mainGameState.gameStats.m1C_dragonCursorY),
+        start,size,hash,static_cast<unsigned long long>(lagi::azel_bridge::native_texture_write_epoch()));
+}
+
 static void capture_azel_vdp1_frontend_commands()
 {
     auto& ctx = graphicEngineStatus.m14_vdp1Context[0];
@@ -606,6 +641,7 @@ void runtime_frame()
 #if LAGI_BATTLE_VFX_TRACE && LAGI_BATTLE_BUILD_EXECUTE_A3
     traceCaptureStart=sceKernelGetProcessTimeWide();
 #endif
+    trace_dragon_palette_boundary();
     capture_azel_vdp1_frontend_commands();
 #if LAGI_BATTLE_VFX_TRACE && LAGI_BATTLE_BUILD_EXECUTE_A3
     traceCaptureEnd=sceKernelGetProcessTimeWide();
