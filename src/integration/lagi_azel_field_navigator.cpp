@@ -4,25 +4,48 @@
 #include "field/fieldRadar.h"
 #include "field/field_a3/o_fld_a3.h"
 #include "kernel/dialogTask.h"
+#include "lagi/navigator_overlay_view.h"
 #include <memory>
 #include <unordered_map>
 
 void dispatchTutorialMultiChoiceSub1();
 
+namespace {
+sSaturnMemoryFile* activeNavigatorOverlay()
+{
+    auto* task=getFieldTaskPtr();
+    if(!task || !task->m8_pSubFieldData) return nullptr;
+    auto* scripts=task->m8_pSubFieldData->m34C_ptrToE;
+    // ReadScripts retains each pointer's originating memory file. In
+    // particular FLD_A5 and FLD_A3 both map at 06054000.
+    return scripts && scripts->m0_pScripts ? scripts->m0_pScripts[0].m_file : nullptr;
+}
+lagi::NavigatorOverlayView navigatorView(sSaturnMemoryFile* file)
+{
+    return file ? lagi::NavigatorOverlayView{file->m_data,file->m_dataSize,file->m_base}
+                : lagi::NavigatorOverlayView{};
+}
+}
+
 const char* lagiFieldNavigatorText(u32 address)
 {
-    if (!address) return "";
-    assert(gFLD_A3 && address >= gFLD_A3->m_base &&
-           address - gFLD_A3->m_base < gFLD_A3->m_dataSize);
-    return reinterpret_cast<const char*>(getSaturnPtr(gFLD_A3->getSaturnPtr(address)));
+    const auto view=navigatorView(activeNavigatorOverlay());
+    const auto* text=view.text(address);
+    if(!text && address) {
+        static unsigned reports=0;
+        if(reports++<8) PDS_Log("[NavigatorText] invalid EA=%08X in active field overlay\n",address);
+    }
+    return text?text:"";
 }
 
 u32 lagiFieldNavigatorDefaultTextEA()
 {
-    // Native reads script slot 0 at 06095A28, rounds its payload up to a word,
-    // then reads its first string EA. Do not substitute an English literal.
-    const u32 script = readSaturnU32(gFLD_A3->getSaturnPtr(0x06095a28));
-    return readSaturnU32(gFLD_A3->getSaturnPtr((script + 3u) & ~3u));
+    auto* file=activeNavigatorOverlay();
+    if(!file)return 0;
+    // These are the original overlay-specific default-choice script tables.
+    // The pointer/string decoding itself is shared with every field.
+    const auto table=lagi::navigatorDefaultTable(file->m_name);
+    return navigatorView(file).defaultText(table);
 }
 
 namespace {
