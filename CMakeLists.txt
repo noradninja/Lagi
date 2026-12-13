@@ -1027,6 +1027,11 @@ set_source_files_properties(
 set(LAGI_AZEL_SOURCE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/extern/Azel/AzelLib")
 set(LAGI_AZEL_GENERATED_ROOT "${CMAKE_CURRENT_BINARY_DIR}/azel_upstream")
 file(MAKE_DIRECTORY "${LAGI_AZEL_GENERATED_ROOT}")
+option(LAGI_BATTLE_HUD_EXTENSIONS "Use approved widescreen battle HUD frame extensions" ON)
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/battle_hud_extensions.cmake")
+if(LAGI_BATTLE_HUD_EXTENSIONS)
+ lagi_generate_battle_hud_art("${CMAKE_CURRENT_SOURCE_DIR}/assets/battle_hud" "${LAGI_AZEL_GENERATED_ROOT}/lagi_battle_hud_art.h")
+endif()
 
 # Keep the existing stats prefix byte-for-byte stable. Missing Saturn growth
 # fields are appended as a typed extension, shared by every Vita consumer.
@@ -1074,6 +1079,10 @@ function(lagi_prepare_upstream_azel_source relative_path out_var)
 
  file(READ "${input_path}" source_text)
  set(original_text "${source_text}")
+ if(LAGI_BATTLE_HUD_EXTENSIONS AND LAGI_BATTLE_NATIVE_BUILD AND
+    (relative_path STREQUAL "battle/battleHud.cpp" OR relative_path STREQUAL "battle/battleCommandMenu.cpp"))
+  lagi_tag_battle_hud_extension("${relative_path}" "${source_text}" source_text)
+ endif()
  if(relative_path STREQUAL "dragonMorphing.cpp")
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_model_mutation.cmake")
   include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_model_mutation.cmake")
@@ -8740,6 +8749,7 @@ set_source_files_properties(
  PROPERTIES COMPILE_OPTIONS "-O2"
 )
 
+target_compile_definitions(lagi PRIVATE LAGI_BATTLE_HUD_EXTENSIONS=$<BOOL:${LAGI_BATTLE_HUD_EXTENSIONS}>)
 target_include_directories(lagi BEFORE PRIVATE "${LAGI_AZEL_GENERATED_ROOT}")
 target_include_directories(lagi PRIVATE include
  "${CMAKE_CURRENT_SOURCE_DIR}/extern/Azel/AzelLib"

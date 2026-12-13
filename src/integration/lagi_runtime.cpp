@@ -47,6 +47,7 @@ namespace lagi::azel {
 static lagi::PlayTimeClock playTimeClock;
 
 static std::array<bool, 1024> radarCommandOwned{};
+static std::array<std::uint8_t, 1024> battleHudExtensionOwned{};
 static std::array<bool, 1024> leftEdgeCommandOwned{};
 static std::array<s16, 1024> leftEdgeCommandOrigin{};
 static std::array<std::array<float, 4>, 1024> worldCommandViewZ{};
@@ -67,6 +68,7 @@ static void begin_azel_vdp1_frame()
     // commands must not inherit a previous background sprite's far depth.
     ++frameIndex;
     radarCommandOwned.fill(false);
+    battleHudExtensionOwned.fill(0);
     leftEdgeCommandOwned.fill(false);
     worldCommandDepthValid.fill(false);
     ctx.m0_currentVdp1WriteEA = mainContextVdp1[0].begin() + 6;
@@ -127,6 +129,8 @@ static void capture_azel_vdp1_frontend_commands()
         ui.cmdSize = cmd->mA_CMDSIZE;
         const auto nativeIndex = static_cast<std::size_t>(cmd - mainContextVdp1[0].begin());
         ui.fieldRadar = nativeIndex < radarCommandOwned.size() && radarCommandOwned[nativeIndex];
+        if(nativeIndex < battleHudExtensionOwned.size())
+            ui.battleHudExtension = battleHudExtensionOwned[nativeIndex];
         ui.leftEdgeAnchored = nativeIndex < leftEdgeCommandOwned.size() && leftEdgeCommandOwned[nativeIndex];
         if(ui.leftEdgeAnchored)ui.leftEdgeOrigin=leftEdgeCommandOrigin[nativeIndex];
         if (nativeIndex < worldCommandDepthValid.size() && worldCommandDepthValid[nativeIndex]) {
@@ -1553,6 +1557,18 @@ void lagiMarkFieldRadarCommands(const void* begin, const void* end)
     for (auto i = (first - base) / sizeof(s_vdp1Command);
          i < (last - base) / sizeof(s_vdp1Command) && i < lagi::azel::radarCommandOwned.size(); ++i)
         lagi::azel::radarCommandOwned[i] = true;
+}
+
+void lagiMarkBattleHudExtension(const void* command, unsigned kind)
+{
+    if(kind<1 || kind>2)return;
+    const auto base=reinterpret_cast<std::uintptr_t>(mainContextVdp1[0].data());
+    const auto address=reinterpret_cast<std::uintptr_t>(command);
+    const auto limit=base+mainContextVdp1[0].size()*sizeof(s_vdp1Command);
+    if(address<base || address>=limit || (address-base)%sizeof(s_vdp1Command))return;
+    const auto index=(address-base)/sizeof(s_vdp1Command);
+    if(index<lagi::azel::battleHudExtensionOwned.size())
+        lagi::azel::battleHudExtensionOwned[index]=static_cast<std::uint8_t>(kind);
 }
 
 void lagiAnchorVdp1CommandLeft(const void* command, s16 nativeLeft)

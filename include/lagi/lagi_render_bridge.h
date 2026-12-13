@@ -100,6 +100,8 @@ struct Vdp1UiCommand {
     std::uint16_t nativeSortKey = 0;
     bool hasNativeSortKey = false;
     bool fieldRadar = false;
+    // 1=upper decoration, 2=lower connector; explicit native HUD draw tag.
+    std::uint8_t battleHudExtension = 0;
     bool leftEdgeAnchored = false;
     std::int16_t leftEdgeOrigin = 0;
     std::int16_t xa = 0, ya = 0;

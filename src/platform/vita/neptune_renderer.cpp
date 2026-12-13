@@ -48,6 +48,10 @@
 #include "lagi/motion_cadence.h"
 #endif
 #include "lagi/frontend_font.h"
+#include "lagi/battle_hud_extensions.h"
+#if LAGI_BATTLE_HUD_EXTENSIONS
+#include "lagi_battle_hud_art.h"
+#endif
 #include "lagi/menu_backing_cache.h"
 #ifndef LAGI_MENU_BACKING_CACHE
 #define LAGI_MENU_BACKING_CACHE 0
@@ -1118,6 +1122,8 @@ struct Vdp1UiTextureCacheEntry {
 };
 static std::vector<Vdp1UiTextureCacheEntry> g_vdp1UiTextureCache;
 static lagi::UiTextureCacheIndex g_vdp1UiTextureIndex;
+// Replacement and original descriptors deliberately have separate cache keys.
+static lagi::UiTextureCacheIndex g_battleHudExtensionTextureIndex;
 static lagi::UiSpriteProfile g_profileSprites;
 static SceUID g_vdp1UiVertexUid = -1;
 static SceUID g_vdp1UiIndexUid = -1;
@@ -5507,7 +5513,8 @@ static bool decodeLiveVdp1Texture(const azel::SaturnPolygonRecord& record,
     azel::DecodedMode1Texture& out, const unsigned char* textureMemory = nullptr);
 
 static GpuMode1Texture* findOrUploadVdp1UiTexture(
-    const azel_bridge::Vdp1UiCommand& command)
+    const azel_bridge::Vdp1UiCommand& command,
+    const lagi::BattleHudExtension* extension=nullptr)
 {
     const unsigned paletteMode=(static_cast<unsigned>(command.cmdPmod)>>3)&7u;
     lagi::UiLutPalette palette{};
@@ -5521,8 +5528,9 @@ static GpuMode1Texture* findOrUploadVdp1UiTexture(
     Vdp1UiTextureCacheEntry* refreshEntry=nullptr;
     const auto cacheKey=lagi::ui_texture_key(command.cmdPmod,command.cmdColr,
         command.cmdSrca,command.cmdSize);
+    auto& textureIndex=extension?g_battleHudExtensionTextureIndex:g_vdp1UiTextureIndex;
     std::size_t cacheIndex=0;
-    if (g_vdp1UiTextureIndex.find(cacheKey,cacheIndex)) {
+    if (textureIndex.find(cacheKey,cacheIndex)) {
         auto& entry=g_vdp1UiTextureCache[cacheIndex];
         if (!entry.contentsDirty && (!hasPalette || (entry.hasPalette && entry.palette==palette))) {
             ++g_profileSprites.cacheHits;
@@ -5543,10 +5551,9 @@ static GpuMode1Texture* findOrUploadVdp1UiTexture(
     // Geometry type does not change the texture encoding.
     if ((commandType == 0u || commandType == 1u || commandType == 2u) &&
         colorMode <= 5u) {
-        const unsigned int width =
-            ((static_cast<unsigned int>(command.cmdSize) >> 8) & 0x3Fu) * 8u;
-        const unsigned int height =
-            static_cast<unsigned int>(command.cmdSize) & 0xFFu;
+        const unsigned int size=extension?extension->size:command.cmdSize;
+        const unsigned int width = ((size >> 8) & 0x3Fu) * 8u;
+        const unsigned int height = size & 0xFFu;
         if (!width || !height)
             return nullptr;
 
@@ -5554,10 +5561,11 @@ static GpuMode1Texture* findOrUploadVdp1UiTexture(
             : width * height * (colorMode == 5u ? 2u : 1u);
         const unsigned int texAddress =
             static_cast<unsigned int>(command.cmdSrca) << 3;
-        if (texAddress + texBytes > 0x80000u)
+        if (extension ? (colorMode!=1u || texBytes!=extension->bytes)
+                      : (texAddress + texBytes > 0x80000u))
             return nullptr;
 
-        const unsigned char* const src =
+        const unsigned char* const src = extension ? extension->pixels :
             getVdp1Pointer(0x25C00000u + texAddress);
         if (!src)
             return nullptr;
@@ -5566,7 +5574,7 @@ static GpuMode1Texture* findOrUploadVdp1UiTexture(
         decoded.cmdPmod = command.cmdPmod;
         decoded.cmdColr = command.cmdColr;
         decoded.cmdSrca = command.cmdSrca;
-        decoded.cmdSize = command.cmdSize;
+        decoded.cmdSize = static_cast<std::uint16_t>(size);
         decoded.width = width;
         decoded.height = height;
         decoded.rgba.assign(width * height, 0u);
@@ -5758,7 +5766,7 @@ static GpuMode1Texture* findOrUploadVdp1UiTexture(
         }
 
         g_vdp1UiTextureCache.push_back(std::move(entry));
-        g_vdp1UiTextureIndex.insert(cacheKey,g_vdp1UiTextureCache.size()-1u);
+        textureIndex.insert(cacheKey,g_vdp1UiTextureCache.size()-1u);
         return &g_vdp1UiTextureCache.back().gpu;
     }
 
@@ -5821,7 +5829,7 @@ static GpuMode1Texture* findOrUploadVdp1UiTexture(
         &entry.gpu.texture, SCE_GXM_TEXTURE_FILTER_LINEAR);
 
     g_vdp1UiTextureCache.push_back(std::move(entry));
-    g_vdp1UiTextureIndex.insert(cacheKey,g_vdp1UiTextureCache.size()-1u);
+    textureIndex.insert(cacheKey,g_vdp1UiTextureCache.size()-1u);
     return &g_vdp1UiTextureCache.back().gpu;
 }
 
@@ -5981,7 +5989,8 @@ static void drawPublishedVdp1Ui(
     unsigned int& spriteSlot = sharedSpriteSlot
         ? *sharedSpriteSlot
         : localSpriteSlot;
-    for (const auto& command : commands) {
+    for (const auto& publishedCommand : commands) {
+        auto command=publishedCommand; // presentation-only copy; native command remains unchanged
         if(pass==Vdp1UiPass::FrontendProjected && !command.hasWorldDepth)continue;
         if(pass==Vdp1UiPass::FrontendOverlay && command.hasWorldDepth)continue;
         const bool background = isVdp1BackgroundCommand(command);
@@ -6183,8 +6192,38 @@ static void drawPublishedVdp1Ui(
             command.cmdSrca == 0u)
             continue;
 
-        GpuMode1Texture* texture =
-            findOrUploadVdp1UiTexture(command);
+        GpuMode1Texture* texture=nullptr;
+#if LAGI_BATTLE_HUD_EXTENSIONS
+        // Only two explicitly tagged native draw sites can substitute art.
+        // Retain the centered 4:3 layout; add coverage into the side margin.
+        if (!nativeCanvas && renderAspect>4.0f/3.0f &&
+            !worldDepth && !command.hasWorldDepth && !command.fieldRadar &&
+            !command.leftEdgeAnchored && !command.hasGouraud) {
+            const auto* extension=lagi::battle_hud_art::select(command.battleHudExtension);
+            if(extension && extension->accepts(command)) {
+                const unsigned address=unsigned(command.cmdSrca)*8u;
+                const unsigned originalBytes=extension->originalBytes();
+                if(address+originalBytes<=0x80000u &&
+                    extension->matchesOriginal(getVdp1Pointer(0x25C00000u+address))) {
+                    // Decode replacement with the actual relocated native LUT,
+                    // same PMOD, priority, stochastic filter and texture path.
+                    texture=findOrUploadVdp1UiTexture(command,extension);
+                    if(texture) {
+                        extension->place(command);
+                        static bool reported[2]{};
+                        const unsigned slot=command.battleHudExtension-1u;
+                        if(!reported[slot]) {
+                            reported[slot]=true;
+                            logging::writef("[BattleHudExtension] kind=%u src=%04X size=%04X A=(%d,%d) nativeLut=%04X\\n",
+                                unsigned(command.battleHudExtension),unsigned(command.cmdSrca),
+                                unsigned(command.cmdSize),int(command.xa),int(command.ya),unsigned(command.cmdColr));
+                        }
+                    }
+                }
+            }
+        }
+#endif
+        if(!texture)texture=findOrUploadVdp1UiTexture(command);
         if (!texture) {
             if (uiTraceBudget != 0u) {
                 logging::writef(
