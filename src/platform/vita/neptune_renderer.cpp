@@ -6214,11 +6214,19 @@ static void drawPublishedVdp1Ui(
                         const unsigned slot=command.battleHudExtension-1u;
                         if(!reported[slot]) {
                             reported[slot]=true;
-                            logging::writef("[BattleHudExtension] kind=%u src=%04X size=%04X A=(%d,%d) nativeLut=%04X\\n",
+                            logging::writef("[BattleHudExtension] kind=%u src=%04X size=%04X A=(%d,%d) nativeLut=%04X\n",
                                 unsigned(command.battleHudExtension),unsigned(command.cmdSrca),
                                 unsigned(command.cmdSize),int(command.xa),int(command.ya),unsigned(command.cmdColr));
                         }
                     }
+                }
+            }
+            if(command.battleHudExtension && !texture) {
+                static unsigned rejected=0;
+                if(rejected<4u) {
+                    ++rejected;
+                    logging::writef("[BattleHudExtension] fallback kind=%u src=%04X size=%04X reason=descriptor-source-or-upload\n",
+                        unsigned(command.battleHudExtension),unsigned(command.cmdSrca),unsigned(command.cmdSize));
                 }
             }
         }
