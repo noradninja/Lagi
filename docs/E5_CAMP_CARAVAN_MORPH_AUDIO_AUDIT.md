@@ -314,3 +314,122 @@ semantics and nested interaction scripts still need verification.
 Next audit object record definitions, script reachability/actual
 dialogue and remaining callback semantics; preserve current
 accepted Camp return, rendering and save state.
+
+## G.51B.1 — Worker-owned delivery and retirement fence
+
+ffa5e41 wires the native packet transaction into LagiSCSPWorker. Game-side
+APIs enqueue generation-tagged Begin/Trigger/Update/Release/Restore events
+on the existing SPSC ring, not the evicting pending logical SFX list.
+The worker now peeks the ring head and advances the read index only after
+the event passes its gate; no blocked bank event can be overtaken by a
+later event. Lifecycle enqueue failure publishes a monotonic cancellation
+watermark; a still-pending acquisition can be cancelled on early menu exit.
+The worker aborts the cancelled owner, releases notes/restores volumes and
+ignores its stale events. Only repeated modulation can be skipped under
+command backlog (threshold 16, at most 20 queued after an update).
+No game-thread SCSP access, blocking wait, or new audio render thread.
+
+Rechecked SDDRVS.TSK: 1C02 sets A6=7000; 1C0E..1C20 appends MIDI
+commands with write byte at A6+1840. Main loop 10C2/10C6 compares
+A6+1842 read and A6+1840 write before servicing the mailbox at 10DA.
+2D00 increments the FIFO read byte before executing the MIDI handler;
+the same 68K loop cannot accept a later mailbox command until the
+handler returns. Therefore software queue empty plus 04E0 bit7 clear
+alone is not sufficient. The fence also requires 8840==8842, loader
+idle and initialized core. Trigger waits for the setup packets; normal
+restore and exceptional abort fence later events until drain. A new
+begin, scene bank/fade/stack/cinematic event or ordinary logical
+start replacing physical control4 aborts an outstanding owner first.
+Other ordinary SFX are not deliberately stopped. Before raw
+acquisition, service older pending logical sounds. Snapshot the eight
+ActiveSound volumes and clear the overwritten control4 logical
+identity (no guessed ID or stack replay). Restore resets all eight
+logical volumes to 0080 as MAIN0601B420..0601B448 does. No raw driver
+packet on the game thread.
+
+Admission is based on successful current bank loads, exact authored
+player sequence/tone filenames and locations (DRG_SE/DRG1SE or
+EDGE_SE/EDGE_SE at D000/D500); with battle audio stack enabled require
+both residency identities. Invalidate readiness on bank replacement;
+keep it on native same-sequence no-copy state8. Log lifecycle only
+([MorphAudio] owner=... begin/trigger/release/restore/abort,
+unavailable, retire drain complete), even with detailed diagnostics
+off. No per-frame logging. Unexpected bank incompatibility suppresses
+acquisition rather than writing to an unrelated instrument. Driver
+stall/recovery, actual resident bank and musical behavior still need
+hardware evidence; fence intentionally does not bypass a stuck driver.
+
+Host worker fixture directly includes the committed worker and producer
+.inc files. GCC C++20 -O2 -Wall -Wextra -Werror ASan/UBSan PASS:
+load-wait/cancel, initial program drain, independent mailbox and MIDI
+FIFO waits, bounded repeated modulation, restoration, scene transition,
+critical event overflow, stale generation rejection, immediate reopen,
+ordinary SFX and control4 conflict, unavailable bank. Mocked driver
+and event delivery, not a Vita compile or real SCSP playback. Blob IDs
+matched the tested files.
+
+## G.51B.2 — Native menu callbacks and independent restore task
+
+1b1160f restores the four missing Azel callbacks via
+cmake/native_morph_menu.cmake and lagi_morph_menu_task.inc. The original
+menu_dragon.cpp from the user archive exactly matches pinned Git blob
+046a675b9bebf86d61ed93ade7164b9babb9edcb. CMake 3.31.6 transformation
+fixture PASS on that exact file; anchors must be unique. Preserve
+native draw status 20/30 and the actual gameStats coordinates, not
+physical controller events or renderer state. New sound/restore work
+areas use the existing typed-disposal service; restore task belongs
+to the linked menu graphics owner (m40AC.mC), independent of retiring
+dragon submenu. If owner is missing, unlinked or finishing, request
+restore immediately. Restore task deletion also restores if it has
+not already done so.
+
+Important correction to earlier shorthand "four-draw restore": native
+0601B4FC/4FE initializes countdown to 4; 0601B2C2..2CC decrements and
+returns while result is >=0. Restoration runs on the **fifth** Draw
+callback (4->3->2->1->0->-1). Implemented exactly, with no wall-clock
+delay. Original 0601B420..448 resets ALL eight logical volume entries
+to 0080. Native task fixture extracts the actual transformed task
+declaration then includes the production task body. Host GCC C++20
+-O2 -Wall -Wextra -Werror ASan/UBSan PASS for exact status timing,
+selector inputs, repeated update, release once, fifth callback,
+interrupted restore child and missing/unlinked/finishing owner.
+Re-ran native packet fixture and original disc fixture: PASS.
+Tested/committed new helper and fixture blobs matched. Full native
+Vita build/link and real scheduler/audio/GXM regression checks have
+not been run here.
+
+G.51C hardware gate: use existing accepted Release build flags.
+Check Camp/Valley/Garil loop audible after entry, steady pitch at held
+cursor, vertical pitch variation, horizontal change in balance/timbre,
+slow/rapid motion, clean early exit, repeated reopen, normal submenu
+and Start exit, WORLD re-entry, other SE/BGM levels and battle return.
+Keep G.45 30 FPS and persistent appearance acceptance. Record audio
+or video plus log if possible. Compare to Saturn reference if available.
+Expected lifecycle markers begin->trigger->release->restore->retire
+drain complete for ordinary closure; exceptional abort permitted when
+ownership really changes. An unavailable message, stuck note,
+wrong volume, missing effect or regression is a failure. Do not
+claim audible parity until hardware test. No Caravan admission change.
+
+## E.5A.1 — Camp setup2 direct object factory reconciliation
+
+Read the original seven previously traced registration records directly
+from TWN_CAMP.PRG (base06054000). Each definition pointer at record+4
+matches a factory in the current generated Camp adapter or its pinned
+upstream source. Table includes conditional record BF38, not a claim
+that every object is registered on every visit.
+
+| Record | Resource | Definition | Init / update / draw / delete | Current factory |
+| --- | --- | --- | --- | --- |
+| 0607BE64 | 2 | 06080124 | 0606F1B0 / 0606F1DA / 0 / 0606F210 | createCampParticle |
+| 0607BE8C | 2 | 06080124 | same | createCampParticle |
+| 0607BED8 | 2 | 060800E8 | 0606EC5C / 0606ECC4 / 0 / 0606EDD8 | createExcaEntity |
+| 0607BEB4 | 2 | 0607B2C4 | 06057440 / 06057688 / 0 / 0 | createCampFire |
+| 0607BF08 | 2 | 060800E8 | same as BED8 | createExcaEntity |
+| 0607BF64 | -1 | 0607B24C | 06055440 / 060561CE / 06056328 / 060563F2 | createCampDragon (subtask) |
+| 0607BF38 | 2 | 0607B5BC | 06057714 / 06057A68 / 0 / 060579F0 | lagiCreateCampInteractiveActor (generated sibling) |
+
+Static factory coverage for these direct registrations is complete;
+actual nested scripts, callbacks, optional branch reachability and
+story-state behavior remain to audit. No Camp runtime edits in G.51.
+Main stays at bf05a30; E.5B Caravan admission deferred until G.51C.
