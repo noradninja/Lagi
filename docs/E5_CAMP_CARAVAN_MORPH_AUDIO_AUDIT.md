@@ -835,3 +835,116 @@ camera and point-light producer contracts before live admission.
 Keep Ruins, Above Excavation, Excavation and Camp regressions in
 the eventual hardware gate. Caravan is still outside live dispatch;
 main remains unchanged. No rebuild requested at this checkpoint.
+
+## E.5B.3A — Shared native 0x28 town particle factory
+
+b63c315 removes Caravan's incomplete small-entity task and moves the
+existing Camp particle implementation to generated town/town.cpp.
+The two native task definitions are identical in size (0x28), with
+the same Init, load Update, active Update, Draw and Delete semantics.
+
+| Callback | CARA | CAMP | Compared bytes |
+| --- | --- | --- | ---: |
+| Init | 06073268 | 0606F1B0 | 0x2A |
+| Load Update | 06073292 | 0606F1DA | 0x36 |
+| Active Update | 0607322C | 0606F174 | 0x2C |
+| Draw | 06073258 | 0606F1A0 | 0x10 |
+| Delete | 060732C8 | 0606F210 | 0x36 |
+
+All compared instruction bytes match. PC-relative long literals
+also match except relocated active Update and Draw addresses.
+Load Update reads the quad table pointer at descriptor+20, VDP1
+allocation base from the resource owner, and calls MAIN0602CF2A.
+Two literal Caravan records 06082F84/06082FAC select resource2,
+definition06087AC0, quad tables06082BC4/06082D14, mode0 and slot-1.
+Camp definition06080124 matches the original native 0x28 size
+(the old upstream C++ comment said 0x26).
+
+Generated shared createNativeTownParticle retains Camp's existing
+initVdp1Quad, particleInitSub, sGunShotTask_UpdateSub4 and
+drawProjectedParticle calls; retains the parsed vector in its own
+work area. Mode1 removal uses existing removeNPC, matching the
+old Camp clear-cell/decrease-reference/finish sequence for valid
+descriptors. Typed disposal frees the vector at native retirement.
+Both overlays call the one factory; no scene-specific billboard
+path, no renderer changes, no proprietary assets embedded.
+
+## E.5B.3B — Shared native NPC motion
+
+c5f9be4 removes the incomplete Caravan rotation/target-motion
+reconstruction and its incorrectly labelled movement stub.
+CARA06074106 is an animation completion flag callback: if
+mE_controlState==0, clear bit2 of mC. Six overlays match the
+whole 0x10-byte routine. The 0x23A-byte target-motion instruction
+sequence also matches across all six, including PC-relative
+literal values except relocated stepNPCForward. The first 0x80
+bytes of each relocated step helper match.
+
+| Overlay | Animation completion | Target motion | Step helper |
+| --- | --- | --- | --- |
+| RUIN | 0605AA6A | 0605ACA6 | 06059D20 |
+| EXCA | 0605B9AE | 0605BBEA | 0605AC64 |
+| CAMP | 0607004E | 0607028A | 0606F304 |
+| CARA | 06074106 | 06074342 | 060733BC |
+| ZOAH | 0609C42A | 0609C666 | 0609B6E0 |
+| SEEK | 0607417A | 060743B6 | 06073430 |
+
+Generalize the existing townEdge.cpp updateEdgeSub1/Sub2 functions
+from sEdgeTask* to sNPC*, with names lagiUpdateNpcAnimationCompletion
+and lagiUpdateNpcTargetMotion. Function bodies are unchanged. The
+normal Edge path still calls the same fixed-point arithmetic,
+look-at pose-dependent angle limits, body turn clamps, destination
+arrival and forward-step routine. Caravan now uses these callbacks
+instead of the unimplemented flag-completion branch and a duplicate
+motion body which omitted the pose-dependent head-angle limit.
+Camp's Zoah-derived generated actor uses the same shared callbacks;
+its original patrol, idle, segmented body, animation scheduling,
+collision and draw routines remain intact. A future Zoah consumer
+also uses the shared functions. Above the Excavation flight
+control remains untouched; this is the shared ground/town service.
+
+Host evidence for both commits: local standalone CMake generation
+on user archive exact pinned source (CARA aaeb34ae00f46363b7a7a4aaef1fdce28e1578ac,
+CAMP f9a31d919a84475f9b5885cb3fb5b5601c817223,
+town.cpp 8c7bcad9ea9330f533697aa6b33714275bc3d144,
+townEdge.cpp c7c4a021151823e81917e8d68b9d92add410bf64).
+The committed adapter blob IDs match the locally executed adapters.
+Combined particle/motion generation for CARA passed; separately
+tested the extracted Camp actor fragment with the exact current
+CMake start/end anchors. Reversing the four Edge name/signature/call
+edits recovers its original source exactly. Direct Python disc
+assertions passed for all compared bodies, literal relocations,
+task definitions and two Caravan particle records. Repeatable
+CMake and Python fixture files added under tests/. The local
+standalone fixture scripts and direct assertions exercise the same
+conditions, not an execution of the full committed test suite.
+No actual Vita compile/link, scheduler execution, GPU measurement
+or hardware regression test in this checkpoint.
+
+## E.5B.3C — Remaining NPC draw/attachment trace
+
+CARA06073F5C dispatches four draw modes; original instruction body
+selects 06073E08 for mode0, 06073E80 for mode1, 06073EF4 for mode2,
+null for mode3. Modes0/1/2 also update native model flag bit 0x4
+at NPC+3C (clear for mode0, set for modes1/2). Mode3 changes the
+draw callback only. Two literal aligned script call candidates
+060541A0 (NPC0, mode3) and 060542B5 (NPC0, mode0) show why a
+Caravan-only sCaraNPC cast would be unsafe: NPC0 is the existing
+sEdgeTask. Need recover both nondefault draw bodies and correct
+typed dispatch for Edge and overlay NPCs; do not substitute a
+global hide flag, alter collisions or pause actor updates.
+Native entry and motion/particle services do not resolve this
+missing draw-mode callback. Attachment initializer0606ECA0 also
+has matching prologue bytes in RUIN06055604, EXCA06056548,
+CAMP0606ABE8, ZOAH06096FC4, SEEK0606ED14; compare full bodies
+and reuse existing Camp segmented-body implementation only when
+descriptor/state contracts are established. No changes to these
+callbacks in this checkpoint.
+
+Next E.5B.3C draw-mode and attachment reconciliation, then audit
+medium entity and NPC task disposers, animation state fields,
+camera mode2/positional lighting, followed by build/dispatch
+admission. Caravan remains outside live dispatch. Existing
+Camp and Ruins use the consolidated services, so include them
+in the next hardware gate alongside Above Excavation, Excavation,
+G.45 morph and G.51 sound. Main remains bf05a30.
