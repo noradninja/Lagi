@@ -7,6 +7,7 @@
 #include "lagi/lagi_additive_light.h"
 #include "lagi/lagi_transient_laser_lights.h"
 #include "lagi/native_color_animation.h"
+#include "lagi/native_falloff_snapshot.h"
 #include "neptune/geometry_resource_key.h"
 
 struct sProcessed3dModel;
@@ -76,6 +77,8 @@ struct SubmissionState {
     // Explicit native field-grid geometry, not inferred from texture/model IDs.
     // May receive the frame's field special point light after native cleanup.
     bool fieldEnvironment = false;
+    // Non-null only when the native interpolated generator owns falloff.
+    NativeFalloffSnapshot interpolatedFalloff;
 };
 
 struct Vdp1UiCommand {
@@ -219,6 +222,10 @@ std::uint32_t published_explicit_static_contexts_consumed();
 // Copy Azel's current lighting payload into an explicitly constructed
 // submission state without also inheriting pCurrentMatrix (which may already
 // contain the camera/view transform).
+// Native generators run on the game/task thread; published submissions retain
+// immutable tables independently of subsequent generator writes.
+void publish_native_interpolated_falloff(const std::int16_t (&table)[32][4]);
+void clear_native_interpolated_falloff();
 void capture_current_light(SubmissionState& state);
 
 // Begin/end a draw scope where Azel's pCurrentMatrix is already view-space.

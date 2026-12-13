@@ -833,8 +833,21 @@ void clear_battle_point_light()
     g_battlePointLight.active=false;
 }
 
+static NativeFalloffPublisher g_nativeFalloffPublisher;
+
+void publish_native_interpolated_falloff(const std::int16_t (&table)[32][4])
+{
+    g_nativeFalloffPublisher.publish(table);
+}
+
+void clear_native_interpolated_falloff()
+{
+    g_nativeFalloffPublisher.clear();
+}
+
 void capture_current_light(SubmissionState& state)
 {
+    state.interpolatedFalloff = g_nativeFalloffPublisher.current();
     if (&currentLightVector_M) {
         const bool actorBase=g_fieldActorBaseLight.active && !state.fieldEnvironment &&
             &loc_601FA9E && loc_601FA9E==0xA11D;

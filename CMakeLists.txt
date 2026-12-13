@@ -2501,6 +2501,9 @@ p_workArea lagiAzelCreateNativeMenuCover(p_workArea parent,
    source_text "${source_text}")
 
  elseif(relative_path STREQUAL "menu_dragonMorph.cpp")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_falloff_generator.cmake")
+  include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_falloff_generator.cmake")
+  lagi_adapt_native_falloff_generator("${source_text}" source_text)
   string(REPLACE
    "#include \"lagi/lagi_azel_upstream_prelude.h\""
    "#include \"lagi/lagi_azel_upstream_prelude.h\"\n#include \"lagi/lagi_render_bridge.h\""

@@ -518,6 +518,7 @@ struct LivePolygonLightState {
     std::int32_t vector[3]{};
     std::uint16_t color[3]{};
     std::uint32_t falloff[3]{};
+    lagi::NativeFalloffSnapshot interpolatedFalloff;
 
     // Rigid FLD_A3 grid objects use Azel's native object-origin view depth
     // for distance falloff. Dynamic/billboard submissions keep the existing
@@ -8786,6 +8787,7 @@ static void appendSceneModel(
             polygonLight.color[axis] = state.lightColor[axis];
             polygonLight.falloff[axis] = state.lightFalloff[axis];
         }
+        polygonLight.interpolatedFalloff = state.interpolatedFalloff;
         polygonLight.nativeViewDepthRaw = state.nativeViewDepthRaw;
         polygonLight.hasNativeViewDepth = state.hasNativeViewDepth;
         polygonLight.valid = true;
@@ -9177,6 +9179,7 @@ static void refreshLiveTownStaticLighting(bool freshlyAppended,
                 light.color[axis] = submission.state.lightColor[axis];
                 light.falloff[axis] = submission.state.lightFalloff[axis];
             }
+            light.interpolatedFalloff = submission.state.interpolatedFalloff;
             light.nativeViewDepthRaw =
                 submission.state.nativeViewDepthRaw;
             light.hasNativeViewDepth =
@@ -19311,10 +19314,10 @@ static void updateLiveTownAzelLighting()
                 light.transientLaserLightCount);
         }
 
-        if (!haveFalloff ||
+        if (!light.interpolatedFalloff && (!haveFalloff ||
             cachedFalloff[0] != light.falloff[0] ||
             cachedFalloff[1] != light.falloff[1] ||
-            cachedFalloff[2] != light.falloff[2]) {
+            cachedFalloff[2] != light.falloff[2])) {
             cachedFalloff[0] = light.falloff[0];
             cachedFalloff[1] = light.falloff[1];
             cachedFalloff[2] = light.falloff[2];
@@ -19342,6 +19345,8 @@ static void updateLiveTownAzelLighting()
         }
 
         const int depthIndex = falloffIndex(p);
+        const auto* falloffRow = lagi::native_falloff_row(
+            light.interpolatedFalloff, falloffMap, static_cast<unsigned>(depthIndex));
         for (unsigned corner = 0; corner < 4u; ++corner) {
             const unsigned normalIndex = mode == 1u ? 0u : corner;
             if (normalIndex >= record.lightingCount)
@@ -19365,9 +19370,9 @@ static void updateLiveTownAzelLighting()
                 static_cast<int>(lighting.normal[2]) * light.vector[2];
 
             int accum[3] = {
-                falloffMap[depthIndex][0],
-                falloffMap[depthIndex][1],
-                falloffMap[depthIndex][2]};
+                falloffRow[0],
+                falloffRow[1],
+                falloffRow[2]};
 
             if (mode == 2u && lighting.hasColor) {
                 for (unsigned channel = 0; channel < 3; ++channel)
