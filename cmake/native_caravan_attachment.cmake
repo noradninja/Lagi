@@ -1,0 +1,13 @@
+# Caravan attachment factory uses the shared Camp native segmented-body task.
+function(lagi_adapt_caravan_attachment input output)
+ set(text "${input}")
+ set(old "Unimplemented(); // FUN_TWN_CARA__0606eca0")
+ string(FIND "${text}" "${old}" first)
+ string(FIND "${text}" "${old}" last REVERSE)
+ if(first LESS 0 OR NOT first EQUAL last)
+  message(FATAL_ERROR "Caravan attachment initializer boundary changed")
+ endif()
+ string(REPLACE "${old}" "lagiCreateNativeTownNpcBody(pThis,gCurrentTownOverlay->getSaturnPtr(0x06086498),gCurrentTownOverlay->getSaturnPtr(0x06086524));" text "${text}")
+ string(PREPEND text "#include \"lagi/native_town_npc_body.h\"\n")
+ set(${output} "${text}" PARENT_SCOPE)
+endfunction()

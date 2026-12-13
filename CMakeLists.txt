@@ -1136,6 +1136,9 @@ function(lagi_prepare_upstream_azel_source relative_path out_var)
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_caravan_palette.cmake")
   include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_caravan_palette.cmake")
   lagi_adapt_caravan_palette("${source_text}" source_text)
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_caravan_attachment.cmake")
+  include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_caravan_attachment.cmake")
+  lagi_adapt_caravan_attachment("${source_text}" source_text)
  endif()
  if(relative_path STREQUAL "kernel/animation.cpp")
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_mode0_scale.cmake")
@@ -5927,6 +5930,8 @@ ${source_text}")
    "void sLockTask::Draw(sLockTask* pThis)\n{\n    pushCurrentMatrix();\n    translateCurrentMatrix(pThis->m74_translation);\n    rotateCurrentMatrixZYX(pThis->m80_rotation);\n\n    sMatrix4x3 lagiWorldMatrix;\n    initMatrixToIdentity(&lagiWorldMatrix);\n    translateMatrix(pThis->m74_translation, &lagiWorldMatrix);\n    rotateMatrixZYX(&pThis->m80_rotation, &lagiWorldMatrix);\n\n    lagi::azel_bridge::SubmissionState lagiState{};\n    for (unsigned int lagiRow = 0; lagiRow < 3; ++lagiRow)\n    {\n        for (unsigned int lagiCol = 0; lagiCol < 4; ++lagiCol)\n        {\n            lagiState.modelMatrix[lagiRow * 4u + lagiCol] =\n                lagiWorldMatrix.m[lagiRow][lagiCol].asS32();\n        }\n    }\n    lagiState.hasModelMatrix = true;\n    lagiState.dynamic = true;\n    lagi::azel_bridge::capture_current_light(lagiState);\n\n    const u16 lagiModelOffset = readSaturnU16(pThis->mC + 0x20);\n    lagi::azel_bridge::set_town_submission_context(\n        -1,\n        static_cast<std::uint32_t>(pThis->mC.m_offset),\n        static_cast<std::uint32_t>(readSaturnU16(pThis->mC + 0x28)),\n        static_cast<std::uint32_t>(lagiModelOffset),\n        lagiState);\n\n    addObjectToDrawList(pThis->m0_fileBundle->get3DModel(lagiModelOffset));\n    popMatrix();\n}"
    source_text "${source_text}")
  elseif(relative_path STREQUAL "town/townEdge.cpp")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/integration/lagi_native_town_npc_body.inc")
+  string(APPEND source_text "\n#include \"lagi_native_town_npc_body.inc\"\n")
   # Camp return hardware regression: stale flags can turn a completed
   # rotation into unintended walking. Initialize before authored mode bits.
   set(edge_init_state_old [=[    pThis->mC = 0;
@@ -7129,8 +7134,8 @@ static s32 lagiCampRandomChoice(s32 limit)
    "${CMAKE_CURRENT_SOURCE_DIR}/src/integration/lagi_camp_interactive_actor.inc")
   file(READ "${CMAKE_CURRENT_SOURCE_DIR}/src/integration/lagi_camp_interactive_actor.inc" camp_interactive_actor)
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-   "${CMAKE_CURRENT_SOURCE_DIR}/src/integration/lagi_camp_npc_body.inc")
-  string(APPEND camp_interactive_actor "\n#include \"lagi_camp_npc_body.inc\"\n")
+   "${CMAKE_CURRENT_SOURCE_DIR}/include/lagi/native_town_npc_body.h")
+  string(APPEND camp_interactive_actor "\n#include \"lagi/native_town_npc_body.h\"\n")
   # CAMP0606F3F0/0606F530/0606F59A/0606FD50/0606FF04 share the NPC
   # representation and active task bodies. Supply Camp's original control map,
   # patrol, idle table and segmented child instead of the translated stubs.
@@ -7173,7 +7178,7 @@ static s32 lagiCampRandomChoice(s32 limit)
   string(REPLACE "sZoahNPC" "sLagiCampNPC" camp_actor_source "${camp_actor_source}")
   string(REPLACE "createZoahNPC" "lagiCreateCampNPC" camp_actor_source "${camp_actor_source}")
   string(REPLACE "initEdgeNPC(pThis, arg);" "lagiCampNpcInit(pThis, arg);" camp_actor_source "${camp_actor_source}")
-  string(REPLACE "Unimplemented(); // FUN_06096fc4" "lagiCreateCampNpcBody(pThis);" camp_actor_source "${camp_actor_source}")
+  string(REPLACE "Unimplemented(); // FUN_06096fc4" "lagiCreateNativeTownNpcBody(pThis,gCurrentTownOverlay->getSaturnPtr(0x0607EAFC),gCurrentTownOverlay->getSaturnPtr(0x0607EB88));" camp_actor_source "${camp_actor_source}")
   string(REPLACE "static void Draw2(sLagiCampNPC* pThis)\n    {\n        pushCurrentMatrix();"
    "static void Draw2(sLagiCampNPC* pThis)\n    {\n        lagi::azel_bridge::begin_view_relative_submission_scope();\n        pushCurrentMatrix();" camp_actor_source "${camp_actor_source}")
   string(REPLACE "        popMatrix();\n    }\n\n    static void Delete"
@@ -7181,7 +7186,7 @@ static s32 lagiCampRandomChoice(s32 limit)
   string(REPLACE "return createSubTaskWithArgWithCopy<sLagiCampNPC, sSaturnPtr>(parent, arg);"
    "auto* task = createSubTaskWithArgWithCopy<sLagiCampNPC, sSaturnPtr>(parent, arg);\n    lagi::tasks::register_work_area_disposer(task, [](void* area) { delete static_cast<sLagiCampNPC*>(area); });\n    return task;" camp_actor_source "${camp_actor_source}")
   if(camp_actor_source MATCHES "Unimplemented|gTWN_RUIN|initEdgeNPC\\(" OR
-     NOT camp_actor_source MATCHES "lagiCreateCampNpcBody\\(pThis\\)" OR
+     NOT camp_actor_source MATCHES "lagiCreateNativeTownNpcBody\\(pThis," OR
      NOT camp_actor_source MATCHES "register_work_area_disposer")
    message(FATAL_ERROR "Native Camp actor cutover did not apply completely")
   endif()

@@ -3,12 +3,17 @@
 #include "kernel/monsterPart.h"
 #include "lagi/lagi_render_bridge.h"
 #include <bit>
+#include "lagi/native_task_disposal.h"
+#include "lagi/native_town_npc_body.h"
 
 void transformVec(const sVec3_FP&,sVec3_FP&,const sMatrix4x3&);
 
-struct sLagiCampNpcBody : s_workAreaTemplateWithArgWithCopy<sLagiCampNpcBody,sNPC*>
+struct NativeTownNpcBodyArgs { sNPC* parent; sSaturnPtr parts, attachment; };
+
+struct sNativeTownNpcBody : s_workAreaTemplateWithArgWithCopy<sNativeTownNpcBody,NativeTownNpcBodyArgs>
 {
     sNPC* parent{};
+    sSaturnPtr attachment;
     sVec3_FP position,rotation,previousPosition;
     sMonsterBody* body{};
 
@@ -32,7 +37,7 @@ struct sLagiCampNpcBody : s_workAreaTemplateWithArgWithCopy<sLagiCampNpcBody,sNP
         rotateMatrixShiftedZ(poses[2].mC_rotation[2],&matrix);
         rotateMatrixShiftedY(poses[2].mC_rotation[1]+MTH_Mul(parent->m20_lookAtAngle[1],0xB333),&matrix);
         rotateMatrixShiftedX(poses[2].mC_rotation[0]+parent->m20_lookAtAngle[0],&matrix);
-        translateMatrix(readSaturnVec3(gCurrentTownOverlay->getSaturnPtr(0x0607EB88)),&matrix);
+        translateMatrix(readSaturnVec3(attachment),&matrix);
         rotateMatrixShiftedY(static_cast<s32>(0xFE5843F2u),&matrix);
         previousPosition=position;
         position=matrix.getTranslation();
@@ -67,9 +72,10 @@ struct sLagiCampNpcBody : s_workAreaTemplateWithArgWithCopy<sLagiCampNpcBody,sNP
         acceleration[2]=shift14(local[0]);
     }
 
-    static void Init(sLagiCampNpcBody* task,sNPC* parent)
+    static void Init(sNativeTownNpcBody* task,NativeTownNpcBodyArgs args)
     {
-        task->parent=parent;
+        task->parent=args.parent;
+        task->attachment=args.attachment;
         task->position.zeroize();task->rotation.zeroize();task->previousPosition.zeroize();
         // CAMP0606AA04 initializes temporary model8 with pose70. Its first7
         // translations seed the links; preserve the actual model initializer.
@@ -79,14 +85,14 @@ struct sLagiCampNpcBody : s_workAreaTemplateWithArgWithCopy<sLagiCampNpcBody,sNP
         auto* pose=bundle->getStaticPose(0x70,hierarchy->countNumberOfBones());
         init3DModelRawData(task,&seedModel,0,bundle,8,nullptr,pose,nullptr,nullptr);
         task->body=monsterBody_create(task,7);
-        monsterBody_loadPartData(task->body,1,gCurrentTownOverlay->getSaturnPtr(0x0607EAFC));
+        monsterBody_loadPartData(task->body,1,args.parts);
         for(unsigned i=0;i<7;++i)
             task->body->m30_parts[i].m10_translation=seedModel.m2C_poseData[i].m0_translation;
         task->CaptureAttachment();
         monsterBody_initPose(task->body,&task->position,&task->rotation);
     }
 
-    static void Update(sLagiCampNpcBody* task)
+    static void Update(sNativeTownNpcBody* task)
     {
         task->CaptureAttachment();task->ApplyMotionImpulse();
         task->body->m0_translation=task->position;
@@ -96,14 +102,14 @@ struct sLagiCampNpcBody : s_workAreaTemplateWithArgWithCopy<sLagiCampNpcBody,sNP
             &task->body->mC_rotation,&task->body->m18_rotationTarget);
     }
 
-    static void Draw(sLagiCampNpcBody* task)
+    static void Draw(sNativeTownNpcBody* task)
     {
         lagi::azel_bridge::begin_view_relative_submission_scope();
         task->body->m28_draw(task->m0_fileBundle,&task->body->m30_parts[0]);
         lagi::azel_bridge::end_view_relative_submission_scope();
     }
 
-    static void Delete(sLagiCampNpcBody* task)
+    static void Delete(sNativeTownNpcBody* task)
     {
         // Native task heaps own both allocations; the shared host service uses
         // a C++ vector, so its owner must explicitly release it at task teardown.
@@ -116,7 +122,8 @@ struct sLagiCampNpcBody : s_workAreaTemplateWithArgWithCopy<sLagiCampNpcBody,sNP
     }
 };
 
-static sLagiCampNpcBody* lagiCreateCampNpcBody(sNPC* parent)
+void lagiCreateNativeTownNpcBody(sNPC* parent,sSaturnPtr parts,sSaturnPtr attachment)
 {
-    return createSubTaskWithArgWithCopy<sLagiCampNpcBody,sNPC*>(parent,parent);
+    auto* task=createSubTaskWithArgWithCopy<sNativeTownNpcBody,NativeTownNpcBodyArgs>(parent,{parent,parts,attachment});
+    lagi::tasks::register_work_area_disposer(task,[](void* area){delete static_cast<sNativeTownNpcBody*>(area);});
 }
