@@ -73,5 +73,10 @@ static void morphDragonTraverseHierarchy]=])
 // 0600c0c4
 static void morphDragonTraverseHierarchy]=])
   lagi_native_model_mutation_replace("${source}" "${anchor}" "${replacement}" 1 source)
+  # The native blend loop writes count*16 RGB555 words, not bytes.
+  # Publish every written byte to the renderer range-based invalidator.
+  set(anchor "invalidateVdp1TextureRange(0x25C12000 + pOutput->m6_textureOffset * 8, pDragonData3->m0_numMCBEntries * 16);")
+  set(replacement "invalidateVdp1TextureRange(0x25C12000 + pOutput->m6_textureOffset * 8, pDragonData3->m0_numMCBEntries * 16 * sizeof(u16));")
+  lagi_native_model_mutation_replace("${source}" "${anchor}" "${replacement}" 1 source)
   set(${output_var} "#include \"lagi/lagi_render_bridge.h\"\n${source}" PARENT_SCOPE)
 endfunction()
