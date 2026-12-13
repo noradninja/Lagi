@@ -1,0 +1,15 @@
+# The shared town initializer's control mode 2 uses the same patrol body
+# already implemented for Camp. Preserve the other native mode selectors.
+function(lagi_adapt_native_town_patrol input output)
+ set(text "${input}")
+ set(old "        Unimplemented(); // complex wandering/patrol AI - needs full decompilation")
+ string(FIND "${text}" "${old}" first)
+ string(FIND "${text}" "${old}" last REVERSE)
+ if(first LESS 0 OR NOT first EQUAL last)
+  message(FATAL_ERROR "Shared town patrol selector changed")
+ endif()
+ string(REPLACE "${old}" "        pThis->m14_updateFunction = &lagiUpdateTownNpcPatrol;" text "${text}")
+ string(PREPEND text "#include \"lagi/native_town_npc_patrol.h\"\n")
+ string(APPEND text "\n#include \"lagi_native_town_npc_patrol.inc\"\n")
+ set(${output} "${text}" PARENT_SCOPE)
+endfunction()
