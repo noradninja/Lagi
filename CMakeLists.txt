@@ -8678,6 +8678,8 @@ endif()
 # and submission preparation. Bring-up configurations often have no build type,
 # so make its optimization explicit rather than depending on Release flags.
 # Keep floating-point operation order; hardware A/B can disable this separately.
+option(LAGI_MENU_BACKING_CACHE "Reuse exact unchanged two-plane menu backing textures" ON)
+target_compile_definitions(lagi PRIVATE LAGI_MENU_BACKING_CACHE=$<BOOL:${LAGI_MENU_BACKING_CACHE}>)
 option(LAGI_OPTIMIZE_NEPTUNE "Optimize Neptune CPU renderer" ON)
 option(LAGI_NEPTUNE_O3 "Test -O3 instead of -O2 for the Neptune renderer only" OFF)
 if(LAGI_NEPTUNE_O3 AND NOT LAGI_OPTIMIZE_NEPTUNE)

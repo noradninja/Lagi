@@ -48,6 +48,10 @@
 #include "lagi/motion_cadence.h"
 #endif
 #include "lagi/frontend_font.h"
+#include "lagi/menu_backing_cache.h"
+#ifndef LAGI_MENU_BACKING_CACHE
+#define LAGI_MENU_BACKING_CACHE 0
+#endif
 
 unsigned char* getVdp1Pointer(unsigned int EA);
 #include "lagi/debug_mesh.h"
@@ -2387,6 +2391,8 @@ static std::uint32_t decodeMenuNbg2Pixel(int x,int y)
         (g_menuNbg2.craofa>>8)&7,g_menuNbg2.pncn&31);
 }
 
+static lagi::MenuBackingCache g_menuBackingCache;
+
 // Per-published-snapshot palette expansion, not a cross-frame tile cache.
 // Resolve map/character/palette metadata once per eight-pixel run, not per dot.
 struct MenuRowRaster {
@@ -2397,7 +2403,8 @@ struct MenuRowRaster {
     }
     void backing(std::uint32_t* out,unsigned width,int logicalY,
         std::size_t mapBase,int scrollX,int scrollY,bool save,
-        const lagi::MenuNbg2State* map=nullptr) const {
+        const lagi::MenuNbg2State* map=nullptr,
+        lagi::MenuBackingCache* dependencies=nullptr) const {
         const unsigned wrap=map?1023u:511u;
         const unsigned my=(unsigned(logicalY)+unsigned(scrollY))&wrap;
         for(unsigned sx=0;sx<width;) {
@@ -2420,6 +2427,7 @@ struct MenuRowRaster {
             if(address+1>=kVdp2TextSnapshotBytes) {
                 std::fill_n(out+sx,count,0u);sx+=count;continue;
             }
+            if(dependencies)dependencies->read(address,2);
             const auto pattern=readVdp2Be16(g_vdp2TextVram,address);
             if(!save && !map && !pattern) {
                 std::fill_n(out+sx,count,0u);sx+=count;continue;
@@ -2437,6 +2445,7 @@ struct MenuRowRaster {
             const unsigned pal=save ? 5u*256+((pattern&0x7000u)>>4)
                 : (map?((map->craofa>>8)&7u):6u)*256+((pattern&0xF000u)>>8);
             const bool reverse=!save && (pattern&0x400u);
+            if(dependencies)dependencies->read(row,4);
             for(unsigned dot=0;dot<count;++dot) {
                 const unsigned px=reverse ? (x&7u)-dot : (x&7u)+dot;
                 const auto offset=row+(save?px:px/2);
@@ -2486,6 +2495,7 @@ static void drawAzelMenuVdp2Gpu(bool textOnly = false)
         return;
 
     if (!textOnly && !g_vdp2MenuBackgroundValid) {
+        g_menuBackingCache.invalidate();
         if (!g_vdp2MenuBackgroundPixels)
             g_vdp2MenuBackgroundPixels = static_cast<std::uint32_t*>(probeGpuAlloc(
             kVdp2TextLayerWidth * kVdp2TextLayerHeight * sizeof(std::uint32_t),
@@ -2501,46 +2511,66 @@ static void drawAzelMenuVdp2Gpu(bool textOnly = false)
     auto* gpuPixels = textOnly ? g_vdp2TextLayerPixels : g_vdp2MenuBackgroundPixels;
     auto* pixels = g_menuCompositionPixels.data();
     auto* texture = textOnly ? &g_vdp2TextLayerTexture : &g_vdp2MenuBackgroundTexture;
-    const auto menuDecodeStartUs = sceKernelGetProcessTimeWide();
-    const MenuRowRaster raster;
-    if (textOnly) {
-        std::memset(pixels, 0, kVdp2TextLayerWidth * kVdp2TextLayerHeight * sizeof(std::uint32_t));
-        raster.text(pixels,g_vdp2MenuScroll[4],g_vdp2MenuScroll[5]);
-    }
-
-    // Both native menu families give NBG0 the higher priority. Select the
-    // original map/character format rather than interpreting SAVE.SCB as the
-    // status menu's 4bpp tiles.
+    // Admit only the audited two-plane 4bpp backing. NBG2 and save
+    // composition retain the original decode/upload path.
     const bool mapPlane=!g_vdp2SaveLayout && lagi::menuNbg2Supported(g_menuNbg2);
-    const lagi::MenuNbg2Mixer mapMixer(g_menuNbg2,mapPlane);
-    std::uint32_t row0[kVdp2TextLayerWidth],row1[kVdp2TextLayerWidth],row2[kVdp2TextLayerWidth];
-    for (unsigned int y = 0; !textOnly && y < kVdp2TextLayerHeight; ++y) {
-        raster.backing(row0,kVdp2TextLayerWidth,y,g_vdp2SaveLayout?0x20000u:0x71800u,
-            g_vdp2MenuScroll[0],g_vdp2MenuScroll[1],g_vdp2SaveLayout);
-        raster.backing(row1,kVdp2TextLayerWidth,y,g_vdp2SaveLayout?0x20800u:0x71000u,
-            g_vdp2MenuScroll[2],g_vdp2MenuScroll[3],g_vdp2SaveLayout);
-        if(mapPlane)raster.backing(row2,kVdp2TextLayerWidth,y,0,g_menuNbg2.scrollX,
-            g_menuNbg2.scrollY,false,&g_menuNbg2);
-        for (unsigned int x = 0; x < kVdp2TextLayerWidth; ++x) {
-            const std::uint32_t nbg0 = row0[x],nbg1 = row1[x];
-            const std::uint32_t color = mapPlane
-                ? mapMixer.compose(nbg0,nbg1,row2[x])
-                : (nbg0 ? nbg0 : nbg1);
-            pixels[
-                y * kVdp2TextLayerWidth + x] = color;
+    const bool cacheEligible=LAGI_MENU_BACKING_CACHE && !textOnly &&
+        g_vdp2MenuId==1u && !g_vdp2SaveLayout && !mapPlane;
+    const lagi::MenuBackingCache::Key key{
+        g_vdp2MenuScroll[0],g_vdp2MenuScroll[1],
+        g_vdp2MenuScroll[2],g_vdp2MenuScroll[3]};
+    const auto checkStart=cacheEligible?sceKernelGetProcessTimeWide():0;
+    const bool reuse=cacheEligible && g_menuBackingCache.matches(
+        key,g_vdp2TextVram,g_vdp2Cram+0xC00);
+    const auto checkUs=cacheEligible?sceKernelGetProcessTimeWide()-checkStart:0;
+    if(!textOnly && !cacheEligible)g_menuBackingCache.invalidate();
+    if(!reuse) {
+        auto* dependencies=cacheEligible?&g_menuBackingCache:nullptr;
+        if(dependencies)dependencies->begin();
+        const auto menuDecodeStartUs = sceKernelGetProcessTimeWide();
+        const MenuRowRaster raster;
+        if (textOnly) {
+            std::memset(pixels, 0, kVdp2TextLayerWidth * kVdp2TextLayerHeight * sizeof(std::uint32_t));
+            raster.text(pixels,g_vdp2MenuScroll[4],g_vdp2MenuScroll[5]);
         }
+        // Both native menu families give NBG0 the higher priority. Select
+        // the original map/character format, not SAVE.SCB as 4bpp tiles.
+        const lagi::MenuNbg2Mixer mapMixer(g_menuNbg2,mapPlane);
+        std::uint32_t row0[kVdp2TextLayerWidth],row1[kVdp2TextLayerWidth],row2[kVdp2TextLayerWidth];
+        for (unsigned int y = 0; !textOnly && y < kVdp2TextLayerHeight; ++y) {
+            raster.backing(row0,kVdp2TextLayerWidth,y,g_vdp2SaveLayout?0x20000u:0x71800u,
+                g_vdp2MenuScroll[0],g_vdp2MenuScroll[1],g_vdp2SaveLayout,nullptr,dependencies);
+            raster.backing(row1,kVdp2TextLayerWidth,y,g_vdp2SaveLayout?0x20800u:0x71000u,
+                g_vdp2MenuScroll[2],g_vdp2MenuScroll[3],g_vdp2SaveLayout,nullptr,dependencies);
+            if(mapPlane)raster.backing(row2,kVdp2TextLayerWidth,y,0,g_menuNbg2.scrollX,
+                g_menuNbg2.scrollY,false,&g_menuNbg2);
+            for (unsigned int x = 0; x < kVdp2TextLayerWidth; ++x) {
+                const std::uint32_t nbg0 = row0[x],nbg1 = row1[x];
+                const std::uint32_t color = mapPlane
+                    ? mapMixer.compose(nbg0,nbg1,row2[x])
+                    : (nbg0 ? nbg0 : nbg1);
+                pixels[y * kVdp2TextLayerWidth + x] = color;
+            }
+        }
+        const auto menuDecodedUs = static_cast<unsigned int>(
+            sceKernelGetProcessTimeWide() - menuDecodeStartUs);
+        if(textOnly) g_profileMenuTextDecodeUs += menuDecodedUs;
+        else g_profileMenuBackingDecodeUs += menuDecodedUs;
+        // Separate backing and text allocations; GPU never samples scratch.
+        const auto menuTransferStartUs = sceKernelGetProcessTimeWide();
+        std::memcpy(gpuPixels,pixels,g_menuCompositionPixels.size()*sizeof(std::uint32_t));
+        g_profileMenuTransferUs += static_cast<unsigned int>(
+            sceKernelGetProcessTimeWide() - menuTransferStartUs);
+        if(dependencies)dependencies->seal(key,g_vdp2TextVram,g_vdp2Cram+0xC00);
     }
-
-    const auto menuDecodedUs = static_cast<unsigned int>(
-        sceKernelGetProcessTimeWide() - menuDecodeStartUs);
-    if(textOnly) g_profileMenuTextDecodeUs += menuDecodedUs;
-    else g_profileMenuBackingDecodeUs += menuDecodedUs;
-    // One contiguous transfer instead of per-pixel uncached writes. The GPU
-    // never samples scratch, and text cannot overwrite the backing texture.
-    const auto menuTransferStartUs = sceKernelGetProcessTimeWide();
-    std::memcpy(gpuPixels,pixels,g_menuCompositionPixels.size()*sizeof(std::uint32_t));
-    g_profileMenuTransferUs += static_cast<unsigned int>(
-        sceKernelGetProcessTimeWide() - menuTransferStartUs);
+    if(cacheEligible) {
+        static unsigned long long checks=0,hits=0,totalCheckUs=0;
+        ++checks;hits+=reuse;totalCheckUs+=checkUs;
+        if(checks<=8 || checks%120==0)
+            logging::writef("[MenuBackingCache] checks=%llu hits=%llu misses=%llu reuse=%u blocks=%u checkUs=%u totalCheckUs=%llu\n",
+                checks,hits,checks-hits,unsigned(reuse),unsigned(g_menuBackingCache.blocks()),
+                unsigned(checkUs),totalCheckUs);
+    }
     const auto menuSubmitStartUs = sceKernelGetProcessTimeWide();
     const float renderAspect =
         static_cast<float>(viewerRenderWidth()) /
@@ -3202,6 +3232,7 @@ void shutdown()
     freeSimpleMappedProbe(g_vdp2MenuBackgroundUid, menuBackgroundPtr);
     g_vdp2MenuBackgroundPixels = nullptr;
     g_vdp2MenuBackgroundValid = false;
+    g_menuBackingCache.invalidate();
     void* vdp2TextVertexPtr = g_vdp2TextLayerVertices;
     freeSimpleMappedProbe(g_vdp2TextLayerVertexUid, vdp2TextVertexPtr);
     g_vdp2TextLayerVertices = nullptr;
