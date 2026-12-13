@@ -433,3 +433,51 @@ Static factory coverage for these direct registrations is complete;
 actual nested scripts, callbacks, optional branch reachability and
 story-state behavior remain to audit. No Camp runtime edits in G.51.
 Main stays at bf05a30; E.5B Caravan admission deferred until G.51C.
+
+## G.51C — PS Vita hardware acceptance (2026-12-13)
+
+Device report for 9f563c6: 56 PASS, 0 FAIL, 0 N/T, 0 PENDING.
+All 13 measured FPS fields report 30 (four each in Camp, Valley and
+Garil plus normal combat). Continuous sound, vertical pitch, horizontal
+balance, neutral/extremes, rapid movement, release, BGM/SFX recovery,
+early exit, Start exit, repeated reopen, WORLD transitions, encounter
+and post-battle reuse all pass. User also marks optional Saturn audio
+reference comparison PASS. G.45 geometry/color persistence, save/reload,
+menu composition, Camp available interactions/save station, WORLD exit,
+field/radar/Navigator/HUD, combat and stability pass. No new issues reported.
+
+Runtime log lagi(20261213-212139).log corroborates lifecycle: 17 distinct
+owners begin, trigger and release; all 17 retire drains complete.
+Four acquisitions on Camp sequence64, one on Valley sequence1, twelve
+on Garil sequence7. Sixteen owners complete ordinary restore; owner9
+releases (5357), abort/restores (5360), completes retirement drain (5361)
+before owner10 begins (5362). This is consistent with the intended
+reopen fence, not a failed playback or stranded note. No unavailable
+or audio event queue overflow marker observed. All captured owners
+reach trigger; early exit before trigger is accepted from the user
+checklist, not independently demonstrated by this log. Audible parity
+and volume recovery are user observations, not a PCM analysis.
+
+G.45 regression evidence: all 602 FieldStream samples with 64 model
+submissions/300 polygons have matMiss=0 and material=0us. Build median
+7066.5us, max7810us; 583 samples refresh77 textures, 19 refresh0.
+ScenePerf menuId1/uiOnly0 n45: median render17682us, max35942us,
+median build5615us, median GPU finish5386us. Compared with previous
+2e321ea run (279 matching FieldStream samples, median build7078us,
+max7692us; median renderer17611.5us), no sustained build-cost regression
+apparent; workloads and devices differ. Presentation outliers remain:
+do not interpret user-observed 30 FPS as zero missed deadlines.
+Combat enters BTL_A5 sub8 (7791); ten 120-interval steady windows
+7985..8450 have zero late intervals and approximately29.97 FPS.
+Owner17 starts after combat at8531 and retires8573.
+Retained-color probe PASS at23. Camp setup2 loads at397,5895,6861;
+three Camp58 exits lead to WORLD4F at1659,6104,6924.
+
+G.51 accepted for tested player banks and routes. No runtime change in
+this acceptance commit; no further morph audio optimization required.
+Do not generalize acceptance to untested later dragon levels/banks or
+all future transitions. Detailed audio diagnostics were not required
+for the lifecycle evidence; no claim of measured zero audio underruns.
+Next: finish targeted Camp nested-script/callback reconciliation and
+proceed to E.5B Caravan setup0 admission, preserving G.45/G.51 baseline.
+Main remains at bf05a30 unless a separate merge is requested.
