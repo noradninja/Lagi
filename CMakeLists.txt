@@ -1104,6 +1104,17 @@ function(lagi_prepare_upstream_azel_source relative_path out_var)
   include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_town_camera_services.cmake")
   lagi_adapt_town_camera_services("${relative_path}" "${source_text}" "${shared_town_camera_text}" source_text)
  endif()
+ if(relative_path STREQUAL "town/town.cpp" OR
+    relative_path STREQUAL "town/camp/twn_camp.cpp" OR
+    relative_path STREQUAL "town/cara/twn_cara.cpp")
+  set(shared_town_particle_source "${LAGI_AZEL_SOURCE_ROOT}/town/camp/twn_camp.cpp")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+   "${shared_town_particle_source}"
+   "${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_town_particle.cmake")
+  file(READ "${shared_town_particle_source}" shared_town_particle_text)
+  include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_town_particle.cmake")
+  lagi_adapt_town_particle("${relative_path}" "${source_text}" "${shared_town_particle_text}" source_text)
+ endif()
  if(relative_path STREQUAL "town/cara/twn_cara.cpp")
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_caravan_shared.cmake")
   include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_caravan_shared.cmake")
