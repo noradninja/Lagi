@@ -1026,3 +1026,102 @@ animation queue paths, medium entity collision/draw/disposal and
 slot ownership cleanup, then remaining camera mode/point-light
 contracts. Keep Caravan outside active dispatch until admitted.
 No rebuild requested at this checkpoint. Main unchanged.
+
+## E.5B.3D — Shared NPC initialization, animation and ownership
+
+9ac4d0a: CARA animation reconstruction used m1C for current
+animation ID even though native init writes movement/turn rate to
+m1C. The shared native animation controller instead uses
+m2C_currentAnimation. Recover this through the existing Edge
+implementation rather than a second controller. Native comparisons
+against RUIN (original Disc1):
+
+| CARA address | RUIN address | Compared bytes |
+| --- | --- | ---: |
+| 06075858 | 0605C1BC | 0x11E |
+| 06075976 | 0605C2DA | 0x1B8 |
+| 060734A8 | 06059E0C | 0x140 |
+| 06073652 | 06059FB6 | 0x320 |
+
+All compared regions match after relocating the identified
+local literals. The idle table is identical (20 bytes) in
+RUIN060604B0, EXCA06066324, CAMP06080180, CARA06087B1C,
+ZOAH060BA9F8, SEEK0608351C, E0060605FBAC, E011060621E8,
+E0140605FCF8. Shared Edge state machine is extracted unchanged
+except the typed sNPC receiver and call to shared walk/run.
+The existing idle selector receives the active overlay's
+authored descriptor, retaining the old Ruins fallback only
+for unaudited overlays. Lookup happens only in the idle branch.
+Caravan uses the shared animation queue consumption, idle
+selection, interpolation, fixed-point movement-distance
+accumulator, walk/run thresholds and footstep timing. Retains
+its own motion dispatch and collision registration; Camp's
+previously tested animation-state consumer is not changed here.
+Above Excavation flight animation is untouched.
+
+162a0e5: native CARA06074B74 and CAMP06070ABC match over 0x3FC
+bytes after relocating three local helper pointers
+(06074A8E/060709D6, 060733A8/0606F2F0, 060733BC/0606F304).
+Two explicit CARA mode2 actor records 06083C30/06083D3C have
+native patrol bounds at 06083A40/06083D2C. Move the existing
+Camp patrol adapter (including animation lookup) into generated
+townEdge.cpp. Both Camp and shared init control mode2 select
+lagiUpdateTownNpcPatrol. Portable patrol core, arithmetic,
+collision solve, bounds and RNG handling unchanged. No new
+AI or scene-specific movement. Literal scan of all candidate
+aligned CARA 0x17C descriptors found 61 candidates, 58 mode4,
+2 mode2, 1 mode3 (Edge). This is a candidate scan, not a live
+actor count or proof of all dynamically reachable records.
+
+5278a83: explicit host initialization of shared actor motion
+and animation fields, preserving m1C authored rate. Native
+mode4 initializer uses MOV.B 1 at Saturn+14E; the host field is
+s16, so initialize 0x100, consistent with Camp. Edge and
+Caravan person tasks register typed disposers. On Delete,
+clear both host proxy views only when the slot still belongs
+to that actor, using checked slot bounds. Medium non-NPC
+registration clears a stale person view when replacing a slot;
+its deletion preserves a successor. Medium task definition
+06087A98 has size0x90, native callbacks 06072F5A/06072F9A/0/
+06073060. 0x170-byte region at CARA06072EF0 matches
+RUIN06059854, EXCA0605A798, CAMP0606EE38, SEEK06072F64,
+ZOAH0609B214 after relocating the two active callbacks.
+Keep current CARA descriptor layout and native update/removal
+ordering; the other translated overlay entity types are not
+assumed interchangeable merely because of size. Existing
+collision, VDP1 model lookup and authored YXZ matrix path
+retained. Add view-relative submission scope as for existing
+ExcaEntity/Edge. No change to Neptune or flight controllers.
+Medium factory not moved into common source in this checkpoint;
+further reuse can follow a descriptor-layout audit.
+
+Host verification this session:
+- Direct Python comparisons against user-supplied extracted
+  Disc1 archive passed for the listed native animation and
+  patrol regions, idle tables, two patrol descriptors and
+  medium task instruction region across six overlays.
+- Exact pinned source blobs checked locally: townEdge
+  c7c4a021151823e81917e8d68b9d92add410bf64, CARA
+  aaeb34ae00f46363b7a7a4aaef1fdce28e1578ac, CAMP
+  f9a31d919a84475f9b5885cb3fb5b5601c817223.
+- Standalone CMake generation passed; combined NPC adapter
+  ordering passed on the original files (particle, motion,
+  animation, lifetime, patrol, attachment, draw as applicable).
+  This is a source transformation check, not the complete
+  CMake Vita build. Adapter blobs 2fdd89a/30afdc1 and slot
+  helper edb92f2 match local tested files. Added reusable
+  source and disc fixtures under tests/.
+- GCC C++20 -Wall -Wextra -Werror -fsanitize=address,undefined
+  -no-pie compiled/executed exact slot helper/test blobs
+  edb92f2/d7802ae: PASS replacement, stale owner rejection,
+  both proxy views cleared, absent slot and bounds.
+- The shared patrol/controller body has not been executed
+  in a new target runtime test; actual resource teardown
+  and actor animation/footsteps require Vita validation.
+
+Next E.5B.3E: remaining camera mode2 and point-light producer
+contracts, then native overlay admission and compile/link
+verification. Earlier alternate draw animation-root assertion,
+other task ownership and complete callback semantics remain
+review items. No claim of full Caravan readiness. Main remains
+bf05a30; no rebuild requested at this checkpoint.
