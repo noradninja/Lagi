@@ -13,6 +13,8 @@
 #include "kernel/fileBundle.h"
 #include "lagi/native_audio_stack.h"
 #include "lagi/native_audio_banks.h"
+#include "lagi/native_morph_sound.h"
+#include "lagi/native_morph_audio.h"
 #include "lagi/streamed_pcm.h"
 #include "lagi/cutscene_audio.h"
 #include "lagi/audio_output_owner.h"
@@ -190,7 +192,8 @@ enum class AudioEventType : std::uint8_t {
     E021Retire,
     E022Prepare,
     E022Start,
-    E022Retire
+    E022Retire,
+    MorphBegin, MorphTrigger, MorphUpdate, MorphRelease, MorphRestore
 };
 
 struct AudioEvent {
@@ -231,6 +234,8 @@ std::array<std::int16_t, kRenderChunkFrames * 2> g_mixBuffer{};
 std::array<AudioEvent, kAudioEventCapacity> g_audioEvents{};
 std::atomic<unsigned> g_audioEventWrite{0};
 std::atomic<unsigned> g_audioEventRead{0};
+std::atomic<std::uint32_t> g_morphCancelledThrough{0},g_morphAcquiredOwner{0};
+bool g_morphPlayerReady=false; // worker-owned, established by successful bank load
 std::atomic<bool> g_audioWorkerStop{false};
 std::atomic<bool> g_audioWorkerRunning{false};
 std::atomic<bool> g_loadingFinished{true};
@@ -316,7 +321,7 @@ bool push_audio_event(const AudioEvent& event)
     return true;
 }
 
-bool pop_audio_event(AudioEvent& event)
+bool peek_audio_event(AudioEvent& event)
 {
     const unsigned read = g_audioEventRead.load(std::memory_order_relaxed);
     const unsigned write = g_audioEventWrite.load(std::memory_order_acquire);
@@ -324,8 +329,7 @@ bool pop_audio_event(AudioEvent& event)
         return false;
 
     event = g_audioEvents[read & kAudioEventMask];
-    g_audioEventRead.store(read + 1, std::memory_order_release);
-    return true;
+    return true; // retain ring head until the worker accepts the event
 }
 
 void reset_active_sounds()
@@ -492,8 +496,23 @@ bool load_current_banks()
 
     trace_dsp_image("before-bank-copy");
     const bool sequenceOk = load_sound_file_list(g_sequence->m0);
-    const bool playerOk =
-        load_sound_file_list(player_sound_bank_config(g_sequence));
+    const auto playerConfig=player_sound_bank_config(g_sequence);
+    const bool playerOk=load_sound_file_list(playerConfig);
+    g_morphPlayerReady=false;
+    // Confirm the actually loaded player list, not a guessed scene ID.
+    if(sequenceOk && playerOk && !playerConfig.isNull() &&
+        readSaturnU32(playerConfig) && readSaturnU32(playerConfig+12)){
+        const auto sequenceName=readSaturnString(readSaturnEA(playerConfig));
+        const auto sampleName=readSaturnString(readSaturnEA(playerConfig+12));
+        const bool route=(sequenceName=="DRG_SE.SEQ" && sampleName=="DRG1SE.BIN") ||
+            (sequenceName=="EDGE_SE.SEQ" && sampleName=="EDGE_SE.BIN");
+        g_morphPlayerReady=route && readSaturnU32(playerConfig+4)==0x25A0D000u &&
+            readSaturnU32(playerConfig+16)==0x25A0D500u;
+        if constexpr(LAGI_BATTLE_AUDIO_STACK)
+            g_morphPlayerReady=g_morphPlayerReady &&
+                g_bankResidency.contains(sequenceName,0x25A0D000u) &&
+                g_bankResidency.contains(sampleName,0x25A0D500u);
+    }
     trace_dsp_image("after-bank-copy");
 
     LAGI_AUDIO_LOG(
@@ -879,6 +898,8 @@ void service_pending_sounds()
     g_pendingSounds.clear();
 }
 
+#include "lagi_morph_audio_worker.inc"
+
 void clock_scsp_discard(bool throttle = true);
 void render_scsp_audio()
 {
@@ -1129,6 +1150,8 @@ void worker_load_banks(s32 musicNumber, s32 mode)
         g_resumeAfterLoad=false;
         g_previousSequence=g_sequence;g_transitionSounds=g_activeSounds;g_stoppedBankMask=0;g_stoppedSlotMask=0;
     }
+    if(musicNumber<0 || musicNumber!=g_sequenceNumber || nativeLoadState!=8)
+        g_morphPlayerReady=false;
     if (musicNumber < 0) {
         g_sequence = nullptr;
         g_sequenceNumber = -1;
@@ -1209,8 +1232,17 @@ void worker_pop_sequence(s32 replay)
 void process_audio_events()
 {
     AudioEvent event{};
-    while (pop_audio_event(event)) {
+    while (service_morph_fence() && peek_audio_event(event)) {
+        if(!morph_before_event(event))break;
+        g_audioEventRead.fetch_add(1,std::memory_order_release);
         switch (event.type) {
+        case AudioEventType::MorphBegin:
+        case AudioEventType::MorphTrigger:
+        case AudioEventType::MorphUpdate:
+        case AudioEventType::MorphRelease:
+        case AudioEventType::MorphRestore:
+            execute_morph_event(event);
+            break;
         case AudioEventType::CddaPlay: {
             g_cdda.stop();
             lagi::CddaTrack track;
@@ -1267,6 +1299,8 @@ void process_audio_events()
 
 int audio_worker_thread(SceSize, void*)
 {
+    g_morphSound={};g_morphDrainPending=false;g_morphPlayerReady=false;
+    g_morphAcquiredOwner.store(0,std::memory_order_release);
     if constexpr(LAGI_BATTLE_AUDIO_STACK){
         // A new worker follows sound-RAM bootstrap. Old file identities and
         // sequence pointers must not survive that new memory owner epoch.
@@ -1545,6 +1579,7 @@ void loadSoundBanks(s8 musicNumber, s8 mode)
 
 #include "lagi_e021_audio_producer.inc"
 #include "lagi_e022_audio_producer.inc"
+#include "lagi_morph_audio_producer.inc"
 
 void playPCM(p_workArea, u32 id)
 {
