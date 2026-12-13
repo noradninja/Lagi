@@ -481,3 +481,130 @@ for the lifecycle evidence; no claim of measured zero audio underruns.
 Next: finish targeted Camp nested-script/callback reconciliation and
 proceed to E.5B Caravan setup0 admission, preserving G.45/G.51 baseline.
 Main remains at bf05a30 unless a separate merge is requested.
+
+## E.5A.1 — Camp script coverage and shared-town reuse review
+
+2026-12-13, after G.51C acceptance. Compared pinned Azel town sources,
+current generated-source adaptations and original Disc1 overlays.
+User specifically requires reuse of Ruins and Above the Excavation
+implementations. Include the actual Excavation town and E006 shared
+background/cutscene services as well. Do not create a new Caravan
+renderer, collision engine, script VM, or bespoke world grid.
+
+The repeatable host audit tests/town_script_reachability.py reads
+the user-supplied extracted Disc1 zip. It starts with the selected
+registration entry plus the nonzero remaining script-table slots,
+walks static jump/call/switch targets and both conditional arms, and
+records native addresses WITH arity and directly referenced object
+records. This is a conservative closure, not a playthrough: scripts
+can reach additional setups, dynamic actor scripts outside the roots
+are not enumerated, and it cannot establish branch feasibility.
+Camp has two unresolved out-of-overlay edges 03090009/11090008 from
+the conservative traversal of switch defaults around 06060218/220.
+Do not count those as executed instructions or claim exhaustive
+Camp semantics. No change to the already accepted script VM.
+
+| Static scope | Camp setup2 roots | Caravan setup0 roots |
+| --- | ---: | ---: |
+| Visited in-overlay instruction addresses | 1210 | 1606 |
+| Distinct native call signatures | 43 | 41 |
+| Unique literal NPC registration records | 85 | 68 |
+| Out-of-overlay edges | 2 | 0 |
+| Unknown decoded opcodes | 0 | 0 |
+
+Camp: checked all 43 signatures against pinned townScript.cpp kernel
+maps (including generated save-menu binding) and the Camp constructor
+plus its generated CMake additions. All 43 have matching address and
+arity. All 85 literal records resolve to existing factories: 9 dragon,
+8 fire, 9 interactive actor, 18 ExcaEntity, 14 particle, 27 NPC.
+Counts are not live populations. Combined with 56/56 G.51C hardware
+acceptance including available Camp interactions/save, exit and
+persistence, accept the targeted Camp coverage gate for E.5 progression.
+Optional dialogue and state-specific branches remain subject to future
+hardware coverage; do not force or modify existing story bits.
+
+### Shared services already in the current build
+
+| Subsystem | Existing implementation / reference | Caravan integration rule |
+| --- | --- | --- |
+| Overlay owner, allocators, grid, registration | town/town.cpp, kernel/worldGrid.cpp; Ruins and Excavation use these | Same native load/retire pipeline. No new direct-boot manager. |
+| Town script, dialogue, LCS, save and story bits | town/townScript.cpp, town/townLCS.cpp, generated Yes/No/save/native-call fixes; Ruins/Excavation/Camp | Bind local EAs to shared typed callbacks; retain authored arguments and results. |
+| Edge, walk, collision and camera | town/townEdge.cpp, town/townMainLogic.cpp, town/collisionRegistry.cpp | Reuse native actor input, fixed/follow camera, collision and view capture. |
+| E0-sized entities | town/excaEntity.cpp (already built), Excavation and Camp use createExcaEntity | CARA06087A84 resolves to same factory. Preserve existing view-relative submission adapter. |
+| VDP2 ground/sky | shared/vdp2PlaneTask.cpp, Ruins begin/commitRotationPass, startExcaBackgroundTask shared with E006, Camp plane task | Keep Caravan authored register/map/asset setup but reuse coefficient, rotation, clipping and renderer services. Goal5 RAMCTL and endian fixes already shared; avoid per-scene masks. |
+| Above the Excavation (FLD_A3) | field/field_a3/o_fld_a3_1.cpp and shared field rendering/transition services; docs/GOAL3_TRANSITIONS.md | Reuse Neptune field material/texture/geometry and native scene transition contracts. A3 is flight mode, not a town actor controller. Keep its existing bird-gate and authored camera cut unchanged. |
+| Point/directional lighting and day/night | town/townCamera.cpp, shared renderer lighting | Verify the native light selector for Caravan before broadening Camp's existing point-light adapter. No duplicate lighting backend. |
+| Cutscene EPK playback | town/townCutscene.cpp, E006/E011/E014 and E021/E022 generated adapters | Bind create/start/wait/delete and use existing native playback; only recover missing timer/actor callbacks. |
+| Audio and lifetime | existing sequence bank loader, SCSP worker, task disposal and G.51 fencing | CARA seq63/100 via normal native entry. No audio bypass. |
+
+The old direct-boot files lagi_town_bootstrap.cpp and
+lagi_town_runtime.cpp contain Ruins-specific preflight and preview
+paths. Do not copy these as a new Caravan implementation; native
+town/town.cpp is authoritative in the normal progression path.
+
+## E.5B.0 — First Caravan shared callback adapter
+
+79b84b9 adds cmake/native_caravan_shared.cmake, hooked to the existing
+generated Azel source function for town/cara/twn_cara.cpp. The overlay
+is still absent from the live source/dispatch list. The adapter
+binds two previously missing zero-argument EAs directly to existing
+shared functions, with unique anchor checks:
+
+* CARA06070A14 and CAMP0606C95C have identical six-byte tail thunks.
+  Their PC-relative literals resolve CARA0606EF84 and CAMP0606AECC.
+  The first 0x6A bytes of the two dispatch bodies match exactly.
+  Reuse setupCameraUpdateForCurrentMode.
+* CARA06075B96, RUIN0605C4FA, EXCA0605D43E and CAMP06071ADE share
+  identical first 0x42 bytes through the return. Reuse toggleDayNight.
+
+The original dispatcher tests modes 0,1,2,3 (CARA0606EF94..A6).
+Current shared C++ dispatcher handles 0,1,3 only. Mode2 is also
+present in original Camp; its actual reachable producers and camera
+math still need tracing before enabling it. Do not assume all
+Caravan fixed-camera calls need mode2: upstream setupCameraModeFixed
+sets mode1. Do not route mode2 to mode1 or 3 as a fallback.
+
+Caravan static closure finds 41 call signatures and 68 records:
+59 NPC (06087AE4), 4 medium (06087A98), 3 shared E0 (06087A84),
+2 small (06087AC0). All four definition addresses have upstream
+factory cases. 38 signatures were already bound by pinned upstream
+kernel/Caravan maps before the two new bindings; remaining missing
+zero-argument 06070CC6 must be traced (three sites). A binding is
+not proof that the callback body or actor factory is complete.
+
+Additional known integration blockers:
+- setupCameraModeFixed and setupZoahCamera are defined in the
+  uncompiled Zoah overlay. Verify CARA body contracts and extract
+  shared camera services, not the entire Zoah overlay.
+- Existing sCaraVdp2Plane timer callback writes to raw host offsets
+  +40/+44 on polymorphic work area. Replace with typed fields,
+  trace timer and reset/delete ownership; replace raw Saturn VRAM
+  u16 stores with shared endian-safe setters where appropriate.
+- Upstream small particle initialization, NPC draw-mode, linked
+  attachment and target movement callbacks remain incomplete.
+  Reuse Ruins/Excavation/Camp shared actor/particle/collision services
+  where native contracts match. Verify record/resource layouts before
+  sharing code; do not reuse by class name alone.
+- Shared camera mode2, day/night interpolation, positional lighting,
+  actor view-relative scope and typed disposal need native source
+  compile coverage before dispatch admission.
+- Preserve status57 return through existing WORLD path after actual
+  native owner teardown; not yet enabled.
+
+Host verification: CMake standalone transformation fixture passed
+against exact pinned Azel Caravan source blob
+aaeb34ae00f46363b7a7a4aaef1fdce28e1578ac
+(actual path AzelLib/town/cara/twn_cara.cpp).
+Adapter and fixture blob IDs matched tested local files.
+Disc reachability and instruction-body comparison fixture passed
+on supplied PDS_Disc_1_contents.zip with the two Camp rejected edges
+reported explicitly. No original game bytes or external source
+copies added to repo. No Vita compile or Caravan runtime validation
+yet. Main remains bf05a30. No rebuild requested at this checkpoint.
+
+Next E.5B.1: trace and consolidate shared camera/NPC/cutscene
+dependencies and the remaining 06070CC6 boundary; then enable
+Caravan under an explicit development admission gate only when
+its reachable startup callbacks are ready. Retain validated Ruins,
+Above Excavation, Excavation, Camp and morph audio as regression
+checks for the eventual hardware build.
