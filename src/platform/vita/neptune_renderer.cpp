@@ -82,6 +82,7 @@ unsigned char* getVdp1Pointer(unsigned int EA);
 #include <psp2/kernel/threadmgr/thread.h>
 #include <psp2/kernel/threadmgr/semaphore.h>
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
@@ -756,10 +757,26 @@ static unsigned int g_liveTownStaticSubmittedPolygons = 0;
 static unsigned int g_liveTownBillboardSubmittedPolygons = 0;
 static bool g_liveTownHasBillboards = false;
 
+// Material identity is independent of mutable vertex/normal snapshots and
+// decoded texel generations. Include CTRL as well as the existing atlas key
+// so a changed command type or flip never aliases a prior model binding.
+using LiveTownMaterialDescriptor = std::array<std::uint16_t,5>;
+static LiveTownMaterialDescriptor liveTownMaterialDescriptor(
+    const azel::SaturnPolygonRecord& record)
+{
+    return {static_cast<std::uint16_t>(record.cmdCtrl),
+        static_cast<std::uint16_t>(record.cmdPmod),
+        static_cast<std::uint16_t>(record.cmdColr),
+        static_cast<std::uint16_t>(record.cmdSrca),
+        static_cast<std::uint16_t>(record.cmdSize)};
+}
 struct LiveTownResolvedMaterialCache {
     std::uint64_t generation = 0;
+    std::uint64_t textureGeneration = 0;
     std::vector<std::uint16_t> textureIndices;
+    std::vector<LiveTownMaterialDescriptor> descriptors;
     bool ordinaryOnly = true;
+    bool allResolved = true;
 };
 static std::unordered_map<const sProcessed3dModel*, LiveTownResolvedMaterialCache>
     g_liveTownMaterialCache;
@@ -2963,17 +2980,18 @@ static void applyPendingRendererInvalidation()
     }
 
     if ((flags & kRendererInvalidateVdp1Textures) != 0u) {
-        // VDP1 source writes may change material descriptors as well as texels.
-        // Re-resolve model->texture bindings, but do not rebuild model geometry.
-        g_liveTownMaterialCache.clear();
+        // Native VRAM writes change decoded contents, not the descriptor
+        // table's indices. Versioned models validate their own descriptor
+        // identity; unresolved bindings retry after a texture epoch change.
+        // The dependency walk below still invalidates affected CPU/GPU texels.
 #if LAGI_FIELD_SUBDIV_CACHE
         g_liveTownPreparedUvPolygons = 0;
 #endif
 #if LAGI_FIELD_PLACEMENT_CACHE
         g_staticPrefixPlacements.clear();
 #endif
-        g_fieldTextureIndices.clear();
-        g_fieldTextureIndexedCount = 0u;
+        // Keep the append-only descriptor index. It is reset when the
+        // authoritative table is replaced or a speculative append rolls back.
         // Keep mapped texture storage until prepare validates the refreshed
         // descriptor table. Content invalidation need not churn allocations.
     }
@@ -8352,6 +8370,7 @@ static bool prepareRegisteredNativeMaterial()
 #endif
             g_staticRoomCpuMesh.decodedTextureData.resize(before);
             g_nativeDecodedTextureGenerations.resize(before);
+            g_liveTownMaterialCache.clear();
             g_fieldTextureIndices.clear();
             g_fieldTextureIndexedCount = 0u;
             return false;
@@ -8375,20 +8394,42 @@ static const std::vector<std::uint16_t>* resolvedLiveTownMaterialIndices(
         return nullptr;
 
     const auto found = g_liveTownMaterialCache.find(modelIdentity);
-    if (found != g_liveTownMaterialCache.end() &&
-        found->second.generation == modelGeneration &&
+    if (found != g_liveTownMaterialCache.end() && modelGeneration &&
         found->second.textureIndices.size() == model.polygons.size()) {
-        const auto& cached = found->second;
-        if (ordinaryOnly) *ordinaryOnly = modelGeneration && cached.ordinaryOnly;
-        return &cached.textureIndices;
+        auto& cached = found->second;
+        bool same = cached.generation == modelGeneration &&
+            (cached.allResolved || cached.textureGeneration == g_nativeTextureGeneration);
+        if (!same && cached.generation && cached.allResolved &&
+            cached.descriptors.size() == model.polygons.size()) {
+            // A new immutable model snapshot can be geometry-only. Prove
+            // every ordered material word matches before reusing its binding.
+            same = true;
+            for (std::size_t i=0; i<model.polygons.size(); ++i) {
+                if (cached.descriptors[i] != liveTownMaterialDescriptor(model.polygons[i])) {
+                    same = false;
+                    break;
+                }
+            }
+        }
+        if (same) {
+            cached.generation = modelGeneration;
+            cached.textureGeneration = g_nativeTextureGeneration;
+            if (ordinaryOnly) *ordinaryOnly = cached.ordinaryOnly;
+            return &cached.textureIndices;
+        }
     }
 
     const std::uint64_t resolveStartUs = sceKernelGetProcessTimeWide();
     LiveTownResolvedMaterialCache cached{};
     cached.generation = modelGeneration;
+    cached.textureGeneration = g_nativeTextureGeneration;
     cached.textureIndices.reserve(model.polygons.size());
+    if (modelGeneration) cached.descriptors.reserve(model.polygons.size());
     for (const auto& record : model.polygons) {
-        cached.textureIndices.push_back(liveTownTextureIndex(record));
+        const auto index = liveTownTextureIndex(record);
+        cached.textureIndices.push_back(index);
+        cached.allResolved = cached.allResolved && index != 0xFFFFu;
+        if (modelGeneration) cached.descriptors.push_back(liveTownMaterialDescriptor(record));
         cached.ordinaryOnly=cached.ordinaryOnly && !(record.cmdPmod & 0x0100u) &&
             !lagi::vdp1_half_transparent(record.cmdPmod);
     }
@@ -8396,9 +8437,13 @@ static const std::vector<std::uint16_t>* resolvedLiveTownMaterialIndices(
         sceKernelGetProcessTimeWide() - resolveStartUs);
     ++g_profileObjectMaterialCacheMisses;
 
-    // A recycled native address may have the same polygon count. Replace its
-    // binding only after resolving the current version. Callers borrow it
-    // through the current append and keep only the resulting atlas indices.
+    // Bound address-keyed retention across native bundle/scene lifetimes.
+    // Callers borrow the vector only through the current append; the scene
+    // stores indices rather than pointers, so this eviction is safe.
+    constexpr std::size_t maxMaterialBindings = 4096u;
+    if (found == g_liveTownMaterialCache.end() &&
+        g_liveTownMaterialCache.size() >= maxMaterialBindings)
+        g_liveTownMaterialCache.clear();
     const auto& stored = g_liveTownMaterialCache.insert_or_assign(
         modelIdentity, std::move(cached)).first->second;
     if (ordinaryOnly) *ordinaryOnly = modelGeneration && stored.ordinaryOnly;
@@ -13100,6 +13145,7 @@ bool load_static_room_viewer(const azel::StaticRoomDebugMesh& mesh)
     resetCramUsers();
 #endif
     g_staticRoomCpuMesh = mesh;
+    g_liveTownMaterialCache.clear();
 #if LAGI_FIELD_PLACEMENT_CACHE
     g_staticPrefixPlacements.clear();
 #endif
