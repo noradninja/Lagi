@@ -173,3 +173,144 @@ presentation and progression after the audio checkpoint and Camp
 audit; stop for hardware acceptance with explicit checklist.
 
 Azel decides, Lagi implements.
+
+## G.51A.1 — Driver semantics, bank contract and worker audit (2026-12-13)
+
+Reopened extracted Disc 1 archive, pinned Azel source and current Vita
+audio worker. SDDRVS.TSK is 25956 bytes, SHA256
+cf5c1ff135df33b46dd60562fb40d7079c0de31cb0b7cef37b40080f7a091e13.
+The actual driver is version 2.08. 68K code, offsets relative to the
+sound RAM driver image, independently inspected using LLVM disassembly
+plus opcode/table checks (some LLVM instructions unsupported, so exact
+dispatch words checked separately):
+
+| Command | Driver path |
+| --- | --- |
+| 09 | Dispatcher index 9 at 1B88 -> 1C02; copies four parameter bytes into MIDI FIFO at 8A00 (A6+1A00), processed at 2D00. |
+| 09 / 00 | MIDI note-off subcommand, table 2D56 -> 3A34. |
+| 09 / 01 | MIDI note-on subcommand -> 3444. |
+| 09 / 03 | MIDI controller -> 2DE6; controller 7 table entry at 2E02 -> 3096 (channel volume). |
+| 09 / 06 | MIDI pitch bend -> 3350; combines the 7-bit LSB/MSB, subtracts 0x2000, then applies program-dependent bend range. |
+| 05 | Driver sequence-volume command -> 256A; accepts control 0..7, unsigned volume byte and duration. |
+
+Byte P2 = 80/81 selects group 4, MIDI channels 0/1 (2D18..2D40
+masks group and channel independently). This confirms that Y controls
+both voices' pitch bend and X balances the two channel volumes. Note
+57 (0x39) at velocity 127 is triggered once for each channel; note-off
+uses the same key. At neutral the bend value is 8192 and channel
+volumes 120/120. Extreme Y values give MSB 14/114, or 1792/14592 as
+14-bit bend values; X extremes give 100/120 and 120/100. Actual
+semitone range and audible result belong to the native instrument.
+
+COMMON player-bank list 213D90 resolves levels 0..7 to 213D48:
+DRG_SE.SEQ -> 25A0D000, DRG1SE.BIN -> 25A0D500, both mask 02.
+Player type 1 uses list 213DC0: EDGE_SE.SEQ / EDGE_SE.BIN at the
+same destinations. Type 2 uses EDGE_SE2.BIN; level8 uses KOGATA,
+not admitted without its own check. Camp sequence64 has player type1,
+area1. Field sequences 1/2/3/7 (A3/A5) use player type0, area0.
+These are the actual lists already read by load_current_banks and
+player_sound_bank_config, not assets to load separately.
+
+DRG_SE.SEQ contains 20 entries; sound16 offset 03FA..0422.
+EDGE_SE.SEQ contains 17 entries; sound16 offset 02CE..end.
+The authored sequence16 contents match after trimming alignment zeros.
+Both set the bank/program for channel0=0D and channel1=0E, then stop
+the setup sequence without playing the two notes themselves. This
+is why command01 alone does not restore the continuous effect.
+There is no need for an external loop or synthesized sample. COMMON
+global logical IDs 24,59,79 all have route 01/10/00/04; do not choose
+one arbitrarily: original menu uses the direct native packet.
+AREAMAP bank1 sequence capacity 0x500 and tone bank capacities
+0x12000 (area0) / 0xC000 (area1) contain these respective files.
+This establishes static residency compatibility, not proof the
+files were loaded in a particular device session. Latest G.45 log
+does not include detailed audio diagnostics.
+
+Volume nuance: MAIN Init reads signed 16-bit volume entries and
+substitutes 127 only for negative entries. Nonnegative 0x80 is not
+the same as negative; preserve the byte when restoring, then set
+logical bookkeeping to 0x80 as authored. Do not treat it as pitch
+or conflate MIDI channel volume with sequence volume. Lagi currently
+keeps ActiveSound.volume per physical control slot and resets it to
+0x80 during loader reconciliation; worker integration must snapshot
+on acquisition before altering bookkeeping.
+
+### G.51B.0 — Portable native packet/transaction core
+
+Commit a20066d adds include/lagi/native_morph_sound.h and
+tests/native_morph_sound_test.cpp. The core emits native packets
+with the existing driver fields, keeps eight saved volumes, tracks
+Idle/Primed/Playing/Released and requires a matching nonzero owner
+generation. Trigger sends modulation before both note-on packets;
+update emits only four controls; release emits both note-offs;
+restore emits all eight original volume commands. Abort performs
+release/restore for an interrupted owner. Valid cursor range is
+unchanged; defensive clamping of malformed coordinates is the only
+additional policy. Native scheduler still owns timing; this helper
+does not implement the four-draw delay itself.
+
+Compiled the exact committed blobs with GCC C++20, -O2 -Wall -Wextra
+-Werror -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie:
+PASS, exhaustive 4097 values for each axis, neutral/extremes, packet
+ordering, negative and 0x80 volume entries, invalid owner, duplicate
+trigger/release, interrupted release and restore. Git blob IDs matched
+the tested files: c5b3cda1a5d4e4f663389880164c60c82b9e5f14 and
+7444bb1213102a231f074549fcd4ef79a3c7ea36. Disc-anchor Python fixture
+tests/native_morph_sound_disc_test.py also passed against supplied
+extracted zip. No copyrighted disc data included. The helper is not
+called by the runtime yet.
+
+### G.51B.1 remaining integration conditions
+
+The existing audio worker has a 256-entry SPSC event ring that can
+reject events, and a separate 32-entry pending sound list that drops
+its oldest request on overflow. Neither behavior alone is sufficient
+for reliable morph note-off/restore. Keep generation-tagged lifecycle
+events out of the evicting pending sound list; a failed critical event
+must cancel/retire the generation on the worker, not leave voices
+running. Modulation can be bounded without reordering begin/trigger/
+release/restore. Ordinary Sound events currently defer until ready.
+Preserve ordering relative to bank loads and other sound requests.
+
+service_driver_commands sends loader commands first in the eight-entry
+mailbox, then regular queued commands. A mere abort appended before
+worker_load_banks can therefore be overtaken by an area-map change.
+Require a drain/ack boundary or equivalent proven ordering for active
+morph teardown before sequence replacement; no cross-generation writes.
+Maintain control4 logical ownership coherently rather than label the
+raw start as a guessed sound ID. Do not block gameplay waiting for
+every modulation command. No 68K/SCSP reads or writes on game thread.
+
+Azel menu graphics owner graphicEngineStatus.m40AC.mC is established
+by s_menuGraphicsTask::Init and cleared by Delete. Use that owner
+for the deferred restoration child (matching MAIN 0604FD5C), not the
+morph submenu being deleted. Count four native Draw callbacks, not
+wall time or audio worker iterations. Handle menu owner destruction,
+early exit before status20 and reopen before restore. Guard exact
+generated-source replacements for all four upstream stubs.
+Full Vita compile/link and hardware sound acceptance remain pending.
+This checkpoint deliberately stops before wiring the helper into an
+unproven asynchronous ordering path.
+
+## E.5A.1 — Camp setup2 registration trace (partial)
+
+Direct TWN_CAMP.PRG SHA256
+ce2b46e46c6b23f024eac4e8547d98db8ecf67e43eb536e96a03f71d8c949dc1.
+At 06057FA1, opcode21 nine-entry dispatch selects setup2 target
+06057FF1. It calls 06071E20(1) and enters script 06065E70.
+That script's direct native calls cover setup selection/VDP2
+(0600CCB4/060541C4, argument2), camera/light (060704C4/060704F2),
+0606C70C, PCM start/stop (0602C2CA/0602C32A), NPC registration
+06014DF2, camera 06071CA4/06071B40, and invokes shared child scripts.
+Direct registered records observed include 0607BE64, 0607BE8C,
+0607BED8, 0607BEB4, 0607BF08, 0607BF64, and conditional 0607BF38.
+Branch on bit8 and separate operand135 check at 06065F54 retain
+authored gating; no forced flag or object changes. Shared extra
+NPC gate 060580F9 has setup2 target 06058125 (return), whereas
+setup1/3 contain extra Gash registration checks. Do not assume
+setup1/3 paths execute in current Camp2. Previous Camp audit lists
+all of these direct native addresses as bound, but current runtime
+semantics and nested interaction scripts still need verification.
+Next audit object record definitions, script reachability/actual
+dialogue and remaining callback semantics; preserve current
+accepted Camp return, rendering and save state.
