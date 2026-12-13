@@ -6027,12 +6027,12 @@ static void drawPublishedVdp1Ui(
         // Only native radar-owned commands use this right-anchored, square
         // integer pixel grid. Keep animation offsets and all authored geometry.
         const float radarScale = std::max(1, viewerRenderHeight() / 224);
-        // The frame already meets the right edge. Its authored top is inset
-        // 16 Saturn pixels, so lift the entire radar assembly as one group.
-        // At 960x544 this is 32 output pixels; at 480x272 it is 16.
-        // All radar-owned sprites, markers, direction lines and altitude
-        // polygons use these same transforms.
-        constexpr float kRadarTopShiftNative = 16.0f;
+        // The settled native frame starts at YA=-96 (16 pixels below
+        // the logical top at -112). Screen Y increases downwards: subtract
+        // that inset, not add it. All radar-owned sprites, markers, direction
+        // lines and altitude polygons share this transform.
+        // Settled top = -96 + 112 - 16 = 0 at either render resolution.
+        constexpr float kRadarTopShiftNative = -16.0f;
         const auto radarX = [&](float x) {
             return 1.0f + 2.0f * (x - 176.0f) * radarScale / viewerRenderWidth();
         };
