@@ -2,19 +2,54 @@
 
 **Panzer Dragoon Saga / Azel — native PlayStation Vita runtime**
 
-Lagi runs reconstructed Panzer Dragoon Saga game logic directly on the Vita's ARM CPU. It translates the original game's Saturn display and platform behavior into Vita services, with **Neptune** handling native SceGxm rendering. This is not a Saturn emulator and does not use VitaGL.
+Lagi brings Panzer Dragoon Saga to the PlayStation Vita by running reconstructed game logic directly on the Vita's ARM CPU. It translates the original game's Saturn display and platform behavior into native Vita services, with **Neptune** handling SceGxm rendering.
 
-**Development status — 20 November 2026:** We have progressed from the opening sequence and Ruins through native flight, Excavation, Valley combat, world-map/camp transitions and the first Garil Desert encounters. The current working combat tree was restored at `977809e` after a WEAK-reticule experiment caused a Valley regression. Garil Scatter, escape movement, WEAK markers and later story sequences still need further hardware verification. **The game is not yet fully playable.**
+This is not a Saturn emulator and does not use VitaGL. Lagi uses the original game data supplied by the player.
+
+## Where development stands
+
+**Development update — 13 December 2026**
+
+Lagi has progressed from the opening scenes through the Ruins, Excavation, the Valley and Garil Desert, including the area's boss battle and both post-boss cinematics, including the return to Camp.
+
+The latest VitaTV validation (2e321ea) confirms 30 FPS during stationary and active dragon morphing in Camp, Valley and Garil Desert, and normal combat. The report records 97 PASS, zero FAIL, two untested Urchin checks and a pending combat checkbox corroborated by the measured 30 FPS and runtime log.
+
+| Disc 1 progression | Current status |
+| --- | --- |
+| Opening movies, title screen and name entry | Working |
+| Ruins, early town exploration and flight | Working |
+| Excavation and Valley combat | Working |
+| World map, camp visits and story transitions into Garil Desert | Working |
+| Garil Desert exploration, passages and encounters | Working along the tested story route |
+| Garil Desert boss battle and rewards | Hardware validated |
+| First post-boss cinematic (E021) | Hardware validated |
+| Second post-boss cinematic (E022) and return to Camp | Hardware validated on the tested route |
+| Caravan and subsequent story progression | Next development milestone |
+| Remaining Disc 1 story and later discs | Not yet fully implemented or validated |
+
+These milestones describe the tested progression route, not complete parity with every optional encounter, effect or interaction in the Saturn game. **Lagi is still a work in progress, and the full game is not yet playable.**
+
+### What we are working on next
+
+The next goal is Caravan progression, following an audit of Camp interactions and the missing morph-menu looping sound. Native tasks and authored data remain authoritative.
+
+The `main` branch contains the hardware-validated baseline. Active development continues on [`feature/field-geometry-cache`](https://github.com/noradninja/Lagi/tree/feature/field-geometry-cache).
 
 ## Current capabilities
 
-- **Game flow:** Original movies, title, name entry, Ruins, native cinematics, flight, Excavation, Valley and active Garil integration. Azel remains responsible for scripts, tasks, timing and transitions.
-- **Combat:** Native battle engine, gun and laser attacks, targeting, enemy lifecycles, results and progression. Coverage varies by formation and effect; missing Berserk visual producers are still being restored.
-- **Neptune:** Native VDP1 models and sprites, textured/distorted quads, Gouraud lighting, mesh effects, VDP2 backgrounds and rotation, windows, palettes, color operations and fades.
-- **Audio and movies:** Native game audio, runtime ARM SCSP DSP translation and Sega FILM/Cinepak playback.
-- **Discs and saves:** Four-disc CUE/BIN selection, ISO9660 resource access and Vita storage through native save/load flows. Mounting four discs does not mean all four discs are fully playable.
+- **Game flow:** Original movies, title, name entry, town exploration, native cinematics, flight, world map, Camp, radar, menus and native save/load.
+- **Combat:** Native battles with gun and laser attacks, enemy formations and lifecycles, targeting, position-dependent weakness indicators, boss transformations, victory and rewards. Some Berserk effects and encounter-specific behavior still need work.
+- **Graphics:** Neptune renders original VDP1 models and sprites, textured and distorted quads, Gouraud lighting, mesh transparency, VDP2 backgrounds and rotation, windows, palettes and fades. Recent work has improved field geometry caching and cinematic presentation.
+- **Audio and video:** Native game audio, ARM SCSP DSP translation and Sega FILM/Cinepak movie playback. Audio processing and synchronization have improved, although some playback issues remain.
+- **Discs and saves:** Four-disc CUE/BIN selection, ISO9660 resource access and Vita storage through native save/load flows. Being able to mount all four discs does not mean their entire story is playable.
 
-We target the original **30 Hz** presentation. The current CMake profile enables full-resolution gameplay by default; visual coverage and performance still depend on the scene and the original effects workload.
+## Performance and known limitations
+
+The target is a consistent **30 FPS** on Vita hardware. The latest hardware test sustains 30 FPS in the tested morph and normal combat workloads. Occasional missed presentation deadlines remain possible; heavier boss transformations and later scenes require separate validation.
+
+Full-resolution gameplay (960×544) is enabled by default, with a lower-resolution rendering option available for testing. Further graphics and audio optimization, missing effects and story coverage remain part of ongoing development.
+
+The current development source is ahead of earlier public releases. The milestone described here is not a new release announcement. Refer to the build documentation and development ledger for the tested feature configuration.
 
 ## Disc setup
 
@@ -54,7 +89,9 @@ We work from the original game's code and data rather than simulating individual
 
 ## Documentation and builds
 
-Start with [current status](docs/STATUS.md), [build instructions](docs/BUILDING.md) and the [documentation guide](docs/README.md). The technical details for Berserk support are in [Disc 1 Berserks](docs/BERSERKS_DISC1.md) and [battle effects recovery](docs/BATTLE_EFFECTS_RECOVERY.md). Dated engineering notes remain available for tracing original source addresses and earlier tests.
+Start with the [build instructions](docs/BUILDING.md) and [documentation guide](docs/README.md). The [November status report](docs/STATUS.md) and dated engineering notes preserve earlier milestones, source addresses and test evidence. The technical details for Berserk support are in [Disc 1 Berserks](docs/BERSERKS_DISC1.md) and [battle effects recovery](docs/BATTLE_EFFECTS_RECOVERY.md).
+
+For the current public-facing progress summary, refer to the development update at the top of this README.
 
 ## AI-assisted development
 
