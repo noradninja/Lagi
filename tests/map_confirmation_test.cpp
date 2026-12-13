@@ -9,7 +9,8 @@ template<class T,class A>struct s_workAreaTemplateWithArg:s_workArea {
 template<class T,class A>T* createSubTaskWithArg(s_workArea*,A state){auto* t=new T{};T::Init(t,std::move(state));return t;}
 struct Common {std::uint32_t m_base;std::uint8_t* m_data;std::size_t m_dataSize;
  unsigned getSaturnPtr(unsigned address){return address;}};Common* gCommonFile;
-struct {struct {struct {struct {unsigned m8_newButtonDown=0;}m0_current;}m0_inputDevices[1];}m4514;}graphicEngineStatus;
+using u32=std::uint32_t;
+struct {struct {struct {struct {unsigned m8_newButtonDown=0;}m0_current;}m0_inputDevices[1];}m4514;struct Layer{int scrollX=0,scrollY=256;}m40BC_layersConfig[4];}graphicEngineStatus;
 struct {unsigned m14_numVsyncPerFrame=1;}vblankData;
 struct {int m0=77,m4_cursorX=0,m8_cursorY=0,mC_X=0,m10_Y=0;}vdp2StringContext;
 std::vector<int> sounds;int boxes=0,clears=0,blueClears=0;
@@ -37,7 +38,7 @@ int main(){
  auto* t=make();auto retained=t->state;assert(!lagiAzelCreateMapWorldConfirmation(&parent,retained));
  t->Update(t);assert(t->phase==2 && text=="  YES   NO" && sounds.back()==3 && boxes==1);
  assert((rect==std::array<int,4>{10,58,12,2}));
- t->Draw(t);assert(cursors.back().x==80 && cursors.back().y==464 && cursors.back().sprite==0x20FFE0 && cursors.back().palette==0x7F0);
+ t->Draw(t);assert(cursors.back().x==80 && cursors.back().y==208 && cursors.back().sprite==0x20FFE0 && cursors.back().palette==0x7F0);
  t->Draw(t);assert(t->cursorFrame==1 && t->cursorTicks==0);
  vblankData.m14_numVsyncPerFrame=2;
  for(int i=0;i<7;++i)t->Draw(t);assert(t->cursorFrame==0);
@@ -47,7 +48,12 @@ int main(){
  input=0xC0;t->Update(t);assert(t->selected==1); // right has priority
  input=0x40;t->Update(t);assert(t->selected==0);
  lagi::scene_bridge::originX=120;lagi::scene_bridge::originY=224;t->Draw(t);
- assert(cursors.back().x==136 && cursors.back().y==352);
+ assert(cursors.back().x==136 && cursors.back().y==96);
+ graphicEngineStatus.m40BC_layersConfig[3].scrollX=8;
+ graphicEngineStatus.m40BC_layersConfig[3].scrollY=272;
+ t->Draw(t);assert(cursors.back().x==128 && cursors.back().y==80);
+ graphicEngineStatus.m40BC_layersConfig[3].scrollX=0;
+ graphicEngineStatus.m40BC_layersConfig[3].scrollY=256;
  input=7;t->Update(t);assert(retained->result==1 && t->phase==3 && sounds.back()==0); // confirm before B
  t->Draw(t);const auto finalCursorCount=cursors.size();
  t->Update(t);t->Draw(t);assert(t->phase==4 && !retained->finished && cursors.size()==finalCursorCount);

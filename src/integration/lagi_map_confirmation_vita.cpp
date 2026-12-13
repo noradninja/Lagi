@@ -79,10 +79,20 @@ struct LagiMapWorldConfirmationTask : s_workAreaTemplateWithArg<LagiMapWorldConf
         if(!self->state || !self->state->ready || self->phase>=4) return;
         std::int16_t localX=176,localY=112;
         lagi::scene_bridge::capture_local_coordinates(localX,localY);
-        // Existing native packet helper subtracts176/112. Bias its input to
-        // reproduce0601C5D8's actual current VDP1 local origin instead.
-        drawMultiChoiceVdp1Cursor((x+2+self->selected*6)*8-localX+176,
-            (y+1)*8-localY+112,
+        // The confirmation's x/y are tile positions on the 64x64 NBG3
+        // text map, not screen pixels. The menu normally displays its lower
+        // half (scrollY=0x100 or 0x110). Use the very same scroll state as
+        // Neptune's text raster, including wrap, before native origin bias.
+        const auto& scroll=graphicEngineStatus.m40BC_layersConfig[3];
+        const auto screen=[](int mapPixel,int scrollPixel) {
+            return int((u32(mapPixel)-u32(scrollPixel))&511u);
+        };
+        const int cursorX=screen((x+2+self->selected*6)*8,scroll.scrollX);
+        const int cursorY=screen((y+1)*8,scroll.scrollY);
+        // Existing packet helper subtracts176/112; the bridge then
+        // normalizes the actual local origin to the centered canvas.
+        drawMultiChoiceVdp1Cursor(cursorX-localX+176,
+            cursorY-localY+112,
             gCommonFile->getSaturnPtr(0x20FFE0+self->cursorFrame*10),0x7F0);
         self->cursorTicks+=vblankData.m14_numVsyncPerFrame;
         if(self->cursorTicks>=2) {
