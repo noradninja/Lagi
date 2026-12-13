@@ -948,3 +948,81 @@ admission. Caravan remains outside live dispatch. Existing
 Camp and Ruins use the consolidated services, so include them
 in the next hardware gate alongside Above Excavation, Excavation,
 G.45 morph and G.51 sound. Main remains bf05a30.
+
+## E.5B.3C — Shared attachments and typed NPC draw modes
+
+7092c20: compare native CARA0606E940..0606ECB7 with
+CAMP0606A888..0606ABFF (0x378 bytes). Entire code/literal region
+matches after relocating only the attachment vector, part table
+and task definition addresses. CARA definition06086530
+[0606EABC,0606EC40,0606EC8A,0] matches CAMP0607EB94
+[0606AA04,0606AB88,0606ABD2,0]. Seven 0x14-byte part records
+CARA06086498/CAMP0607EAFC match byte-for-byte, as do the 12-byte
+attachment vectors CARA06086524/CAMP0607EB88. Shared native task
+size0x34 is indicated by the creation callback (not a host size).
+Move the existing Camp body implementation into shared generated
+townEdge.cpp, retaining the same model8/pose70 seed, seven-link
+physics, animation pose capture, transform ordering, impulse,
+draw and body deletion. Pass the two actual overlay pointers as
+typed init arguments; register the work area disposer. Camp and
+Caravan use one implementation, not separate physics paths.
+
+406fd0a: recover CARA06073F5C and its draw functions. Native mode0
+clears model m8 bit4 and installs the normal actor draw, modes1/2
+set bit4 and install alternate callbacks; mode3 clears Draw
+without altering the animation flag, Update, collision or task
+lifetime. Invalid mode leaves state unchanged. Native mode1
+06073E80 copies the first uninterpolated pose translation into
+NPC+E8, calls model+18 draw, then draws the shadow if root Y is
+<=0x2000, using separate X and Z matrix translations and the
+existing shared shadow resource. Mode2 06073EF4 pushes the
+matrix, translates by NPC+E8, applies YXZ rotation from +F4
+(MAIN06035D70), calls the model draw and restores the matrix.
+No shadow in mode2. Existing Edge normal draw body (with current
+view-relative scope) is generalized to sNPC*, retaining its
+arithmetic and shadow resource lookup; the original typed Edge
+callback becomes a forwarding wrapper. Caravan normal draw uses
+that same implementation. The new alternate callbacks use the
+existing model/matrix and bridge services; no shader or camera
+override. Select callbacks using the actual linked task type
+(Edge or Caravan NPC) with typed function pointers; no receiver
+reinterpret casts, no writes to stale/unlinked/finished tasks.
+Retain existing upstream script return0 convention. Guard missing
+model draw data rather than dereference uninitialized poses.
+
+Direct aligned two-argument script sites 060541A4 (slot0, mode3)
+and 060542B8 (slot0, mode0) confirmed. The third aligned reference
+at06071650 is a callback table entry, not a literal script call.
+Modes1/2 are implemented from native body trace, but the aligned
+call scan does not establish that every dynamic caller or later
+overlay has been audited. The upstream interpolated animation
+root flag path contains an assert in one position decoder;
+review that path if alternate modes are exercised. Do not claim
+alternate animation modes fully validated. No new binding for
+other overlays yet; existing normal Edge drawing remains shared.
+
+Host evidence: exact attachment disc fixture
+tests/native_town_npc_attachment_disc_test.py PASS (blob
+0111ab78ee64e0223e531b6567dd8fffd1203d43). Standalone CMake
+attachment transform against pinned CARA source PASS; adapter
+blob d555cda3e03051043a544527c1b363577c26e950 matches local test.
+Exact native draw-mode disc fixture PASS (dispatch, flags, native
+matrix calls, threshold and script sites). Standalone CMake draw
+source fixture PASS; reversing the shared Edge signature rename
+and appended include recovers the original source unchanged.
+GCC C++20 -Wall -Wextra -Werror ASan/UBSan test of the production
+typed draw-mode header passed for two different mock actor receiver
+types, all four modes, invalid mode, null receiver and hide/show
+with unchanged update state. Tested header, adapter and dispatch
+test blobs match committed versions. Alternate draw .inc and
+shared attachment task bodies have NOT been compiled in the full
+Vita build or executed on hardware. The standalone fixture tests
+the transformation and dispatch helper, not GXM or actual task
+scheduling. Need compile/link, animation-root behavior and
+resource lifetime coverage before hardware acceptance.
+
+Next E.5B.3D: reconcile NPC control-mode initializer, idle and
+animation queue paths, medium entity collision/draw/disposal and
+slot ownership cleanup, then remaining camera mode/point-light
+contracts. Keep Caravan outside active dispatch until admitted.
+No rebuild requested at this checkpoint. Main unchanged.
