@@ -722,3 +722,116 @@ source compile/link, and status57 owner/return integration. The
 Caravan overlay is still excluded from active dispatch. No new
 hardware gate or user rebuild requested; existing main remains
 bf05a30.
+
+## E.5B.2A/B — Native interpolated falloff publication
+
+332eb2c adds the immutable table holder and portable tests.
+2781fff integrates the native generator and Neptune live lighting
+consumer. Pinned Azel menu_dragonMorph.cpp (exact archive Git blob
+cf9967a39b200d296dc4a1da0d1d42cb5b41f35b) declares signed s16
+lightFalloffMap[32][4], RGB plus unused padding. The interpolated
+generator uses nine 16.16 values; reducing them to three packed
+signed-byte anchor colors discards fractional precision. The existing
+static generateLightFalloffMap updates lightSetup anchors and calls
+generateMasterLightFalloffMap. Preserve that fast path unchanged.
+
+Guarded CMake hooks publish after the interpolated generator has
+finished writing the table and clear the interpolated selection
+after the native static master generator completes. Both hooks are
+generic, not overlay-gated. Native arithmetic is unchanged. The
+game/task thread copies 96 signed words (192 bytes) at generation,
+ignores padding and compares contents to reuse identical snapshots.
+An allocation occurs only for changed interpolated RGB tables;
+ordinary static generators do not allocate a table. Submissions
+hold shared_ptr<const table>; published frames and renderer states
+can outlive subsequent generation or selection resets. No mutable
+native table is read by the renderer thread.
+
+capture_current_light snapshots the optional table alongside the
+existing model/light state. Both appendSceneModel and static-prefix
+light refresh carry the same snapshot to LivePolygonLightState.
+Existing per-polygon indices continue sharing one model light state.
+The Gouraud evaluator selects the actual signed depth row when a
+table is present, otherwise retains its existing three-anchor cached
+generation. Static anchor cache remains intact across interpolated
+models. Native depth calculation, dot product, point and transient
+lights, Gouraud quantization, geometry and material keys, VRAM/CRAM
+content epochs, and shaders are unchanged. No table copied per
+polygon or corner; no new GPU pass or scene-specific shader.
+
+Host verification: GCC C++20 -O2 -Wall -Wextra -Werror with
+ASan/UBSan and no-PIE passed native_falloff_snapshot_test.cpp:
+all rows/channels, negative values, padding, identical table identity,
+changed table and retained older snapshot, static reset, fallback row.
+CMake standalone generator extraction passed against exact pinned
+source. native_falloff_generator_test.cpp compiles actual extracted
+generator bodies with a host fixedPoint alias and the production
+snapshot helper, tests fractional signed RGB (384/640/-384),
+unchanged and changed tables, native row equality, and static handoff.
+Fixture bridge hooks are mocked; full render bridge and Neptune
+translation units were not compiled or executed. New adapter and
+test Git blobs match locally tested content. Added optional shared
+pointer to submission/light state (including static path); measure
+cost on real hardware before asserting zero regression. Existing
+native generator signed arithmetic is intentionally not rewritten.
+
+## E.5B.1C — Timed palette presentation recovered
+
+d0ecd0c restores CARA060710C6/06070F28 using a shared town palette
+track task, native EPK clock, VDP2 asyncDmaCopy, getVdp2Cram, and
+typed task disposal. Corrects prior trace-only shorthand: native
+060710EA..F6 initializes descriptor at +0, remaining half-position+1
+at +4, hold counter and frame index at +8/+C zero. Native Draw
+06070F3E..58 advances by previous remaining half-position minus
+current (or one when the EPK completes). The native loop decrements
+the hold counter first, emits a frame when it becomes nonpositive,
+loads its u16 duration and advances index. Descriptor format:
+u16 palette slot, pointer at +4 to eight-byte frame records,
+u8 flags at +8 (bit0 stop, bit1 selects 512 rather than 32 bytes).
+Each frame record has a source pointer at +0 and duration at +4.
+Null source terminates; loop flag behavior restarts frame0 on the
+same tick, one-shot marks the task finished. DMA target is
+25F00000 + slot*block size, mode0. Native CARA DMA call target
+0602FD7A. Zoah060990DC has the same decrement, terminator,
+flag and DMA behavior, but executes one native tick per Draw.
+
+Direct original-disc check: CARA descriptor06082BB8 = slot64,
+frame table06082B30, flags1. 16 valid 32-byte source ranges,
+durations20 then fifteen 2s, CRAM offset0x800, total hold50
+ticks. First DMA at tick1, last at tick49, retirement at tick51.
+Previous initial trace called this a timed presentation task; it
+is specifically CRAM palette animation, not VDP1 geometry or sleep.
+Current traced registration/script roots contain the descriptor call
+at06054200. No new texture animation path; use existing dirty
+publication through the normal VDP2 DMA service.
+
+NativePaletteTrack parser validates source/table/descriptor ranges
+against current overlay and 4096-byte CRAM, keeps only source EAs
+and timing (no proprietary bytes). NativePaletteCursor supports
+both block sizes and termination policies, can skip held ticks
+without skipping DMA events. Negative playback deltas are treated
+as zero rather than unsigned wrap. Shared task can select ordinary
+draw clock for later compatible overlays; only Caravan binding
+added now. Current source address and owner checked before task
+creation; task finishes on overlay replacement, disposer releases
+vector ownership. Preserve original script-facing upstream return0
+convention; exact native pointer return is not represented. Invalid
+descriptor or unavailable owner does not start a task. Actual
+scheduler/EPK and palette visuals need hardware acceptance.
+
+Verification: CMake standalone CARA stub transformation PASS.
+GCC C++20 ASan/UBSan native_palette_track_test.cpp and
+native_town_palette_track_test.cpp PASS (bounds, one-shot, loop,
+32/512-byte sizes, hold/advance, clock pause and negative delta,
+post-EPK ticks, overlay replacement, owner finishing and retirement).
+Task test includes actual committed production .inc with mock
+scheduler, memory and DMA. tests/native_caravan_palette_disc_test.py
+PASS on supplied Disc1 archive, including original descriptor and
+CARA/ZOAH instruction anchors. No full Vita build performed.
+
+Next: E.5B.3 native NPC target motion, draw modes, attachments,
+small particle and typed object lifetimes. Audit remaining mode2
+camera and point-light producer contracts before live admission.
+Keep Ruins, Above Excavation, Excavation and Camp regressions in
+the eventual hardware gate. Caravan is still outside live dispatch;
+main remains unchanged. No rebuild requested at this checkpoint.
