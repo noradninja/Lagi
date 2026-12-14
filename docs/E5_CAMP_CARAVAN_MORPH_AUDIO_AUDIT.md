@@ -2248,3 +2248,21 @@ source-extraction regression are provided for repeatable testing;
 full Vita build/output and cursor animation acceptance still open.
 Remaining C: verify animation/other indicator state against native
 behavior. D fire assembly, E compositor/PCM profiling still open.
+
+
+### E.5B.5D.1 — Caravan shared fire-anchor evidence
+
+The Disc 1 TWN_CARA.PRG entity descriptors below are recurring together in the town entity pointer lists. All four use file index 2 (CARAVMP.MCB/CGB) and identical authored X/Z coordinates (raw 16.16). The Y values are deliberately different:
+
+| Descriptor EA | Task definition EA | X | Y | Z | Model / effect fields |
+|---|---|---|---|---|---|
+| 06082F08 | 06087A84 | 0002C000 | 00000000 | 00033199 | hierarchy 000C, animation 01F0, pose 01D8 |
+| 06082F58 | 06087A98 | 0002C000 | 000003E3 | 00033199 | model 0058, collision descriptor 06082F38 |
+| 06082F84 | 06087AC0 | 0002C000 | 00000199 | 00033199 | particle descriptor 06082BC4 |
+| 06082FAC | 06087AC0 | 0002C000 | 00000000 | 00033199 | particle descriptor 06082D14 |
+
+Verified by reading the supplied original overlay directly, including cross-references to the four descriptor addresses in the entity lists beginning near 060548DC. The supplied Azel source reads position at descriptor +8 for all three task types; the medium model and generic hierarchy draw through the shared world transform, and the small task through projected particles. Preserve the original relative Y values rather than flattening or nudging each component. The identification of the exact wood-pile mesh versus the other fire-area geometry still needs a model/transform comparison.
+
+The Neptune Camp floor correction is not strictly overlay-scoped: the existing predicate checks scene game mode 1/2, six quads, COLR 2100, PMOD 0480/0440, zero local vertex Y and a model matrix, then applies -0.03 to world vertex Y. Thus its presence in a Caravan capture does not by itself prove the fire task is wrong, and the diagnostic scope=camp-only label is misleading. Need establish whether the corrected floor geometry is the support surface in this view and compare the original model, collision and RBG plane origins before altering the predicate or any entity translation.
+
+No fire transform change or target validation is claimed by this trace.
