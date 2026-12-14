@@ -1792,3 +1792,91 @@ close ordering, and only then bind CARA06077C80. Remaining
 E.5B.4E fire glow and E.5B.4F hardware validation unchanged.
 No full Vita compilation, activation or rebuild requested
 at this checkpoint. Main unchanged.
+
+## E.5B.4D.3A — Shared shop art and VDP2/font acquisition
+
+705f57b recovers native art by resolving PC-relative literal
+loads relative to the verified shop entry, not by copying
+Caravan-specific data into other overlays. All twelve prior
+shop overlays have identical authored compressed map, CRAM,
+layer descriptor and cursor data at their relocated EAs.
+CARA data addresses: compressed map06087BCC (0x128-byte
+consumed stream, exactly0x800 decoded), palette06087D10
+(0x120 bytes), layer06087EA0 (six command/value pairs
+2/0,5/1,6/1,7/1,12/0,40/6 and terminal0), category
+cursor06087E8E, NTSC row cursor06087E66, PAL row cursor
+06087E7A. Category coordinates (28,28/60/92/124);
+row coordinates (80,16/40/64/88/112) or PAL
+(80,32/56/80/104/128). Native uses only category indices
+0/3 for item/gun. The same resource names SHOP.SCB,
+SHOP.FNT, ITEM.FNT are recovered from native literals.
+Actual Disc1 lengths: 12160,626,9586 bytes; font type4.
+Map preflight bounds-checks the existing compression grammar
+and verifies exact consumption/output extent. The original
+Azel unpackGraphicsToVDP2 performs the actual decode; no
+new graphics decoder or embedded disc asset.
+
+79ccae8 stages the presentation class in generated
+townScript.cpp under existing CARAVAN_BUILD_SERVICES.
+Prepare reads/validates all three original assets before
+touching video state. Acquire uploads original map to
+VRAM6E000, SHOP.SCB to70000, CRAM C00..D1F using existing
+asyncDmaCopy and dirty-page services. Native CARA060764FE
+and MAIN06032DAC/06028A26 specify NBG1 and identical
+four plane bases. Cycle words are exact stores (not AND):
+CYCA0=3FFF7FFF, CYCB1=012F456F. PRINA=0500,
+PRINB=0700, PRIR=0, all sprite priority pairs=0606,
+VRAM7FFFE back-screen word8000, BKTA low bits3FFFF.
+Use existing setupNBG1/initLayerMap/loadFnt/setActiveFont.
+No Neptune changes. Host scoped backup of touched map,
+character, palette, back word, pending register and scroll
+state is taken once at acquisition, not each update. Native
+register/palette backup at06076348/06076384 informed this
+boundary. Font ownership is checked using linked node plus
+index, and unload uses the existing by-index cleanup. On
+normal retirement restore prior font, clear text, restore
+video and scroll. On invalidated owner, do not copy old
+video into successor state. Font identities are borrowed
+addresses and indices, not ABA-proof generation tokens.
+This is a staged resource adapter, not the complete shop
+UI or an activated runtime task.
+
+Verification this session:
+- tests/native_shop_art_test.py compiled actual extracted
+  pinned Azel VDP2.cpp map decoder with GCC C++20
+  -Wall -Wextra -Werror ASan/UBSan; PASS all 12 actual
+  Disc1 overlay descriptors, byte-identical decoded maps,
+  palettes and cursor data, malformed literal/stream/file
+  rejection. Blob hashes 27104b6ec6770e7ac7c9fcd40187e308e7efb139,
+  2cd2d05dfd772795a976535d230ae2aea92c3d96.
+- tests/native_shop_presentation_test.py compiled the actual
+  staged resource adapter and extracted Azel decoder against
+  mock VDP2, disc and font services with actual Disc1 assets.
+  GCC C++20 ASan/UBSan with -fno-sanitize-recover=all PASS:
+  invalid/missing preflight, original memory writes, register
+  values, font switching, duplicate acquire rejection,
+  rollback after simulated second font failure, idempotent
+  retirement and no successor video restore. Blobs
+  7011ff758e1e897ace308c9998fa89eb9d4cd0d2,
+  820c9bac7d254dd02e902b702533d77e63c82a03.
+  Mock font failure does not establish recovery from real
+  loadFnt allocation asserts. Full Vita TU/link and actual
+  font cache, graphics output and lifetime remain untested.
+- Expanded native_shop_disc_test.py PASS on all twelve
+  overlays with four additional code spans and absolute
+  presentation service/target literals, including precise
+  cycle-word stores; blob c08b31c34b3c4bc5e7807dccc77ef6dde4990934.
+
+Next E.5B.4D.3B: recover dynamic text and icon presentation,
+category highlight, cursor tasks, stock/price/quantity/Dyne
+display and native scroll/text timing. Note current shared
+setActiveFont clears text and character maps on change;
+trace native font selection/draw order before mixing SHOP
+and ITEM font content. E.5B.4D.3C: concrete typed sibling
+with ScriptLease and Session, validate VM yield at authored
+opcode7 continuation (pausing scheduler does not itself
+stop the currently executing interpreter loop), restore
+presentation before resuming script, reject concurrent menu,
+and only then bind CARA06077C80. No runtime callback binding
+or shop activation in this batch. Do not rebuild yet.
+E.5B.4E fire glow still outstanding, main unchanged.

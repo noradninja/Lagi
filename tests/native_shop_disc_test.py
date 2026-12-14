@@ -64,6 +64,26 @@ for name, entry in ENTRIES.items():
     assert span(name, 0x06077686 + delta, 2) == bytes.fromhex('e109')  # quantity 9
     assert span(name, 0x060776DC + delta, 2) == bytes.fromhex('e209')  # sell quantity 9
 
+    # Native presentation: verify code spans plus absolute shared service
+    # literals; the relocated art pointers are separately checked by art test.
+    for address, size in ((0x06076506, 0x24), (0x0607653A, 0x58),
+                          (0x06077B14, 0x28), (0x06077B44, 0x2C)):
+        assert span(name, address + delta, size) == span('CARA', address, size)
+    for address, target in ((0x0607650C, 0x3FFF7FFF), (0x0607651A, 0x012F456F),
+                            (0x06076524, 0x06032DAC), (0x0607652A, 0x25E6E000),
+                            (0x0607652C, 0x06028A26), (0x06076558, 0x25E7FFFE),
+                            (0x06076572, 0x8000), (0x06076580, 0x3FFFF),
+                            (0x06077B24, 0x0600FC14), (0x06077B2C, 0x25F00C00),
+                            (0x06077B30, 0x0602FD7A), (0x06077B36, 0x25E70000),
+                            (0x06077B3A, 0x0601016C), (0x06077B4C, 0x06024FD8),
+                            (0x06077B6A, 0x06024FD8)):
+        assert literal32(name, address + delta) == target
+    assert literal16(name, 0x06077B14 + delta) == 0x800
+    assert literal16(name, 0x06077B2A + delta) == 0x120
+    # MOV.L stores both exact cycle patterns, not bitwise AND masks.
+    assert span(name, 0x06076516 + delta, 2) == bytes.fromhex('2242')
+    assert span(name, 0x06076520 + delta, 2) == bytes.fromhex('2342')
+
     # Input state dispatch and button precedence. Compare code-only ranges
     # (skip literal pools containing relocated overlay-local addresses).
     for address, size in ((0x06077284, 0x7C), (0x06077320, 0x1F0),
