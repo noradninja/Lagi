@@ -27,8 +27,10 @@ with tempfile.TemporaryDirectory() as temp:
         '-P', str(root/'generate.cmake')], check=True)
     text = (root/'generated.cpp').read_text()
     stop = extract(text, 'void stopPCMStreaming(sStreamingFile* pStreamingFile)')
-    # Retain the new guard, mock the existing EPK-only remainder.
+    # Retain the new guards, mock the existing EPK-only remainders.
     stop = stop[:stop.index('    sPCMStreamMetadata* pMetadata')] + '    ++epkStops;\n}\n'
+    draw = extract(text, 'void sCutsceneTask::Draw(sCutsceneTask* pThis)')
+    draw = draw[:draw.index('\n    if ((g_fadeControls')] + '\n    ++epkDraws;\n}\n'
     pre = r'''
 #include <algorithm>
 #include <cassert>
@@ -43,9 +45,18 @@ struct sStreamingFile{
     struct {s32 m0=2; u32 m50{},m84_frameIndex{},m24_currentPositionInFile{},m28{},m60=22050;
         u8 *m34_pBufferRead{},*m38{},*m3C{};}m28;
 };
-struct sCutsceneTask {sStreamingFile* m0{};u8* m1D4{};static void Delete(sCutsceneTask*);};
+struct Task {bool finished{};void markFinished(){finished=true;}};
+struct sCutsceneTask {sStreamingFile* m0{};u8* m1D4{};Task task{};Task* getTask(){return &task;}
+    static void Delete(sCutsceneTask*);static void Draw(sCutsceneTask*);static void cutsceneDrawSub0(sCutsceneTask*,s32);};
 sCutsceneTask* gCutsceneTask{};
-unsigned closeCalls{},queueStops{},frees{},epkStops{},queued{},submitCalls{};
+unsigned closeCalls{},queueStops{},frees{},epkStops{},queued{},submitCalls{},epkDraws{},inputs{},startCalls{},createCalls{};
+struct {s32 mF0{},mF4{};}npcData0;
+void* twnMainLogicTask{};sCutsceneTask fresh;
+template<class T>T* createSubTaskWithArg(void*,s32){++createCalls;return &fresh;}
+void scriptFunction_60573d8Sub0(sStreamingFile*){++startCalls;}
+s32 scriptFunction_605861eSub0Sub0(sStreamingFile* s){return s?s->m28.m0:-1;}
+bool lagiIsRawTownPCM(const sStreamingFile* s){return s&&s->m194==reinterpret_cast<sPCMStreamMetadata*>(s->m18_audioBuffer);}
+void sCutsceneTask::cutsceneDrawSub0(sCutsceneTask*,s32 speed){assert(speed==4);++inputs;}
 int submitResult{};bool readFailure{};sStreamingFile* queueOwner{};
 void GFS_Close(GfsHn h){assert(h.fHandle);++closeCalls;}
 void lagiStopCutscenePCM(sStreamingFile* s){if(queueOwner==s){++queueStops;queueOwner=nullptr;queued=0;}}
@@ -78,12 +89,22 @@ int main(){
     sCutsceneTask::Delete(&old);sCutsceneTask::Delete(&old);
     assert(frees==1&&closeCalls==2&&gCutsceneTask==&successor);
     sStreamingFile epk;epk.m194=&meta;stopPCMStreaming(&epk);assert(epkStops==1);
-    puts("PASS raw PCM queue drain, busy retry, read failure, idempotent close and successor ownership");
+    sCutsceneTask retired{&s,buffer};sCutsceneTask::Draw(&retired);
+    assert(retired.task.finished&&inputs==0&&epkDraws==0);
+    sCutsceneTask voice{&s,buffer};gCutsceneTask=&voice;sCutsceneTask::Draw(&voice);
+    assert(voice.task.finished&&inputs==1&&epkDraws==0);
+    sCutsceneTask normal{&epk,buffer};sCutsceneTask::Draw(&normal);assert(epkDraws==1);
+    npcData0.mF0=1;npcData0.mF4=0;townCreateCutscene(1);
+    assert(!gCutsceneTask&&npcData0.mF0==1&&npcData0.mF4==0&&createCalls==0);
+    npcData0.mF0=0;townCreateCutscene(1);
+    assert(gCutsceneTask==&fresh&&npcData0.mF0==0&&npcData0.mF4==0&&createCalls==1&&startCalls==1);
+    puts("PASS raw PCM queue drain, busy retry, read failure, close, voice draw and VM flag ownership");
 }
 '''
     body = '\n'.join([extract(text, 'static void lagiCloseRawPCM(sStreamingFile* stream)'), stop,
                      extract(text, 'static void lagiUpdateRawTownPCM(sStreamingFile* stream)'),
-                     extract(text, 'void sCutsceneTask::Delete(sCutsceneTask* pThis)')])
+                     extract(text, 'void sCutsceneTask::Delete(sCutsceneTask* pThis)'), draw,
+                     extract(text, 's32 townCreateCutscene(s32 arg)')])
     (root/'test.cpp').write_text(pre+body+post)
     subprocess.run([os.environ.get('CXX','g++'), '-std=c++20','-Wall','-Wextra','-Werror',
         '-fsanitize=address,undefined','-no-pie',str(root/'test.cpp'),'-o',str(root/'test')],check=True)

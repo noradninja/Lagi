@@ -31,6 +31,12 @@ for name, entry in CREATORS.items():
         assert literal(name, entry + offset) == target, (name, hex(offset))
     definition = literal(name, entry + 0x20)
     assert BASE <= definition <= BASE + len(overlays[name]) - 16
+    init, update, draw, delete = struct.unpack('>4I', span(name, definition, 16))
+    assert not update and draw + 0x42 == delete
+    assert span(name, draw, 0x42) == span('CARA', 0x060713C8, 0x42)
+    assert span(name, draw + 2, 2) == bytes.fromhex('e504')  # MOV #4,R5
+    assert literal(name, draw + 0x12) == 0x0600F308  # raw PCM update
+    assert literal(name, draw + 0x22) == 0x0600F5D8  # playback state
 
 # Aligned literal references only, not an assertion that every branch is
 # feasible in setup 0 or that every voice asset belongs to Disc 1.

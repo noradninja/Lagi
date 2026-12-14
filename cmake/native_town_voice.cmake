@@ -59,5 +59,35 @@ sCutsceneTask* gCutsceneTask = nullptr;]=] [=[    if(gCutsceneTask==pThis)gCutsc
 }
 
 sCutsceneTask* gCutsceneTask = nullptr;]=])
+ # Native speech has its own Draw callback (CARA060713C8). It uses
+ # input parameter 4, observes the VM skip flag, and never sets EPK skip.
+ lagi_voice_replace(text "void sCutsceneTask::Draw(sCutsceneTask* pThis)\n{" [=[void sCutsceneTask::Draw(sCutsceneTask* pThis)
+{
+    if(pThis->m0 && pThis->m0->m18_audioBuffer && lagiIsRawTownPCM(pThis->m0)){
+        // The host PCM queue has one owner. A superseded speech task
+        // must not take it back from the newly published dialogue.
+        if(gCutsceneTask!=pThis){pThis->getTask()->markFinished();return;}
+        cutsceneDrawSub0(pThis,4);
+        lagiUpdateRawTownPCM(pThis->m0);
+        const s32 state=scriptFunction_605861eSub0Sub0(pThis->m0);
+        if(npcData0.mF0!=0 || state==5 || state<0)
+            pThis->getTask()->markFinished();
+        return;
+    }]=])
+ # CARA060715FA and its siblings do not set the EPK control flags.
+ # Preserve the caller's skip/confirm state for ordinary voiced dialogue.
+ lagi_voice_replace(text [=[s32 townCreateCutscene(s32 arg)
+{
+    if (npcData0.mF0 != 0) {
+        gCutsceneTask = nullptr;
+        return 0;
+    }
+    npcData0.mF4 = 1;
+    npcData0.mF0 = 0;]=] [=[s32 townCreateCutscene(s32 arg)
+{
+    if (npcData0.mF0 != 0) {
+        gCutsceneTask = nullptr;
+        return 0;
+    }]=])
  set(${output} "${text}" PARENT_SCOPE)
 endfunction()
