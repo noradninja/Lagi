@@ -1125,3 +1125,94 @@ verification. Earlier alternate draw animation-root assertion,
 other task ownership and complete callback semantics remain
 review items. No claim of full Caravan readiness. Main remains
 bf05a30; no rebuild requested at this checkpoint.
+
+## E.5B.3E — Shared positional light and camera mode 2
+
+d9b1aff: Disc1 comparisons of the positional light producer
+(0x4E bytes) and draw callback (0x30 bytes), including resolved
+PC-relative literals:
+
+| Overlay | Setup | Draw |
+| --- | --- | --- |
+| CARA | 06075D5C | 060762C8 |
+| CAMP | 06071CA4 | 06072210 |
+| ZOAH | 0609E080 | 0609E5EC |
+| RUIN | 0605C6C0 | 0605CC2C |
+| EXCA | 0605D604 | 0605DB70 |
+| SEEK | 06075DD0 | 0607633C |
+
+All six setup and draw instruction regions match. Setup selects
+the positional draw callback and calls the same native kernel
+0601E0B4 boundary. Draw calls 06036034, 0601E200, 0601DF14
+(transform position, publish point-light parameters, setup
+zero-direction RGB). CARA already binds 06075D5C to
+townCamera_setupWithPosition. d29272d extends the existing
+hardware-validated Camp selector adapter to CARA only: activate
+once after reset, not on each Draw. Existing Camp behavior,
+directional/interpolated producers, field lighting, Neptune
+and other overlay activation remain unchanged. No second light
+controller. The comparisons establish equivalent producer/draw
+contracts, not independent verification of the kernel body or
+runtime selector persistence in Caravan. Other overlays'
+live producer paths must be audited before enabling them.
+
+9c1933c: recover shared mode2 callback, rather than alias mode1
+or mode3. CARA0606FEB8 through 0606FF9B (0xE4 including the
+LCS wrapper and local constants) matches CAMP0606BE00,
+ZOAH060981DC, RUIN0605681C, EXCA06057760, SEEK0606FF2C.
+Dispatch selects the LCS wrapper at +B0 or normal update;
+LCS first calls the existing shared cursor movement routine
+(CARA0606F3EC), then tail-calls the same mode2 body. The
+normal update clears m2C, uses held button config indices
+15 (subtract) then 11 (add) with 15 taking precedence,
+updates m30 by +/-0x2D82D8 with 32-bit wrap, sets distance
+0x5666, copies yaw to m68[1], uses m18_position as target,
+and sets interpolated camera position from that target with
+0x4800*sin(yaw), +0x3000, 0x4800*cos(yaw). It does not
+overwrite raw camera position or the other rotation axes.
+Reuse fixed-point MTH_Mul/getSin/getCos and shared cursor
+movement. Integral switch accepts native mode2 without
+changing the pinned enum layout or other modes' behavior.
+
+9049938: add reusable Disc1 mode2 fixture verifying callback
+bytes, dispatch literals, shared cursor instructions, and
+the fixed-point/angle constants across all six overlays.
+
+Producer reachability: the CARA native dispatcher has a
+mode2 branch, but the local direct/literal references found
+at 0606ED76, 060706E8, 06070768, 060707BE, 060708B8,
+06070A14 do not establish a reachable mode2 setter.
+The explicit nearby writes at 060706EC, 06070772,
+060707C2 and 060708BC use 0/1/1/3. The immediate-2 write
+at 06075DE8 belongs to the separate lighting camera task,
+not sMainLogic tracking mode. Do not invent a mode2
+producer, force it during fixed-camera setup, or infer
+unreachability solely from this scan. Existing mode1 and
+mode3 setters unchanged.
+
+Verification this session:
+- Both native Disc1 fixtures passed using the user-supplied
+  PDS_Disc_1_contents.zip.
+- Standalone CMake 3.31.6 mode2 transformation passed on
+  the exact pinned townMainLogic.cpp blob
+  cc4ff2e5ce10ae1ef1d2c0f86d0a42d489c66886.
+- Extracted generated mode2 callbacks and dispatcher passed
+  a GCC C++20 ASan/UBSan host harness using the upstream
+  fixedPoint header and CosSinTable, with mocked input,
+  task state, cursor callback and fixed-point multiply.
+  Checked missing Edge guard, normal/LCS selection, target
+  and offset, unchanged raw position/other axes, positive
+  and negative held buttons, both-buttons precedence,
+  yaw wrap, quarter turn, and unchanged modes 0/1/3
+  dispatch. This was an ad hoc extracted-code harness,
+  not a full compiled town translation unit or Vita test.
+- Reviewed the committed CMake selector and mode2 patches.
+  Full generated-source/target build, native mode2 producer
+  reachability and actual camera/light behavior remain open.
+
+Next: audit remaining animation-root assertion and native
+callback/ownership contracts, finish any relevant producer
+reachability trace, then gated Caravan compile/link and
+dispatch admission. Keep Caravan outside active dispatch
+until those checks pass. No user rebuild requested; main
+unchanged.
