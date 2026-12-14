@@ -95,7 +95,7 @@ s32 lagiOpenNativeTownShop(s32 descriptor,s32 mode){
     auto* self=createSiblingTask<ShopTask>(currentResTask);
     lagi::tasks::register_work_area_disposer(self,[](void* p){delete static_cast<ShopTask*>(p);});
     self->opened=owner;self->session=std::move(staged);self->indicators=indicators;
-    self->pal=vdp2Controls.m4_pendingVdp2Regs&&(vdp2Controls.m4_pendingVdp2Regs->m4_TVSTAT&1);
+    self->pal=(VDP2Regs_.m4_TVSTAT&1u)!=0;
     if(!self->presentation.prepare(overlay,entry)||!self->presentation.acquire()||
        !self->cursors.attach(self,self->presentation.descriptor(),self->pal)||
        !self->lease.acquire(owner,lookup)){

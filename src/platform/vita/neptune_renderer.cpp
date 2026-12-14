@@ -2487,7 +2487,8 @@ struct MenuRowRaster {
             sx+=count;
         }
     }
-    void text(std::uint32_t* out,int scrollX,int scrollY) const {
+    unsigned text(std::uint32_t* out,int scrollX,int scrollY) const {
+        unsigned activeRuns=0;
         for(unsigned sy=0;sy<kVdp2TextLayerHeight;++sy) {
             const unsigned my=(sy+unsigned(scrollY))&511u;
             for(unsigned sx=0;sx<kVdp2TextLayerWidth;) {
@@ -2496,6 +2497,7 @@ struct MenuRowRaster {
                 const auto address=0x6000u+(((my>>3)*64+(mx>>3))*2);
                 const auto pattern=readVdp2Be16(g_vdp2TextVram,address);
                 if(pattern) {
+                    ++activeRuns;
                     const auto row=std::size_t(pattern&0xFFFu)*32+(my&7u)*4;
                     const unsigned pal=0x700u+((pattern>>12)&15u)*16;
                     for(unsigned dot=0;dot<count;++dot) {
@@ -2508,6 +2510,7 @@ struct MenuRowRaster {
                 sx+=count;
             }
         }
+        return activeRuns;
     }
 };
 
@@ -2676,7 +2679,15 @@ static void drawAzelVdp2TextLayerGpu(int outputWidth = 0, int outputHeight = 0)
             sizeof(std::uint32_t));
 
     unsigned int activeCells = 0u;
-    for (int ty = 0; ty < kVisibleRows; ++ty) {
+    unsigned int activeRuns = 0u;
+    // The menu raster already implements the same NBG3 map with integer
+    // scroll/wrap. Reuse it for a frame-matched nonzero scene scroll;
+    // retain the original sparse tile path for the common zero case.
+    if (g_spriteColor.nbg3ScrollX || g_spriteColor.nbg3ScrollY) {
+        const MenuRowRaster raster;
+        activeRuns=raster.text(g_vdp2TextLayerPixels,
+            g_spriteColor.nbg3ScrollX,g_spriteColor.nbg3ScrollY);
+    } else for (int ty = 0; ty < kVisibleRows; ++ty) {
         for (int tx = 0; tx < kVisibleColumns; ++tx) {
             const std::size_t mapOffset =
                 kTextMapOffset +
@@ -2737,7 +2748,7 @@ static void drawAzelVdp2TextLayerGpu(int outputWidth = 0, int outputHeight = 0)
         }
     }
 
-    if (!activeCells)
+    if (!activeCells && !activeRuns)
         return;
 
     const float renderAspect =
@@ -2794,10 +2805,10 @@ static void drawAzelVdp2TextLayerGpu(int outputWidth = 0, int outputHeight = 0)
     static bool reported = false;
     if (!reported) {
         logging::writef(
-            "[VDP2Text] SGX bilinear logical layer %ux%u activeCells=%u\n",
+            "[VDP2Text] SGX bilinear logical layer %ux%u activeCells=%u activeRuns=%u\n",
             kVdp2TextLayerWidth,
             kVdp2TextLayerHeight,
-            activeCells);
+            activeCells,activeRuns);
         reported = true;
     }
 }

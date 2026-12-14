@@ -32,11 +32,12 @@ sVdp2StringControl* pVdp2StringControl=&townFont;
 struct s_VDP2Regs {
  u32 m10_CYCA0=0x12345678,m1C_CYCB1=0x23456789,mAC_BKTA=0x80040000;
  u16 mF8_PRINA=3,mFA_PRINB=2,mFC_PRIR=1,mF0_PRISA=4,mF2_PRISB=4,mF4_PRISC=4,mF6_PRISD=4;
- u16 m20_BGON=0x19;
-} regs;
+ u16 m20_BGON=0x19,m4_TVSTAT=0,m94_SCXN3=9,m96_SCYN3=7;
+ u32 m70_SCXN0=1,m74_SCYN0=2,m80_SCXN1=3,m84_SCYN1=4;
+} regs,VDP2Regs_;
 struct {s_VDP2Regs* m4_pendingVdp2Regs=&regs;unsigned m_isDirty=0;}vdp2Controls;
 struct sVdp2StringContext {int marker=17;}vdp2StringContext;
-struct s_graphicEngineStatus_40BC {s16 scrollX=11,scrollY=12;};
+struct s_graphicEngineStatus_40BC {s16 scrollX=11,scrollY=12;u16 m8_scrollFrameCount=5;};
 struct {s_graphicEngineStatus_40BC m40BC_layersConfig[4];}graphicEngineStatus;
 enum eVdp2LayerConfig {m0_END,m2_CHCN=2,m5_CHSZ=5,m6_PNB=6,m7_CNSM=7,m12_PLSZ=12,m40_CAOS=40};
 struct sLayerConfig{eVdp2LayerConfig m_configType;u32 m_value;};
@@ -86,6 +87,9 @@ int main(int argc,char** argv){
  assert(dmaCalls==3&&loads==2&&unloads==0&&regs.mF8_PRINA==0x500&&regs.mFA_PRINB==0x700);
  assert(regs.m10_CYCA0==0x3fff7fff&&regs.m1C_CYCB1==0x012f456f);
  assert(regs.mAC_BKTA==0x8003ffff&&getVdp2VramU16(0x7fffe)==0x8000);
+ assert(regs.m94_SCXN3==0&&regs.m96_SCYN3==16&&regs.m74_SCYN0==0x100000&&regs.m84_SCYN1==0);
+ assert(graphicEngineStatus.m40BC_layersConfig[0].scrollY==16&&graphicEngineStatus.m40BC_layersConfig[1].scrollY==0);
+ assert(graphicEngineStatus.m40BC_layersConfig[3].scrollY==16&&graphicEngineStatus.m40BC_layersConfig[3].m8_scrollFrameCount==0);
  assert(std::equal(characters.begin(),characters.end(),vram.begin()+characterOffset));
  assert(vram[mapOffset]==0x0e&&vram[mapOffset+1]==1&&cram[paletteOffset]==0xff);
  assert(p.selectFont(false)&&pVdp2StringControl==&shopFont);assert(p.selectFont(true)&&pVdp2StringControl==&itemFont);
@@ -93,10 +97,14 @@ int main(int argc,char** argv){
  p.retire(true);p.retire(true);assert(!p.isActive()&&vram==originalVram&&cram==originalCram&&unloads==2&&clears==1);
  assert(pVdp2StringControl==&townFont&&regs.mF8_PRINA==3&&regs.mAC_BKTA==0x80040000);
  assert(vdp2StringContext.marker==17&&graphicEngineStatus.m40BC_layersConfig[0].scrollX==11);
+ assert(regs.m94_SCXN3==9&&regs.m96_SCYN3==7&&regs.m74_SCYN0==2);
+ assert(graphicEngineStatus.m40BC_layersConfig[3].scrollY==12&&graphicEngineStatus.m40BC_layersConfig[3].m8_scrollFrameCount==5);
  // Partial font acquisition must roll back the acquired font and video.
  failItem=true;assert(p.prepare(view,0x6077c80)&&!p.acquire()&&!p.isActive());failItem=false;
  assert(unloads==3&&vram==originalVram&&cram==originalCram&&pVdp2StringControl==&townFont);
+ VDP2Regs_.m4_TVSTAT=1;
  assert(p.prepare(view,0x6077c80)&&p.acquire());
+ assert(regs.m96_SCYN3==0&&regs.m74_SCYN0==0&&graphicEngineStatus.m40BC_layersConfig[3].scrollY==0);
  // Successor state must not be replaced by old backup.
  vram[mapOffset]=123;cram[paletteOffset]=45;regs.mF8_PRINA=7;
  p.retire(false);assert(vram[mapOffset]==123&&cram[paletteOffset]==45&&regs.mF8_PRINA==7&&unloads==5);

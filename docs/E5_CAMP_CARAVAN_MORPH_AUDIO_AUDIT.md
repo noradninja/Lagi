@@ -2224,3 +2224,27 @@ audio architecture. No performance fix or acceptance
 claim yet. Keep transaction/retirement passes intact.
 No new hardware gate until remaining implementation
 and target build are ready.
+
+## E.5B.5C.1 — Native shop text-plane origin
+
+Hardware photo 172905 shows the selected third-row text about 16
+native pixels below the spinning cursor. Original CARA06077A98–B12
+checks TVSTAT bit0 (clear=NTSC), selects +16 for NTSC, zero for PAL,
+and calls MAIN06028914 for NBG0 (16.16) and NBG3 (integer). The
+same four code spans compare identical across all twelve audited
+shop overlays. NBG1 uses the reset origin. The existing host
+presentation omitted these scroll writes; the general scene text
+renderer also discarded the captured NBG3 integer scroll.
+
+Publish the original origin with the existing scroll state/register
+backup, use live TVSTAT for the cursor's PAL/NTSC table, capture
+NBG3 scroll per frame, and reuse the existing menu row raster for
+nonzero scene scroll. Retain the original zero-scroll tile path.
+No row/icon coordinate nudges, navigation changes or second
+renderer. Local C++20 ASan/UBSan isolated row-raster body PASS:
+NTSC/PAL, fine and wrapped scroll. Actual Disc1 byte comparisons
+PASS for twelve overlays. Expanded presentation mock and new
+source-extraction regression are provided for repeatable testing;
+full Vita build/output and cursor animation acceptance still open.
+Remaining C: verify animation/other indicator state against native
+behavior. D fire assembly, E compositor/PCM profiling still open.

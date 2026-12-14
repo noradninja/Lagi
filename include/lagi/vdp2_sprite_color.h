@@ -17,6 +17,7 @@ struct Vdp2SpriteColorState {
     std::uint16_t specialPriority=0,specialColor=0;
     Vdp2LineColorState lineColor{};
     Nbg1UiLayout nbg1Ui{};
+    std::uint16_t nbg3ScrollX=0,nbg3ScrollY=0; // integer VDP2 scroll registers
 };
 // SFCCMD (0x1800EE): two bits per VDP2 background layer.
 // 0=NBG0/RBG1, 1=NBG1/EXBG, 2=NBG2, 3=NBG3, 4=RBG0.
