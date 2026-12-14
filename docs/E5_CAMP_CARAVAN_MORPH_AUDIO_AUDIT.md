@@ -2266,3 +2266,52 @@ Verified by reading the supplied original overlay directly, including cross-refe
 The Neptune Camp floor correction is not strictly overlay-scoped: the existing predicate checks scene game mode 1/2, six quads, COLR 2100, PMOD 0480/0440, zero local vertex Y and a model matrix, then applies -0.03 to world vertex Y. Thus its presence in a Caravan capture does not by itself prove the fire task is wrong, and the diagnostic scope=camp-only label is misleading. Need establish whether the corrected floor geometry is the support surface in this view and compare the original model, collision and RBG plane origins before altering the predicate or any entity translation.
 
 No fire transform change or target validation is claimed by this trace.
+
+
+### E.5B.5C.2 / D.2 — Original cursor and fire geometry cross-check
+
+The original COMMON.DAT tables at 0020DC60 / 0020DCA0 exactly
+match the shared Azel menuCursor.cpp's eight spin frames and
+two category cursor descriptors. MAIN06015E36..54 matches
+subtract-vblank, advance once, add two ticks and wrap at eight.
+MAIN06015E94..A2 and 06015EB8..C0 confirm the category
+countdown and blink threshold; palette words 07F0/0760 match.
+Retain the existing shared animation service. C.1's corrected
+scroll is the pending visual alignment change, not yet a
+hardware-proven animation fix.
+
+Directly decoded CARAVMP.MCB using the upstream bundle offset,
+hierarchy and model record layouts. Hierarchy table offset 0xC
+leads to 0x9778 (root sprite model 0xA48) and children
+0x9784/0x9790 (models 0xA88/0xB58). Both children have
+11 planar vertices, six quads, PMOD 0480/0440 and COLR 2100.
+The medium entity model table offset 0x58 leads to 0xC28,
+ten vertices and eight quads with repeated apex indices:
+the two nested pyramids in the user's quad view. Its base
+Y coordinates are -62/-61 in the signed 16-bit vertex
+format. With <<4 promotion and authored +0x3E3 translation,
+base Y is +3/+19 fixed-point LSBs, essentially zero.
+The upstream Caravan rotation plane task sets m38=0 and
+uses camera Y minus m38. Therefore the authored fire hierarchy,
+wood base and nominal VDP2 ground agree on Y=0.
+
+The existing hardware log at lines2183..2237 corroborates
+the glow meshes' anchor (world X=180225, Z=209385 in first
+record, against descriptor X=180224, Z=209305; animation/
+fixed-point reconstruction can change the precise values).
+Published world Y=-1 or 0, round-trip error <=1 LSB in
+those records. Neptune nevertheless applies its old -0.03
+Camp correction to the two glow meshes. It cannot translate
+the wood or particles, and correcting it alone is not
+proof of a fix for the whole floating assembly.
+Next compare VDP2 floor projection against VDP1 projection
+for this shared anchor. Do not add an arbitrary entity offset.
+
+Validation: executed tests/caravan_fire_cursor_disc_test.py
+against supplied PDS_Disc_1_contents.zip in the host container:
+PASS original cursor tables/timing and fire hierarchy/wood-pile
+ground anchor. This is a disc-format regression, not target
+runtime execution. The previous complete hardware log contains
+no GpuPassTiming records; the existing LAGI_GPU_PASS_TIMING
+option is OFF by default. Need controlled pass timing before
+assigning the increased GXM wait to a specific shader.
