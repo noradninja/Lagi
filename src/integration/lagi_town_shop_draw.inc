@@ -1,6 +1,9 @@
 // Staged shared shop drawing service. Presentation and the eventual typed
 // shop task own all resources. DrawPlan carries no pointers into the save.
 #include "lagi/native_shop_draw.h"
+#include "lagi/native_shop_indicators.h"
+#include "kernel/graphicalObject.h"
+#include "kernel/vdp1Allocator.h"
 #include "lagi/native_shop_session.h"
 #include "lagi/native_task_disposal.h"
 #include "items.h"
@@ -108,5 +111,29 @@ DrawPlan snapshot(const Session& session,GameState& game){
         [&](ItemId id){return session.prices[id];},
         [](ItemId id){return getObjectListEntry(static_cast<eItems>(id))->m4_name;},
         [](ItemId id){return getObjectListEntry(static_cast<eItems>(id))->m8_description;});
+}
+} // namespace lagi::shop
+
+namespace lagi::shop {
+// Submit to the same native VDP1 packet list as menuCursor/menuSprite.
+// No alternate renderer or hardcoded town texture base.
+inline bool draw_indicators(const Indicators& art,const Navigation& navigation,bool pal){
+    if(dramAllocatorEnd.empty())return false;
+    auto* bundle=dramAllocatorEnd[0].mC_fileBundle;
+    auto* owner=lagi::tasks::find_linked_work_area_task(bundle);
+    if(!owner||owner->isFinished()||owner->isDeleting()||!bundle->m4_vd1Allocation)return false;
+    auto& context=graphicEngineStatus.m14_vdp1Context[0];
+    emit_indicators(art,navigation,bundle->m4_vd1Allocation->m4_vdp1Memory,pal,
+        [&](u16 control,u16 mode,u16 color,u16 source,u16 size,s16 x,s16 y){
+            if(context.m1C>=1024||context.mC>=1024)return;
+            auto& cmd=*context.m0_currentVdp1WriteEA;
+            cmd.m0_CMDCTRL=control;cmd.m4_CMDPMOD=mode;cmd.m6_CMDCOLR=color;
+            cmd.m8_CMDSRCA=source;cmd.mA_CMDSIZE=size;cmd.mC_CMDXA=x;cmd.mE_CMDYA=y;
+            context.m20_pCurrentVdp1Packet->m4_bucketTypes=0;
+            context.m20_pCurrentVdp1Packet->m6_vdp1EA=&cmd;
+            ++context.m20_pCurrentVdp1Packet;++context.m1C;
+            ++context.m0_currentVdp1WriteEA;++context.mC;
+        });
+    return true;
 }
 } // namespace lagi::shop
