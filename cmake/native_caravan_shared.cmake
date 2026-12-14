@@ -30,5 +30,14 @@ function(lagi_adapt_caravan_shared input output)
  string(REPLACE "${anchor}" [=[        overlayScriptFunctions.m_oneArg[0x06071484] = {&createEPKPlayer, "createEPKPlayer"};
         // CARA060715FA matches CAMP0606D542 and ZOAH0609991E.
         overlayScriptFunctions.m_oneArg[0x060715fa] = {&townCreateCutscene, "townCreateCutscene"};]=] text "${text}")
+ set(anchor [=[        overlayScriptFunctions.m_zeroArg[0x06071544] = {&townDeleteCutscene, "townDeleteCutscene"};]=])
+ string(FIND "${text}" "${anchor}" first)
+ string(FIND "${text}" "${anchor}" last REVERSE)
+ if(first LESS 0 OR NOT first EQUAL last OR text MATCHES "0x06071638")
+  message(FATAL_ERROR "Caravan dialogue close binding boundary changed")
+ endif()
+ string(REPLACE "${anchor}" [=[        overlayScriptFunctions.m_zeroArg[0x06071544] = {&townDeleteCutscene, "townDeleteCutscene"};
+        // CARA06071638 is a native tail branch to 06071544.
+        overlayScriptFunctions.m_zeroArg[0x06071638] = {&townDeleteCutscene, "townDeleteCutscene"};]=] text "${text}")
  set(${output} "${text}" PARENT_SCOPE)
 endfunction()

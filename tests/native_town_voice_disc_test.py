@@ -50,4 +50,9 @@ for i in range(4, len(cara) - 8, 4):
 present = names & files.keys()
 assert sites == 294 and len(names) == 255 and len(present) == 96
 assert all(files[name] > 0 and files[name] % 2 == 0 for name in present)
+# Native zero-argument dialogue close wrapper is a tail branch to the
+# same close callback already bound for the EPK path.
+assert span('CARA', 0x06071638, 4) == bytes.fromhex('af840009')
+assert 0x06071638 + 4 + 2 * (0xF84 - 0x1000) == 0x06071544
+assert span('CARA', 0x06072C54, 8) == bytes.fromhex('0700000906071638')
 print(f'PASS six native voice creators; {sites} static sites, {len(names)} names, {len(present)} Disc 1 assets')
