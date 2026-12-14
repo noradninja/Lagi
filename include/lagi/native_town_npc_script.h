@@ -1,6 +1,9 @@
 #pragma once
+#include <cstdint>
+
+// This header is included before Azel's prelude. Its s32 alias is std::int32_t.
 // Native script wrappers shared by the verified Camp and Caravan overlays.
-s32 lagiTownScriptSetNpcAnimation(s32 npcIndex,s32 animIndex,s32 controlState);
-s32 lagiTownScriptScheduleNpcAnimation(s32 npcIndex,s32 animIndex,s32 controlState);
-s32 lagiTownScriptTurnNpcTowardsNpc(s32 npcIndex,s32 targetIndex,s32 mode);
-s32 lagiTownScriptTurnNpcBack(s32 npcIndex,s32 mode);
+std::int32_t lagiTownScriptSetNpcAnimation(std::int32_t npcIndex,std::int32_t animIndex,std::int32_t controlState);
+std::int32_t lagiTownScriptScheduleNpcAnimation(std::int32_t npcIndex,std::int32_t animIndex,std::int32_t controlState);
+std::int32_t lagiTownScriptTurnNpcTowardsNpc(std::int32_t npcIndex,std::int32_t targetIndex,std::int32_t mode);
+std::int32_t lagiTownScriptTurnNpcBack(std::int32_t npcIndex,std::int32_t mode);
