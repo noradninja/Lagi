@@ -12,6 +12,7 @@ ENTRIES = dict(CAMP=0x06073BC8, CARA=ENTRY, E006=0x0605DBAC,
 with zipfile.ZipFile(sys.argv[1]) as disc:
     overlays = {name: disc.read('TWN_' + name + '.PRG') for name in ENTRIES}
     common = disc.read('COMMON.DAT')
+    main = disc.read('1ST_READ.PRG')
     assert {'SHOP.FNT', 'SHOP.SCB', 'ITEM.FNT'} <= set(disc.namelist())
 
 
@@ -62,6 +63,27 @@ for name, entry in ENTRIES.items():
     assert span(name, 0x06077680 + delta, 2) == bytes.fromhex('e263')  # max count 99
     assert span(name, 0x06077686 + delta, 2) == bytes.fromhex('e109')  # quantity 9
     assert span(name, 0x060776DC + delta, 2) == bytes.fromhex('e209')  # sell quantity 9
+
+    # Native creation is a sibling of the script owner, not a child of
+    # the task that the shop pauses. Its Update/Draw/Delete are distinct.
+    assert span(name, 0x06077A46 + delta, 0x5A) == span('CARA', 0x06077A46, 0x5A)
+    assert literal32(name, 0x06077A48 + delta) == 0x0602FA66
+    definition = literal32(name, 0x06077A5E + delta)
+    assert struct.unpack('>4I', span(name, definition, 16)) == (
+        0, 0x06077284 + delta, 0x060779DE + delta, 0x060779E4 + delta)
+    assert literal32(name, 0x06077A64 + delta) == 0x0605264C
+    assert span(name, 0x06077A70 + delta, 8) == bytes.fromhex('73e8513521bb1315')
+    assert span(name, 0x06077A2E + delta, 8) == bytes.fromhex('60e020088d03e102')
+
+# MAIN startScriptTask writes the native script owner into 0605264C.
+def main_span(a, n):
+    return main[a - 0x06006000:a - 0x06006000 + n]
+
+assert main_span(0x060304EC, 2) == bytes.fromhex('de38')
+assert main_span(0x060305D0, 4) == bytes.fromhex('0605264c')
+assert main_span(0x060304FA, 2) == bytes.fromhex('2e02')
+# Native allocator appends through the anchor's next-sibling link.
+assert main_span(0x0602FA8A, 16) == bytes.fromhex('55f175e86453654225588bfb24e2e400')
 
 # CARA shared shop script branches select exactly four stock descriptors.
 for site, descriptor in ((0x0605AF38, 0x06083A10), (0x0605AF60, 0x060839D8),

@@ -1581,3 +1581,112 @@ and native UI services. E.5B.4E compare fire glow material
 with Camp's existing correction before changing Neptune.
 No shop transaction or glow fix in this batch. No hardware
 rebuild requested yet, and main unchanged.
+
+## E.5B.4D.1 — Native shop catalog and transaction core
+
+59e9720 adds portable native_shop_catalog.h. 9830f14 adds
+native_shop_transaction.h. e755d2c verifies original entry and
+arithmetic anchors across twelve town overlays. Neither helper
+is yet invoked by the live town dispatcher. Keep the shop
+entry unbound until its UI and scheduler owner are integrated.
+
+Reopened the user-supplied extracted Disc 1 archive and pinned
+Azel source. CARA0605AF24 checks story bits 0x61, 0x5D, 0x59
+in that order, then passes one of four original descriptors
+to CARA06077C80 with second argument zero. The descriptor
+contains two EAs to big-endian s16 item-ID lists terminated
+by -1, with authored order retained.
+
+| Descriptor | Items | Gun parts |
+| --- | ---: | ---: |
+| 06083978 | 4 | 1 |
+| 060839A4 | 12 | 4 |
+| 060839D8 | 15 | 5 |
+| 06083A10 | 16 | 5 |
+
+COMMON0020EFBC slots 0/3 select the original sale ordering
+(56 item IDs at 0020EE74, eight gun-part IDs at 0020EFAA).
+These are eligible merchandise lists, not the player's owned
+stock; the eventual UI filters by actual inventory. Slots 1/2
+are not the shop's consumable/gun-part sale lists. Read price
+from COMMON0020C3F6 + 12*id as unsigned halfword, verified
+against the native buy branch at CARA06077510 and displayed
+price at 06076C58. Do not treat the signed individual bytes
+in sObjectListEntry as the price or apply this interpretation
+to other object classes. Sale at 060778E0..E8 zero extends the
+price and halves it before multiplying by quantity. Native
+quantity editing at 06077680..86 and 060776D4..DC constrains
+count to 99 and quantity to 9. Buy confirmation at 060777DA,
+sell confirmation at 060778C0 use MAIN game's Dyne field
+offset 0x2FC; sale saturates at 9,999,999 (literal at
+060778C4). No new saved-state schema or wallet.
+
+Portable quote helper verifies catalog membership, quantity,
+count and funds before producing a post-trade balance.
+Rejected trades leave the supplied balance unchanged. This
+prevalidation of invalid/corrupt host values is intentional;
+it is not a claim that Saturn itself guarded every invalid
+call. Gun parts use the same count storage as other IDs
+below 0x4D. Native Delete at 060779E4 reads equipped
+weapon at gameStats+0xA (state+0x2C4), checks inventory
+(state+0x276), and clears weapon only if no copy remains.
+Keep equipment repair at retirement, not on every sale.
+The eventual adapter must call existing mainGameState
+getItemCount/setItemCount and m38_dyne; do not implement
+parallel inventory or speculative story flags.
+
+### Native shop owner and presentation boundary
+
+Compared nine instruction spans and shared literals for
+CARA06077C80, CAMP06073BC8, E0060605DBAC, E0110605EC58,
+E0140605DEF8, E0210605E528, E0220605DC40, EXCA0605F528,
+JIRI0605DC68, RUIN0605E5E4, SEEK06077CF4, ZOAH0609FFA4.
+These specific native entry/arithmetic/lifetime spans match;
+the entire shop body and every possible script call have
+not yet been proved equivalent.
+
+CARA06077C80 tail branches to 06077A46. Creation at
+06077A48..62 calls MAIN0602FA66 with size0x40C, task
+definition06087EF4 = {0, 06077284, 060779DE, 060779E4}.
+MAIN0602FA8A..98 follows next-sibling links, not the child
+link. MAIN060304E8..FA publishes script work area at
+0605264C; creator06077A64..76 pauses that exact owner
+via TASK_FLAGS_PAUSED=2. Native Delete06077A2E..44
+restores the script pause state. This matters in Lagi:
+paused tasks skip their children in processTasks, so a
+shop child of the paused script cannot update. Use a
+typed sibling, live-owner lookup and retire/resume fencing.
+Verify native UI resource restore before enabling it.
+Original labels: Buy Item, Sell Item, Buy Gun Part,
+Sell Gun Part, Switch Sell/Buy. Native graphics init
+06077B18..6E loads SHOP.SCB and SHOP.FNT/ITEM.FNT,
+CRAM transfer at 06077B2A..34. Reuse native VDP2/text,
+menu cursor, font, input and sound services. Do not
+replace with a new renderer or pause the whole engine.
+
+Verification in this session:
+- C++20 -Wall -Wextra -Werror ASan/UBSan no-PIE:
+  native_shop_catalog_test.cpp PASS on actual extracted
+  TWN_CARA.PRG and COMMON.DAT, all four descriptors,
+  shared sale lists, price/half-price, malformed pointer,
+  missing terminator, invalid ID and unchanged output.
+- native_shop_transaction_test.cpp PASS: capacity/funds,
+  quantity bounds, half-unit rounding, wallet saturation,
+  item and gun-part trades, reject without mutation,
+  equipment retirement rule. Pure functions only; no
+  actual save or runtime game-state write tested.
+- native_shop_disc_test.py PASS on extracted Disc 1,
+  including sibling allocator and script pause anchor.
+- Tested Git blobs for catalog/header test:
+  210d6e01a276efd8d7a983210dea64b1748754e3,
+  f38f41ae93428f4e6ffca6693c6b9e9f01792f4d.
+  Transaction/header test:
+  bd73d4664149f5c52ffea346613a8320ecc45ea9,
+  9dd46d724c925ad95f5cb910a68c0423676e81b8.
+  Expanded disc test: 87908676d35bd300abf478df16a7ec53d3f20f6b.
+
+Next E.5B.4D.2: native menu owner, input state machine,
+font/VDP2 state acquisition and restoration, typed game-state
+commit boundary, row selection and quantity controls. Keep
+Talk verification and fire glow on the remaining list. No
+Vita rebuild requested at this isolated checkpoint.
