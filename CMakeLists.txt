@@ -8935,6 +8935,9 @@ if(LAGI_CARAVAN_BUILD_SERVICES)
  # town dispatcher is still trimmed. An ordinary compile would not detect
  # unresolved dependencies hidden by --gc-sections.
  target_link_options(lagi PRIVATE "-Wl,--undefined=_Z21overlayStart_TWN_CARAP10s_workAreaj")
+ # Also retain the shop service with runtime admission OFF, so the first
+ # Vita build catches unresolved service dependencies before activation.
+ target_link_options(lagi PRIVATE "-Wl,--undefined=_Z22lagiOpenNativeTownShopii")
 endif()
 target_compile_definitions(lagi PRIVATE LAGI_WORLD_MAP_BRINGUP=$<AND:$<BOOL:${LAGI_WORLD_MAP_BRINGUP}>,$<BOOL:${LAGI_BATTLE_EXECUTE_A3}>>)
 target_compile_definitions(lagi PRIVATE LAGI_RBG_COEFFICIENT_ROWS=$<BOOL:${LAGI_RBG_COEFFICIENT_ROWS}>)
