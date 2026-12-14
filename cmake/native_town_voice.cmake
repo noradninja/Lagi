@@ -63,14 +63,21 @@ sCutsceneTask* gCutsceneTask = nullptr;]=])
  # input parameter 4, observes the VM skip flag, and never sets EPK skip.
  lagi_voice_replace(text "void sCutsceneTask::Draw(sCutsceneTask* pThis)\n{" [=[void sCutsceneTask::Draw(sCutsceneTask* pThis)
 {
-    if(pThis->m0 && pThis->m0->m18_audioBuffer && lagiIsRawTownPCM(pThis->m0)){
-        // The host PCM queue has one owner. A superseded speech task
-        // must not take it back from the newly published dialogue.
-        if(gCutsceneTask!=pThis){pThis->getTask()->markFinished();return;}
+    if(!pThis->m0){pThis->getTask()->markFinished();return;}
+    if(pThis->m0->m18_audioBuffer && lagiIsRawTownPCM(pThis->m0)){
+        // Native speech skip is not an EPK command. Do not submit another
+        // read or PCM packet after the interpreter cancels/supersedes us.
+        if(gCutsceneTask!=pThis || npcData0.mF0!=0){
+            lagi::platform::logging::writef("[TownPCM] interrupt skip=%d owner=%u\n",
+                int(npcData0.mF0!=0),unsigned(gCutsceneTask==pThis));
+            stopPCMStreaming(pThis->m0);
+            pThis->getTask()->markFinished();
+            return;
+        }
         cutsceneDrawSub0(pThis,4);
         lagiUpdateRawTownPCM(pThis->m0);
         const s32 state=scriptFunction_605861eSub0Sub0(pThis->m0);
-        if(npcData0.mF0!=0 || state==5 || state<0)
+        if(state==5 || state<0)
             pThis->getTask()->markFinished();
         return;
     }]=])
@@ -89,5 +96,19 @@ sCutsceneTask* gCutsceneTask = nullptr;]=])
         gCutsceneTask = nullptr;
         return 0;
     }]=])
+ set(${output} "${text}" PARENT_SCOPE)
+endfunction()
+
+# MAIN0600CEF8..0600CF04 clears the delay and subtitle-wait flag using
+# R13=0, then stores R3=1 at NPC data +F0. The reconstructed upstream
+# wrote zero there, defeating opcode46's authored speech-skip branch.
+function(lagi_adapt_native_town_voice_script input output)
+ set(text "${input}")
+ lagi_voice_replace(text [=[            npcData0.m100 = 0;
+            npcData0.mF8 = 0;
+            npcData0.mF0 = 0;]=] [=[            npcData0.m100 = 0;
+            npcData0.mF8 = 0;
+            npcData0.mF0 = 1; // Native MAIN0600CF04; mF4 gate remains unchanged.
+]=])
  set(${output} "${text}" PARENT_SCOPE)
 endfunction()

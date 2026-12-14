@@ -8350,6 +8350,11 @@ void inventoryPrintBerserk(s32 row, eItems item, s32 contextFlags)
   include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_town_voice.cmake")
   lagi_adapt_native_town_voice("${source_text}" source_text)
  endif()
+ if(relative_path STREQUAL "town/townScript.cpp")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_town_voice.cmake")
+  include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_town_voice.cmake")
+  lagi_adapt_native_town_voice_script("${source_text}" source_text)
+ endif()
 
  if(LAGI_WORLD_MAP_BRINGUP AND LAGI_BATTLE_EXECUTE_A3 AND
     (relative_path STREQUAL "town/townScript.cpp" OR relative_path STREQUAL "town/cara/twn_cara.cpp"))
