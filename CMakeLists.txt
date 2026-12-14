@@ -254,6 +254,10 @@ option(LAGI_E022_BUILD_SERVICES "Compile staged E022 native services without ena
 option(LAGI_E022_ACTIVATE "Opt in to authenticated E022 native dispatch and Camp successor" OFF)
 option(LAGI_CARAVAN_BUILD_SERVICES "Compile and link staged Caravan services without admitting runtime dispatch" OFF)
 option(LAGI_CARAVAN_ACTIVATE "Opt in to native status57 Caravan setup0 dispatch" OFF)
+option(LAGI_CARAVAN_SHOP_ACTIVATE "Opt in to staged native Caravan shop hardware candidate" OFF)
+if(LAGI_CARAVAN_SHOP_ACTIVATE AND NOT LAGI_CARAVAN_ACTIVATE)
+ message(FATAL_ERROR "LAGI_CARAVAN_SHOP_ACTIVATE requires LAGI_CARAVAN_ACTIVATE")
+endif()
 if(LAGI_CARAVAN_ACTIVATE AND (NOT LAGI_CARAVAN_BUILD_SERVICES OR NOT LAGI_E022_ACTIVATE))
  message(FATAL_ERROR "LAGI_CARAVAN_ACTIVATE requires LAGI_CARAVAN_BUILD_SERVICES and LAGI_E022_ACTIVATE")
 endif()
@@ -8364,6 +8368,36 @@ void inventoryPrintBerserk(s32 row, eItems item, s32 contextFlags)
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
    "${CMAKE_CURRENT_SOURCE_DIR}/src/integration/lagi_town_shop_draw.inc")
   string(APPEND source_text "\n#include \"lagi_town_shop_presentation.inc\"\n#include \"lagi_town_shop_draw.inc\"\n")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+   "${CMAKE_CURRENT_SOURCE_DIR}/src/integration/lagi_town_shop_task.inc")
+  string(APPEND source_text "\n#include \"lagi_town_shop_task.inc\"\n")
+  # Yield the CURRENT interpreter invocation at the authored continuation.
+  # Scheduler pausing alone only prevents future Update calls.
+  set(shop_yield_anchor [=[            r14 = authoredNext;
+            break;
+        }]=])
+  string(FIND "${source_text}" "${shop_yield_anchor}" shop_yield_first)
+  string(FIND "${source_text}" "${shop_yield_anchor}" shop_yield_last REVERSE)
+  if(shop_yield_first LESS 0 OR NOT shop_yield_first EQUAL shop_yield_last)
+   message(FATAL_ERROR "Native shop VM yield anchor changed")
+  endif()
+  string(REPLACE "${shop_yield_anchor}" [=[            if(lagiShopOwnsScriptPause())return authoredNext;
+            r14 = authoredNext;
+            break;
+        }]=] source_text "${source_text}")
+  string(PREPEND source_text "static bool lagiShopOwnsScriptPause();\n")
+ endif()
+ if(LAGI_CARAVAN_SHOP_ACTIVATE AND relative_path STREQUAL "town/cara/twn_cara.cpp")
+  set(shop_binding_anchor [=[        overlayScriptFunctions.m_twoArg[0x06075bf8] = {&townCamera_setup, "townCamera_setup"};]=])
+  string(FIND "${source_text}" "${shop_binding_anchor}" shop_binding_first)
+  string(FIND "${source_text}" "${shop_binding_anchor}" shop_binding_last REVERSE)
+  if(shop_binding_first LESS 0 OR NOT shop_binding_first EQUAL shop_binding_last OR source_text MATCHES "0x06077[cC]80")
+   message(FATAL_ERROR "Native Caravan shop binding anchor changed")
+  endif()
+  string(REPLACE "${shop_binding_anchor}" [=[        overlayScriptFunctions.m_twoArg[0x06075bf8] = {&townCamera_setup, "townCamera_setup"};
+        overlayScriptFunctions.m_twoArg[0x06077c80] = {&lagiOpenNativeTownShop, "native town shop"};]=] source_text "${source_text}")
+  string(APPEND source_text "\n")
+  string(REPLACE "#include \"lagi/lagi_azel_upstream_prelude.h\"" "#include \"lagi/lagi_azel_upstream_prelude.h\"\ns32 lagiOpenNativeTownShop(s32,s32);" source_text "${source_text}")
  endif()
 
  string(REPLACE "/" "_" generated_name "${relative_path}")

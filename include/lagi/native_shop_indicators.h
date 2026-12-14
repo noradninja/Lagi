@@ -36,8 +36,8 @@ void emit_indicators(const Indicators& art,const Navigation& n,std::uint16_t bun
             static_cast<std::int16_t>(x+s.x-176),static_cast<std::int16_t>(y+s.y-(pal?96:112)));
     };
     if(n.stage==Stage::List||n.stage==Stage::Quantity||n.stage==Stage::Closing){
-        if(n.page+1<n.page_count())draw(0,72,80,0x680,false);
-        if(n.page>0)draw(1,320,80,0x680,false);
+        if(n.page>0)draw(0,72,80,0x680,false);
+        if(n.page+1<n.page_count())draw(1,320,80,0x680,false);
     }
     const bool sell=n.direction==Direction::Sell;
     draw(2,26,168,sell?0x670:0x660,true);
