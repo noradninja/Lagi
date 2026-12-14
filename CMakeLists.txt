@@ -252,6 +252,10 @@ option(LAGI_WORLD_MAP_BRINGUP "Enable the in-progress native WORLD scene for dev
 option(LAGI_E021_ACTIVATE "Opt in to native E021 dispatcher for integration validation" OFF)
 option(LAGI_E022_BUILD_SERVICES "Compile staged E022 native services without enabling its dispatcher" OFF)
 option(LAGI_E022_ACTIVATE "Opt in to authenticated E022 native dispatch and Camp successor" OFF)
+option(LAGI_CARAVAN_BUILD_SERVICES "Compile and link staged Caravan services without admitting runtime dispatch" OFF)
+if(LAGI_CARAVAN_BUILD_SERVICES AND (NOT LAGI_AZEL_PROBE OR NOT LAGI_AZEL_RUINS_LINK_TRIM OR NOT LAGI_WORLD_MAP_BRINGUP OR NOT LAGI_BATTLE_EXECUTE_A3 OR NOT LAGI_BATTLE_NATIVE_BUILD))
+ message(FATAL_ERROR "LAGI_CARAVAN_BUILD_SERVICES requires the native town/WORLD/battle build")
+endif()
 if(LAGI_E022_ACTIVATE AND (NOT LAGI_E022_BUILD_SERVICES OR NOT LAGI_E021_ACTIVATE))
  message(FATAL_ERROR "LAGI_E022_ACTIVATE requires LAGI_E022_BUILD_SERVICES and LAGI_E021_ACTIVATE")
 endif()
@@ -8524,6 +8528,9 @@ if(LAGI_WORLD_MAP_BRINGUP AND LAGI_BATTLE_EXECUTE_A3)
   town/camp/campDragon.cpp
   town/camp/campDragonNameEntry.cpp)
 endif()
+if(LAGI_CARAVAN_BUILD_SERVICES)
+ list(APPEND LAGI_AZEL_TOWN_RUNTIME_RELATIVE_SOURCES town/cara/twn_cara.cpp)
+endif()
 if(LAGI_BATTLE_NATIVE_BUILD)
  list(APPEND LAGI_AZEL_TOWN_RUNTIME_RELATIVE_SOURCES town/e011/twn_e011.cpp town/e014/twn_e014.cpp)
  list(APPEND LAGI_AZEL_TOWN_RUNTIME_RELATIVE_SOURCES
@@ -8898,6 +8905,15 @@ if(LAGI_WORLD_MAP_BRINGUP AND LAGI_BATTLE_EXECUTE_A3)
   "${LAGI_AZEL_GENERATED_ROOT}/town_camp_campDragon.cpp"
   "${LAGI_AZEL_GENERATED_ROOT}/town_camp_campDragonNameEntry.cpp"
   PROPERTIES INCLUDE_DIRECTORIES "${LAGI_AZEL_SOURCE_ROOT}/town/camp")
+endif()
+if(LAGI_CARAVAN_BUILD_SERVICES)
+ set_source_files_properties(
+  "${LAGI_AZEL_GENERATED_ROOT}/town_cara_twn_cara.cpp"
+  PROPERTIES INCLUDE_DIRECTORIES "${LAGI_AZEL_SOURCE_ROOT}/town/cara")
+ # Retain the native entry and its transitive callback graph even though the
+ # town dispatcher is still trimmed. An ordinary compile would not detect
+ # unresolved dependencies hidden by --gc-sections.
+ target_link_options(lagi PRIVATE "-Wl,--undefined=_Z21overlayStart_TWN_CARAP10s_workAreaj")
 endif()
 target_compile_definitions(lagi PRIVATE LAGI_WORLD_MAP_BRINGUP=$<AND:$<BOOL:${LAGI_WORLD_MAP_BRINGUP}>,$<BOOL:${LAGI_BATTLE_EXECUTE_A3}>>)
 target_compile_definitions(lagi PRIVATE LAGI_RBG_COEFFICIENT_ROWS=$<BOOL:${LAGI_RBG_COEFFICIENT_ROWS}>)
