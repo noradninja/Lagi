@@ -1690,3 +1690,105 @@ font/VDP2 state acquisition and restoration, typed game-state
 commit boundary, row selection and quantity controls. Keep
 Talk verification and fire glow on the remaining list. No
 Vita rebuild requested at this isolated checkpoint.
+
+## E.5B.4D.2 — Shop navigation, live state boundary and ownership helpers
+
+7b739d4 introduces the portable shop navigation controller,
+ebe724f adds the typed session and 9b9429d adds script-pause
+ownership guards. All remain outside active runtime dispatch.
+
+CARA native update 06077284 dispatches work-area byte +3
+states 0 entry, 1 category, 2 buy/sell selector, 3 merchandise,
+4 quantity and 5 closing. Native input at 060501B8 uses word
++8 (new edges) for category, direction, list and confirmation;
+quantity up/down reads word +C (repeat). Native masks:
+up=10, down=20, left=40, right=80, confirm=06, cancel=01
+(hex). Category enter accepts mask86. State1 category rows
+use native indices 0/3 (items/gun parts); beyond either row
+moves to state2. State2 up/down returns to category selection,
+left/right selects buy/sell. List state3 wraps within the
+current page; left from first page and cancel return to
+category. Page helpers at 06076C98 and 06076DDC step by
+five for authored buy rows and filter owned sale rows.
+Quantity state4 processes repeat before confirmation,
+increments only within the existing transaction constraints,
+and cancel returns without a commit. Confirmation commits
+once, refreshes rows, clamps page/row, and moves to state2
+if no sale rows remain. State5 counter initialized to two
+at 06077274..76; 060779B2..BC decrements until negative.
+Host model has an explicit Retired state. Sound IDs returned
+to the eventual native sound service: 0 enter/confirm
+quantity, 1 cancel/close, 2 row, 5 invalid, 6 page,
+10 category/mode, 40 quantity, 41 completed transaction.
+The controller retains the verified input priorities but
+does not yet reproduce every original drawing, cursor,
+fade, text or opening/closing resource side effect.
+Stale or corrupt live balance rejection is an intentional
+host safety check, not an assertion about original invalid
+input handling. Quantity is not committed on entering the
+quantity state or on cancel.
+
+Session loads both catalogs and all referenced COMMON prices
+before becoming ready. It retains only authored IDs/prices
+and transient navigation; reads current counts and Dyne on
+each confirmation using the existing getItemCount and
+setItemCount API and gameStats.m38_dyne. The enum type is
+derived from gameStats.mA_weaponType; this matches the pinned
+common.h declarations. Commit revalidates the live balance
+and updates the existing two fields synchronously. It does
+not maintain a second wallet or inventory. Retire applies
+the recovered equipped-gun rule to supported gun IDs and
+is idempotent. Invalid catalog load leaves an existing
+session unchanged. No runtime game-state mutation is
+enabled by this commit.
+
+ScriptLease checks the root, exact direct-child script
+anchor, live script-owned subscene and overlay identity.
+It uses linked task lookup and node identity rather than
+dereferencing a stale work area. Acquire refuses an already
+paused script; caller must first acquire presentation.
+Valid requires the same live root/script/subscene and pause.
+Release clears only the owned live script pause; an invalid
+subscene with the same still-live script can resume, but a
+replacement/deleting/unlinked script/root is not touched.
+The eventual concrete task must be a sibling and release
+after presentation cleanup; a single active shop must fence
+re-entry. This helper is not the concrete typed task or a
+scheduler execution proof. Node addresses are borrowed
+identities, not generation tokens; no claim of arbitrary
+allocator ABA protection.
+
+Verification this session:
+- C++20 GCC -Wall -Wextra -Werror ASan/UBSan no-PIE:
+  native_shop_navigation_test.cpp PASS (entry, category,
+  mode, list wrap, page boundaries, quantity repeat/limit,
+  cancel, changed wallet, trade, empty sale and retirement).
+- native_shop_session_test.cpp PASS on actual extracted
+  CARA and COMMON data with a mock of the existing Azel
+  game-state API. Purchase, sale, live rejection and
+  equipment retirement verified; not actual save writes.
+- native_shop_owner_test.cpp PASS using production linked
+  lookup helper and mock scheduler nodes (pre-paused,
+  duplicate acquisition, replacement subscene/script,
+  deleting root, unlink, invalid sibling anchor and overlay).
+- Expanded native_shop_disc_test.py PASS on Disc 1:
+  seven additional code-only spans across twelve overlays,
+  input global and masks, five-row page helpers, close
+  counter anchors. Does not prove every presentation call.
+- Committed hashes match tested navigation/header test
+  3eba06a11d05bf3d11dedbe89c7a3ac9c4a3f583,
+  53da2fa22347ec1b477039f9b462f2b91d86d936;
+  session/header test 742ac1ac2c8ec132060a54206e58530a72eae869,
+  5b40fc41e8bb064deb926b6000c99ee35bb5ed5d;
+  owner/header test 58a9df7a652ffe31f0919fa26f6667ff017cf9a6,
+  8347e71c47e04870f25e255d833541d904ab2c1f;
+  expanded Disc fixture 51770d94bf10130fe4f6631d26c84c34cf182097.
+
+Next: E.5B.4D.3 recover original shop presentation resource
+acquisition/restore (SHOP.SCB, SHOP.FNT, ITEM.FNT, native
+VDP2 and cursor/text services), attach concrete typed sibling
+task to currentResTask, validate native script yield and
+close ordering, and only then bind CARA06077C80. Remaining
+E.5B.4E fire glow and E.5B.4F hardware validation unchanged.
+No full Vita compilation, activation or rebuild requested
+at this checkpoint. Main unchanged.

@@ -64,6 +64,23 @@ for name, entry in ENTRIES.items():
     assert span(name, 0x06077686 + delta, 2) == bytes.fromhex('e109')  # quantity 9
     assert span(name, 0x060776DC + delta, 2) == bytes.fromhex('e209')  # sell quantity 9
 
+    # Input state dispatch and button precedence. Compare code-only ranges
+    # (skip literal pools containing relocated overlay-local addresses).
+    for address, size in ((0x06077284, 0x7C), (0x06077320, 0x1F0),
+                          (0x060775D4, 0x26), (0x06077614, 0x102),
+                          (0x06077728, 0x16), (0x060778FE, 0x76),
+                          (0x06077998, 0x36)):
+        assert span(name, address + delta, size) == span('CARA', address, size), (name, hex(address))
+    assert literal32(name, 0x06077298 + delta) == 0x060501B8
+    assert span(name, 0x06077346 + delta, 4) == bytes.fromhex('8544c886')
+    assert span(name, 0x06077504 + delta, 4) == bytes.fromhex('8544c806')
+    assert span(name, 0x060775D8 + delta, 4) == bytes.fromhex('85462028')
+    assert span(name, 0x060776F4 + delta, 4) == bytes.fromhex('85462038')
+    assert span(name, 0x06076CB6 + delta, 6) == bytes.fromhex('620072fba08a')
+    assert span(name, 0x06076DF2 + delta, 6) == bytes.fromhex('62007205a041')
+    assert span(name, 0x06077274 + delta, 4) == bytes.fromhex('e00280ea')
+    assert span(name, 0x060779B2 + delta, 10) == bytes.fromhex('84ea70ff80ea600e4015')
+
     # Native creation is a sibling of the script owner, not a child of
     # the task that the shop pauses. Its Update/Draw/Delete are distinct.
     assert span(name, 0x06077A46 + delta, 0x5A) == span('CARA', 0x06077A46, 0x5A)
