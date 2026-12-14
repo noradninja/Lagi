@@ -1216,3 +1216,55 @@ reachability trace, then gated Caravan compile/link and
 dispatch admission. Keep Caravan outside active dispatch
 until those checks pass. No user rebuild requested; main
 unchanged.
+
+## E.5B.3F — Shared interpolated animation root contract (part 1)
+
+1978ad5: resolve the alternate NPC draw mode root assertions in
+the common generated kernel/animation.cpp rather than introducing
+a Caravan-only animation path. The two missing root flag 4
+branches at MAIN0602265A (mode4) and MAIN06022762 (mode5)
+match across 0x32 bytes, including the test, three track calls
+and stores. The PC-relative literals at 06022638/06022740
+resolve the same track decoder 06022D44. When the flag is set
+on frame zero, the returned track 0/1/2 samples replace the
+three root translation components. When clear, retain the
+existing default-pose assignment and track advancement.
+Reuse stepAnimationTrack; preserve two-/four-frame
+interpolation, track status, and the other model callbacks.
+Apply in generated source only. No changes to extern/Azel,
+the renderer or overlay dispatch.
+
+850c203: the native signed CMP/GE at MAIN060226CE/060227D6
+skips look-ahead when current frame >= frame count - 1.
+Mode4 previously used >= in the opposite (sample) condition,
+which advanced the track on a terminal sample frame. Correct
+to the strict condition already used by mode5. No other
+animation arithmetic changed. Extend the reusable Disc fixture.
+
+Verification on the supplied extracted Disc1 and Azel archive:
+- MAIN load base 06006000 confirmed in PDS_Tool.cpp.
+- Disc fixture tests/native_animation_root_disc_test.py PASS.
+- Exact archive animation.cpp blob
+  86e2042df39c0dbaf51586f2a260e5682d277394.
+- Standalone CMake 3.31.6 generation PASS. GCC C++20
+  -Wall -Wextra -Werror ASan/UBSan extracted callback harness
+  PASS for flags clear/set, modes4/5, signed initial samples,
+  signed deltas, subframe interpolation, track advancement and
+  terminal look-ahead guard (eight combinations). Reusable host
+  fixture added. The vector track decoder and generated callback
+  bodies are real source; model/vector/track types in the
+  harness are mocks, not a full native translation unit.
+- Committed adapter/disc fixture blobs match tested
+  86235a86fed86b9bf4952591560f19e8f1ee0901 and
+  95f0157559368a3f60d8599562b3e322cee5beb5.
+
+Remaining E.5B.3F: continue task ownership/callback review.
+The upstream CARA atmosphere Update 0607232C directly
+publishes color and range to the camera task; creator
+06072440 has a 0x1C native task size and references from
+multiple scripts. Audit the camera/owner lifetime and
+authored parameter math before changing this producer.
+No assertion that every callback or producer is complete.
+Full Vita build, Caravan dispatch admission and hardware
+validation remain pending. Main unchanged. No rebuild
+requested at this checkpoint.
