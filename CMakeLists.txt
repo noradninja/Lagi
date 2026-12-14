@@ -7103,71 +7103,12 @@ static s32 lagiCampRandomChoice(s32 limit)
   if(NOT source_text MATCHES "0x060564B4\\] = \\{&lagiCampRecoveryFinished")
    message(FATAL_ERROR "Native Camp recovery wait binding did not apply")
   endif()
-  # These four services use the shared 17C NPC representation. Reuse the
-  # translated bodies instead of maintaining another movement/animation copy.
-  set(camp_shared_npc_source "${LAGI_AZEL_SOURCE_ROOT}/town/zoah/twn_zoah.cpp")
-  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${camp_shared_npc_source}")
-  file(READ "${camp_shared_npc_source}" camp_shared_npc_text)
-  set(camp_town_script_source "${LAGI_AZEL_SOURCE_ROOT}/town/townScript.cpp")
-  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${camp_town_script_source}")
-  file(READ "${camp_town_script_source}" camp_town_script_text)
-  set(camp_shared_npc_bodies "")
-  foreach(camp_npc_function IN ITEMS setupNpcAnimation turnNpcToAngle turnNpcTowardsNpc turnNpcBackToSavedAngle scheduleNpcAnimation)
-   set(camp_npc_source "${camp_town_script_text}")
-   if(camp_npc_function STREQUAL "scheduleNpcAnimation")
-    set(camp_npc_source "${camp_shared_npc_text}")
-   endif()
-   if(camp_npc_function STREQUAL "turnNpcToAngle")
-    set(camp_npc_signature "static void turnNpcToAngle(")
-   else()
-    set(camp_npc_signature "s32 ${camp_npc_function}(")
-   endif()
-   string(FIND "${camp_npc_source}" "${camp_npc_signature}" camp_npc_function_start REVERSE)
-   if(camp_npc_function_start LESS 0)
-    message(FATAL_ERROR "Shared NPC function missing: ${camp_npc_function}")
-   endif()
-   string(SUBSTRING "${camp_npc_source}" ${camp_npc_function_start} -1 camp_npc_function_tail)
-   string(FIND "${camp_npc_function_tail}" "\n}\n" camp_npc_function_end)
-   if(camp_npc_function_end LESS 0)
-    message(FATAL_ERROR "Shared NPC function boundary changed: ${camp_npc_function}")
-   endif()
-   math(EXPR camp_npc_function_end "${camp_npc_function_end} + 2")
-   string(SUBSTRING "${camp_npc_function_tail}" 0 ${camp_npc_function_end} camp_npc_function_body)
-   string(REPLACE "\r\n" "\n" camp_npc_function_body "${camp_npc_function_body}")
-   if(camp_npc_function STREQUAL "setupNpcAnimation" OR camp_npc_function STREQUAL "scheduleNpcAnimation")
-    string(REPLACE "{\n    sNPC* pNPC ="
-     "{\n    animIndex = static_cast<s8>(animIndex);\n    controlState = static_cast<s8>(controlState);\n    sNPC* pNPC ="
-     camp_npc_function_body "${camp_npc_function_body}")
-   endif()
-   # Retain the return registers from Camp's concrete entry points as well.
-   if(camp_npc_function STREQUAL "setupNpcAnimation")
-    set(camp_npc_return "return pNPC->mE_controlState;")
-   elseif(camp_npc_function STREQUAL "scheduleNpcAnimation")
-    set(camp_npc_return "return animIndex == 0 ? 0x159 : controlState;")
-   elseif(camp_npc_function STREQUAL "turnNpcTowardsNpc")
-    set(camp_npc_return "return pNPC1->mC;")
-   else()
-    set(camp_npc_return "return pNPC->mC;")
-   endif()
-   string(REPLACE "return 0;" "${camp_npc_return}" camp_npc_function_body "${camp_npc_function_body}")
-   string(APPEND camp_shared_npc_bodies "${camp_npc_function_body}\n\n")
-  endforeach()
-  # The queue/saved-angle fields already live in the shared sNPC base.
-  string(REPLACE "sZoahNPC" "sNPC" camp_shared_npc_bodies "${camp_shared_npc_bodies}")
-  string(REGEX REPLACE "static_cast<sNPC\\*>\\((pNPC[12]?)\\)" "\\1"
-   camp_shared_npc_bodies "${camp_shared_npc_bodies}")
-  string(REPLACE "setupNpcAnimation" "lagiCampSetNpcAnimation" camp_shared_npc_bodies "${camp_shared_npc_bodies}")
-  string(REPLACE "turnNpcToAngle" "lagiCampTurnNpcToAngle" camp_shared_npc_bodies "${camp_shared_npc_bodies}")
-  string(REPLACE "turnNpcTowardsNpc" "lagiCampTurnNpcTowardsNpc" camp_shared_npc_bodies "${camp_shared_npc_bodies}")
-  string(REPLACE "turnNpcBackToSavedAngle" "lagiCampTurnNpcBack" camp_shared_npc_bodies "${camp_shared_npc_bodies}")
-  string(REPLACE "scheduleNpcAnimation" "lagiCampScheduleNpcAnimation" camp_shared_npc_bodies "${camp_shared_npc_bodies}")
-  string(REPLACE "// Setup camera fixed for camp" "${camp_shared_npc_bodies}\n// Setup camera fixed for camp"
-   source_text "${source_text}")
+  string(PREPEND source_text "#include \"lagi/native_town_npc_script.h\"\n")
   string(REPLACE "        overlayScriptFunctions.m_zeroArg[0x0606cb54]"
-   [=[        overlayScriptFunctions.m_threeArg[0x06070198] = {&lagiCampTurnNpcTowardsNpc, "Camp turn NPC toward NPC"};
-        overlayScriptFunctions.m_twoArg[0x06070268] = {&lagiCampTurnNpcBack, "Camp restore NPC angle"};
-        overlayScriptFunctions.m_threeArg[0x06070560] = {&lagiCampSetNpcAnimation, "Camp NPC animation"};
-        overlayScriptFunctions.m_threeArg[0x06070664] = {&lagiCampScheduleNpcAnimation, "Camp queued NPC animation"};
+   [=[        overlayScriptFunctions.m_threeArg[0x06070198] = {&lagiTownScriptTurnNpcTowardsNpc, "Camp turn NPC toward NPC"};
+        overlayScriptFunctions.m_twoArg[0x06070268] = {&lagiTownScriptTurnNpcBack, "Camp restore NPC angle"};
+        overlayScriptFunctions.m_threeArg[0x06070560] = {&lagiTownScriptSetNpcAnimation, "Camp NPC animation"};
+        overlayScriptFunctions.m_threeArg[0x06070664] = {&lagiTownScriptScheduleNpcAnimation, "Camp queued NPC animation"};
         overlayScriptFunctions.m_zeroArg[0x0606cb54]]=]
    source_text "${source_text}")
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
@@ -8400,6 +8341,21 @@ void inventoryPrintBerserk(s32 row, eItems item, s32 contextFlags)
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_town_voice.cmake")
   include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_town_voice.cmake")
   lagi_adapt_native_town_voice("${source_text}" source_text)
+ endif()
+
+ if(LAGI_WORLD_MAP_BRINGUP AND LAGI_BATTLE_EXECUTE_A3 AND
+    (relative_path STREQUAL "town/townScript.cpp" OR relative_path STREQUAL "town/cara/twn_cara.cpp"))
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_town_npc_script.cmake")
+  include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_town_npc_script.cmake")
+  if(relative_path STREQUAL "town/townScript.cpp")
+   set(npc_script_zoah "${LAGI_AZEL_SOURCE_ROOT}/town/zoah/twn_zoah.cpp")
+   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${npc_script_zoah}")
+   file(READ "${npc_script_zoah}" npc_script_zoah_text)
+   lagi_make_town_npc_script_bodies("${original_text}" "${npc_script_zoah_text}" npc_script_bodies)
+   string(APPEND source_text "\n#include \"lagi/native_town_npc_script.h\"\n${npc_script_bodies}")
+  else()
+   lagi_adapt_caravan_npc_script("${source_text}" source_text)
+  endif()
  endif()
 
  string(REPLACE "/" "_" generated_name "${relative_path}")
