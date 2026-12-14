@@ -101,8 +101,14 @@ constexpr unsigned spritePixelPriority(const Vdp2SpriteColorState& s,unsigned co
 // special-function, destination-alpha, extended calculation or color window.
 // This deliberately describes a supported state, not a game-mode exception.
 constexpr bool rbgLayerCompositeSupported(const Vdp2SpriteColorState& s) {
+    // NBG0's CCEN may remain set while that screen is disabled. It cannot
+    // participate in top/second-source selection then. Do not reject the
+    // otherwise supported completed-image blend on that dormant bit.
+    // If NBG0 becomes visible, its color calculation still requires the
+    // general resolver; never treat that active layer as opaque.
+    const unsigned effectiveCcctl=s.ccctl&~((s.bgon&1u)?0u:1u);
     if(((s.spctl&15)!=0 && (s.spctl&15)!=3) || !(s.spctl&0x20) || (s.spctl&0x10) ||
-        !(s.ccctl&0x10) || (s.ccctl&~0x152u) ||
+        !(s.ccctl&0x10) || (effectiveCcctl&~0x152u) ||
         s.colorWindow || (s.bgon&0x24) || (s.specialPriority&0x303) ||
         (s.specialColor&0x303))return false;
     // Preserve Saturn NBG1 additive color calculation and its priority.

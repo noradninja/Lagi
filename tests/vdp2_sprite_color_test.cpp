@@ -87,6 +87,35 @@ int main() {
         assert(lagi::vdp2AddRgb555(0x0000u,0x0000u)==0x8000u);
         assert(lagi::spriteRatioRgb555(0x001fu,0x7c00u,16)==0xc00eu);
     }
+    // Actual E.5B.3G capture (status57): CCCTL0153, BGON111A,
+    // PRIR3, PRINA0605, PRINB0700, PRISA0204, PRISB0407,
+    // SFCCMD0008, CCRR0000. NBG0 CCEN is dormant in this frame.
+    // Compare completed-image operations to the established Camp route.
+    {
+        lagi::Vdp2SpriteColorState cara{};
+        cara.ccctl=0x153;cara.spctl=0x1223;cara.bgon=0x111a;
+        cara.prir=3;cara.prina=0x605;cara.prinb=0x700;
+        cara.priority[0]=0x204;cara.priority[1]=0x407;
+        cara.priority[2]=cara.priority[3]=0x404;
+        cara.specialColor=8;cara.rbgRatio=0;
+        cara.lineColor.lnclen=2;cara.lineColor.lcta=0x15200;
+        assert(lagi::rbgLayerCompositeSupported(cara));
+        assert(lagi::spriteUiPrioritySupported(cara));
+        auto clean=cara;clean.ccctl&=~1u;
+        for(unsigned code=0;code<256;++code)
+            assert(lagi::spriteCompositeLookup(cara,code)==lagi::spriteCompositeLookup(clean,code));
+        assert(lagi::spritePixelPriority(cara,137)==2);
+        // RBG0 p3 wins over sprite p2, which remains the raw second source.
+        assert((lagi::spriteCompositeLookup(cara,137)&255u)==0);
+        assert(((lagi::spriteCompositeLookup(cara,137)>>8)&255u)==3u);
+        cara.bgon|=1;assert(!lagi::rbgLayerCompositeSupported(cara));
+        cara.ccctl&=~1u;assert(lagi::rbgLayerCompositeSupported(cara));
+        cara.bgon&=~1u;
+        for(unsigned bit:{4u,8u,0x200u,0x400u,0x8000u}){
+            auto unsupported=cara;unsupported.ccctl|=bit;
+            assert(!lagi::rbgLayerCompositeSupported(unsupported));
+        }
+    }
     // SFCCMD=0008 is NBG1 mode 2 and leaves RBG0 in mode 0.
     s={};s.specialColor=0x0008;s.ccctl=0x0012;
     assert(lagi::specialColorMode(s,1)==2);
