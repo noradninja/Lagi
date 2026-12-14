@@ -1439,3 +1439,145 @@ Hardware checklist for the opt-in candidate:
 
 Main unchanged. First target build is now requested; hardware
 readiness remains conditional on target compilation and linking.
+
+## E.5B.3G — Hardware results for 0b12fb6 (2026-12-13)
+
+User report: 39 PASS, 2 FAIL, 1 PENDING out of 42. Both build
+gates and installed target passed. All seven reported FPS
+measurements are 30. Caravan opening cinematic, native
+status57/setup0 admission, geometry, background, timed CRAM,
+NPCs, camera, lighting and repeated WORLD exit/re-entry pass.
+Forbidden Zone unlocks. Failed dialogue/story interaction:
+NPC speech absent, text advances too quickly, shopkeeper Talk
+does not respond correctly, shop functions incomplete.
+Additional presentation issue: fire ground glow should blend
+like Camp. Dragon saved geometry/colors pending, not failed.
+Subsequent-area failure: log reaches status61/mode3 and zero
+model submissions; Forbidden Zone is a separate field admission
+boundary, not evidence of failed Caravan teardown. Preserve
+the validated Caravan entry/exit and do not force story flags.
+Evidence: lagi(20261214-014322).log and
+Lagi - Lagi(20261214-014331).mp4. No new implementation of
+Forbidden Zone at this checkpoint.
+
+## E.5B.4A/B — Shared town speech and playback lifecycle
+
+63a1aa7 binds missing one-argument CARA060715FA to existing
+townCreateCutscene (the already used Camp speech path), rather
+than adding another audio engine. Native 0x3E creator region
+matches CAMP0606D542, ZOAH0609991E, RUIN06057F5E,
+EXCA06058EA2 and SEEK0607166E. Literal targets agree for
+npcData0, cutscene global, main-logic owner, task creation
+and start callback. Native scan: 294 aligned one-argument
+references, 255 distinct PCM names, 96 present in supplied
+Disc1, all present sizes positive/even. The other 159 names
+are absent from this archive; do not infer that they are
+reachable on Disc1, or fabricate replacement audio. Dynamic
+script reachability and disc selection are separate checks.
+
+f7d585e binds zero-argument CARA06071638, native BRA tail
+wrapper to already-bound 06071544, to townDeleteCutscene.
+One direct aligned call confirmed in shared script06072C54.
+The existing wait/remaining-frame callbacks remain intact.
+
+98a03e3 closes shared raw PCM after both source consumption
+and playback queue drain. Previously raw updater published
+state5 directly, making generic stop return before releasing
+its mounted GFS handle. Raw early close also avoids EPK-only
+font and entity teardown; null metadata (failed open) handled
+without dereference. Stop/close is idempotent; read failure
+cannot submit a new packet after closing. Delete clears the
+stream pointer after stop and clears the global cutscene
+pointer only if still owned. EPK parser and rendering unchanged.
+Shared raw updater is also used by field/battle voices;
+natural raw closure applies there too. Regress those paths.
+
+6cdf035 compares distinct speech Draw bodies, 0x42 bytes
+identical across all six overlays: CARA060713C8,
+CAMP0606D310, ZOAH060996EC, RUIN06057D2C, EXCA06058C70,
+SEEK0607143C. Native speech calls common input service with
+parameter4 (EPK uses7), calls raw updater0600F308, retires
+on VM skip flag or playback state5. Native creator does not
+assert EPK mF4 or overwrite mF0. Separate raw speech Draw
+from EPK control handling using existing metadata marker,
+retain VM flags, and keep superseded speech tasks from
+taking the single host PCM queue back from the new owner.
+Continue using actual 60Hz consumed-audio timeline for
+opcode46 subtitle wait; no arbitrary text delays.
+The EPK creator remains unchanged. Host-only owner fence
+is intentional; actual runtime scheduling and skip behavior
+still require target tests.
+
+Verification: extracted Disc1 native fixture
+tests/native_town_voice_disc_test.py PASS. Standalone
+CMake source transformation PASS against pinned CARA source
+aaeb34ae00f46363b7a7a4aaef1fdce28e1578ac and townCutscene
+87168de3e22ec479531eff85c90ba0206a716c41. Host GCC C++20
+-Wall -Wextra -Werror ASan/UBSan fixture
+tests/native_town_voice_host_test.py PASS: busy retry,
+queue drain before close, natural/failed close, read error,
+repeated delete, successor ownership, raw vs EPK Draw,
+native input parameter4, skipped creation and VM flags.
+Fixture extracts actual raw update and new guard bodies;
+uses mocked disc/audio/task APIs and EPK remainder. It is
+not a full generated target TU or actual audio playback test.
+Committed adapter/test hashes match tested
+82a28abd923a9db8fbca387e52c2d6e5ef40ef54,
+f5004ac577472449824cf9c5d9429d3a2171e00c,
+218d04e578be32987846ddc5df0be21235b410c9.
+Need target compilation and voiced dialogue duration/skip/
+repeated interaction acceptance. Do not claim audio parity
+or full completion of the VM audit yet.
+
+## E.5B.4C — Shopkeeper dialogue callback reconciliation (part 1)
+
+187b266: four native NPC script entry points match already
+used Camp bodies: CARA06074250/CAMP06070198 (0xD0),
+06074320/06070268 (0x60), 06074618/06070560 (0x104;
+only relocated helper pointer at +8C), 0607471C/06070664
+(0x94). Respect the same native argument narrowing and
+return-register behavior, not a generic return0 fallback.
+Move existing generated Camp wrappers to common
+townScript.cpp under shared town/WORLD build flags, bind
+both Camp and CARA to the same implementations; leave
+other overlay bindings unchanged. No copy of NPC animation
+state machine or new renderer path. Existing setup/queue/
+turn/return code bodies are retained with shared names.
+Dynamic actor validity remains to audit, as before.
+
+Aligned CARA references: turn toward 156, restore turn 51,
+set animation 754, schedule animation 437. Counts are static
+literal references, not executed events. Six identified
+shop two-option menu sites (0605B5AC, 0605B91C, 0605BB28,
+0605BE44, 0605C1BC, 0605C48C) use opcode39, add1, then
+opcode22 three-arm call. Choice result1 (Talk) maps to arm2;
+choice0 maps to arm1, shared script0605AF24. Native shop
+entry06077C80 has four two-argument sites at0605AF38,
+0605AF60, 0605AF88, 0605AFA0 selecting authored record
+tables06083A10/060839D8/060839A4/06083978 by story state.
+The actual shop task/service and transaction semantics
+remain unimplemented. Do not change menu result indexing
+without evidence; Talk includes missing voice/animation
+callbacks now bound, but branch correctness still needs
+hardware testing.
+
+Verification: tests/native_caravan_npc_script_disc_test.py
+PASS. Standalone CMake extraction/binding transform PASS on
+pinned townScript3001d56ee42e5ecc1fed49268b80f0d1ac377289,
+Zoah9548d78e1b38fc9359d689fb4378dd65c4100e9a and CARA
+source. Ad hoc GCC C++20 ASan/UBSan mock harness compiled
+generated shared bodies: zero/local/external animation,
+signed-byte narrowing, queue, return registers and turn
+restore PASS. Full target TU/link not attempted.
+Committed adapter/header/disc fixture match tested hashes
+4356d5969fab2bad7247256b9037aa7e2714eda9,
+3660c78122c7f90c9825eaeb65a3b30d1a69f96b,
+c108ed201580037db76f1eb4ac0cda3573e4685a.
+
+Next: finish E.5B.4C dynamic topic/actor callback audit;
+E.5B.4D native shop menu owner, tables, buy/sell item and
+gun-part transaction boundaries, using existing inventory
+and native UI services. E.5B.4E compare fire glow material
+with Camp's existing correction before changing Neptune.
+No shop transaction or glow fix in this batch. No hardware
+rebuild requested yet, and main unchanged.
