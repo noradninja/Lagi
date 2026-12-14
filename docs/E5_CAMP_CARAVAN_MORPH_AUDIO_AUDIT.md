@@ -1880,3 +1880,101 @@ presentation before resuming script, reject concurrent menu,
 and only then bind CARA06077C80. No runtime callback binding
 or shop activation in this batch. Do not rebuild yet.
 E.5B.4E fire glow still outstanding, main unchanged.
+
+## E.5B.4D.3B — Dynamic shop text, icons and cursor services (staged)
+
+2d0b443 adds a presentation-only DrawPlan and category tile
+palette update. f2592f4 stages a text publisher and bindings
+to the existing native menu cursor factories in generated
+townScript.cpp (CARAVAN_BUILD_SERVICES). No shop callback
+activation, renderer changes or live inventory writes.
+
+Native layout recovered from CARA06076AEC..B7E (buy rows),
+06076BFA..C86 (sell rows), 06076696..766E (stock),
+06076770..B0 (wallet), 06076FB0..770B4 (quantity),
+060770BE..77184 (description and category label).
+Original text cell layout (x,y):
+- Five rows, y=4+3*row; icon x11, name x13, price x34
+  with six-character right-aligned price.
+- Stock label 17,21, selected count 23,21 (width2).
+- Dyne 28,21 (width8); quantity marker x30 and count x31
+  on selected row, with unit price multiplied before display.
+- Detail window 2,24,40,4; native labels Buy Item,
+  Buy Gun Part, Sell Item, Sell Gun Part, Switch Sell/Buy.
+- Palette12 normal,13 quantity,14 unavailable. Shared
+  printVdp2StringTable maps these to context indices0/1/9.
+- MAIN060353E6 resolves the original object type against
+  COMMON00216E58; actual 10-entry table is identity. Existing
+  getObjectIcon/displayObjectIcon implement that path.
+- Native category highlight06076ECE updates four pattern
+  halfwords, preserving low12 tile bits. Category origins
+  x2, y2/4/6/8, normal high nibble3, selected6. Only
+  category state selects highlight; selected item/gun
+  categories are native indices0/3.
+- Native cursor selection06076594..C6 shows category
+  cursor only in state1; row cursor at state>=3. Snapshot
+  hides cursor during closing/retirement as an explicit
+  host owner policy. Quantity keeps the selected row.
+
+Publisher selects font before rebuilding the entire text
+layer, then uses existing drawObjectName, displayObjectIcon
+and VDP2 scalar writes. MAIN06025104 confirms font switching
+clears 44x32 text cells. This avoids the missing-text failure
+from switching fonts mid-publication. Identical snapshots
+do not clear or rewrite video. The concrete owner must
+enforce exclusive text ownership; call invalidate on a
+presentation reacquire. Snapshot construction itself still
+has small transient allocations; do not confuse the dirty
+publication gate with zero CPU work. Existing cursor tasks
+are created with stable owned coordinates (NTSC/PAL row
+table selected by caller); one-shot binding prohibits
+reattach while child pointers might still exist. Live
+lookup fences selection and retirement. The parent must
+outlive these child tasks. No concrete shop owner yet.
+
+Verification this turn:
+- tests/native_shop_draw_disc_test.py actually executed on
+  supplied PDS_Disc_1_contents.zip: PASS eleven code-only
+  spans, shared service literals and relocated labels across
+  12 overlays, MAIN font-clear sequence, identity icon
+  table, names/descriptions for all 64 eligible IDs fit
+  native fields (ASCII, names <=17 cells, details <=40
+  cells per line and <=2 lines). Git blob
+  4cb58d76b0def3942c6d82c98ccfac85629288ab.
+- tests/native_shop_draw_test.cpp passed local C++20 GCC
+  -Wall -Wextra -Werror ASan/UBSan -fno-sanitize-recover=all
+  with locally copied relevant Navigation/quote interfaces.
+  Checked buy/sell prices, quantity totals, unavailable
+  palette, page/cursor states, owned count, wallet, detail,
+  2x2 highlight nibble preservation and no repeat writes.
+  Committed header/test hashes match executed copies:
+  75424d81f36861a10dd4896241a0d2ca798ebff1 and
+  365547dc47673eb61c389476bd20b3f7ee1b3944.
+- Ad hoc local mock harness compiled the committed drawing
+  adapter (95dc86f449e47cafe4d72dd9fe307d6f96f4d0d0)
+  against copied relevant interface definitions and mock
+  VDP2/font/cursor/game-state services: PASS publication,
+  font-before-clear, unchanged-snapshot gating, font
+  selection failure/retry, PAL coordinates, linked cursor
+  selection and unlink/one-shot retirement. This does not
+  test full generated Azel TU, actual font cache or hardware
+  rendering; harness not yet a committed repository fixture.
+- Reopened pinned VDP2.cpp/h, items.cpp/h, menuCursor.cpp/h,
+  common.h, and actual disc instructions for source API
+  verification. No VitaSDK build in this environment.
+
+Remaining D.3B presentation work: native direction
+buttons/page indicator sprite submission (snapshot exposes
+previous/next flags but does not draw those sprites).
+CARA0607660C references descriptors at06087E30/3A/44/4E/58;
+native 06076430/060763A8 use source, size, control/flip,
+offsets and palette addressing distinct from the ordinary
+cursor helpers. Do not substitute unverified cursor
+sprites or arbitrary palette values. Trace common sprite
+memory ownership and emit via existing native VDP1 menu
+services with general support for those command fields.
+Then D.3C concrete sibling task, exact VM yield and
+presentation retirement before script resume; bind
+CARA06077C80 only when the complete resource, input and
+owner path is ready. E.5B.4E fire glow pending. No rebuild
+requested; main unchanged.
