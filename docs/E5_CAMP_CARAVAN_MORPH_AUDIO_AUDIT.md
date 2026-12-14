@@ -1333,3 +1333,109 @@ timed cutscene descriptor task 060710C6 and any remaining
 mode2 reachability evidence, then gated compile/link.
 Caravan remains excluded from active dispatch. No new
 hardware build requested; main unchanged.
+
+## E.5B.3G — Timed palette closure and staged Caravan admission
+
+The timed CARA060710C6 task was already implemented by d0ecd0c
+(E.5B.1C), so do not replace it with another controller. Rechecked
+the native body, creators and literal pool (0x1F0 bytes) at
+CARA06070F28, CAMP0606CE70, ZOAH0609924C, RUIN0605788C,
+EXCA060587D0 and SEEK06070F9C. All six match after relocating
+six known local pointers. Confirmed CMP/PL after decrement,
+u16 hold, stop/loop semantics, native DMA and CRAM target.
+The one aligned CARA creator reference at 06054204 is the
+ordinary call at 06054200 with descriptor06082BB8. Following
+opcode46 (0605420C) uses the EPK frame, not the previous
+native return; subsequent native call overwrites that return.
+Do not invent a host pointer-valued script result for this
+site. Other dynamic scripts remain outside that proof.
+
+807851e adds shared palette ownership protection: preserve the
+original native subscene owner address at creation, retire when
+the owner changes, unlinks, finishes or enters deletion, even if
+the same overlay remains current. Reject a deleting root at
+creation. No changes to native clock, palette parser, DMA or
+renderer. GCC C++20 -Wall -Wextra -Werror ASan/UBSan standalone
+task fixture passed old timing/ordinary draws, overlay change,
+same-overlay replacement, unlinked/finished/deleting owner and
+invalid creator cases. The committed service/test blobs are
+a09252b1e32078fe565c51d70a16fb9f250eebf1 and
+e929aec165ff41a7949d02353e1f64d71b5f52bd. The unchanged
+palette cursor header is c05b46af7cd9ee7a2ed679116fb18f91fcf4dc39.
+a296081 adds a reusable six-overlay Disc1 fixture; PASS on
+the supplied archive, blob6051b693d5e9d3ae7e397bed93afb9f6f2c27a4f.
+
+bcd0490 stages a separate LAGI_CARAVAN_BUILD_SERVICES option
+(default OFF). It appends the native CARA translation unit to
+the existing generated-source list, adds the local town include
+directory and explicitly retains the native entry symbol at
+link time so --gc-sections cannot conceal its dependency graph.
+Host GCC/nm smoke check confirmed the Itanium C++ mangled name
+_Z21overlayStart_TWN_CARAP10s_workAreaj. This is not a Vita link.
+
+6f158b7 adds opt-in LAGI_CARAVAN_ACTIVATE (default OFF, requires
+BUILD_SERVICES and E022_ACTIVATE). Native loadTownPrg admits
+only the exact status57/overlay1/setup0/TWN_CARA combination.
+No manual story flags, alternative boot path or other Caravan
+setups. Module exit follows the same MAIN return-WORLD handler
+as status55/56/58/5A; existing setNextGameStatus preserves an
+already authored pending destination. Wait in module state1
+while the retiring town work area is still linked, including the
+interval after its shared Delete clears manager m8. Do not
+dereference the old townDebugTask2 address. When build services
+are enabled, shared registerNpcs uses linked-task lookup before
+retiring the previous subscene root, rather than dereferencing
+a possibly retired townVar0. The runtime gate defaults OFF.
+
+Verification this session:
+- Native entry fixture PASS: COMMON status57 0209, pair9 0100,
+  overlay filename, MAIN BRAF base06027AA8 and common exit
+  handler060283F0, required CARA assets present.
+- Standalone CMake 3.31.6 dispatch fixture PASS on pinned
+  town/town.cpp (with original CARA branch removed as production
+  trim does) and moduleManager.cpp. The fixture does not execute
+  all the production CMake transforms or compile those TUs.
+- Exact committed adapter/fixture blobs checked against local
+  tests: 9ad20e06fb50915b0c69bd0051c496b84bd95924,
+  c1a429cb61b071a9ae4beb58da47d569fbc7ced6,
+  79b3a8c73b594f093d6263d10ac512c4d6f168d3.
+- Re-ran local native mode2, positional light, interpolated
+  animation-root and atmosphere disc fixtures: PASS.
+  Re-ran root and atmosphere sanitizer host fixtures: PASS.
+- No VitaSDK or PSP2CGC in this environment. Full generated
+  source configuration, target compile/link and hardware
+  validation are not established. Native mode2 setter reachability,
+  dynamically reached callbacks, all story branch semantics and
+  actual native scheduler/graphics/audio lifetime are still
+  runtime review items. Do not report them as accepted.
+
+### First target build gate
+
+Use the existing successful Windows Vita build configuration,
+retaining all normal native/A3/WORLD/E021/E022 flags. First set
+-DLAGI_CARAVAN_BUILD_SERVICES=ON -DLAGI_CARAVAN_ACTIVATE=OFF and
+build Lagi.vpk-vpk. This is the compile/link checkpoint only:
+do not select Caravan in this configuration. If it fails,
+capture the complete configure/compiler/link log and stop.
+If compile/link passes, enable both flags and rebuild before
+the first Caravan runtime test. Do not bypass the source/link
+gate or claim runtime acceptance from a successful host test.
+
+Hardware checklist for the opt-in candidate:
+- Startup, save load, Camp morph audio/colors, menus and WORLD
+  unchanged; no regression to validated flight and battle.
+- From the native WORLD route, choose Caravan, verify status57
+  and setup0; correct assets, transition/fade, sound bank/BGM,
+  opening EPK, timed background/CRAM, camera and lighting.
+- Check Edge movement/collision/LCS, visible NPC animations,
+  patrol/attachments and normal interaction; record missing
+  callbacks, hangs, visual deviations and frame-rate.
+- Exit through authored path to WORLD; no owner reuse, stale
+  palette/lighting writes, looping or crash. Re-enter and repeat
+  where the game permits without modifying story bits.
+- Capture complete log plus video for first failure or successful
+  traversal, including startup and transitions. Compare to Saturn
+  for visual/sequence acceptance before considering main merge.
+
+Main unchanged. First target build is now requested; hardware
+readiness remains conditional on target compilation and linking.
