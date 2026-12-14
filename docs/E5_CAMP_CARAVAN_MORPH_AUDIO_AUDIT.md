@@ -2103,3 +2103,124 @@ save slot for irreversible shop trades. Forbidden Zone
 status61 remains E.6 scope (unlock is expected, functioning
 field not required). Do not classify this candidate as
 hardware validated until user supplies the results.
+
+
+## E.5B.4F — Actual hardware acceptance (2026-12-14)
+
+The report template says c88ee5a; the tested build followed
+the two configuration/header repairs e79f6ad and f419b43.
+Both Stage A and Stage B configured, compiled and linked.
+51 PASS, 4 FAIL, 2 N/T of 57. All ten transaction checks,
+including equipment retirement and save persistence, passed.
+Natural speech, subtitle pacing, shopkeeper branches,
+town/script restoration and all five glow/composition
+checks passed. Preserve these paths.
+
+Remaining failures: advancing voiced dialogue crashes;
+shop backing/category artwork absent; cursor alignment/
+animation incorrect; Caravan misses the 30 Hz deadline.
+User reports minor speech skips with audio core at 65–90%.
+The additional fire placement defect concerns the ENTIRE
+assembly: wood pile (pyramid in QUADS), flame and particles
+float together. Do not interpret this as a flame-only
+billboard defect or change individual component heights.
+
+Evidence: user log lagi(20261214-172939).log (4359 lines),
+two Vita photos 172905/172911. [TownShop] open at 3183
+and 3650; retired at 3571 and 3713. Native PCM file
+markers present; no crash PC in this capture. Old
+nbg1Cells diagnostic reads the fixed 5800 map, so zero
+does not establish the new shop map is empty. Current
+shop PRIR=0, PRINA=0500, PRINB=0700, sprite priorities
+0606. Normal Caravan BGON111A now admits sprite composite.
+
+## E.5B.5A — Speech interruption correction
+
+7eb5a37: MAIN0600CEF8–0600CF04 writes zero to m100
+and mF8, then ONE to mF0 on confirm/cancel when the
+existing mF4 gate permits interruption. Original
+translated code erroneously stored zero in mF0.
+The generated shared VM adapter corrects that exact
+sequence. Raw PCM Draw stops the stream before another
+disc read or PCM submission if skipped or superseded;
+retirement remains scheduler-owned. Null stream guard
+also added. Existing EPK input-control gate retained.
+Original-disc instruction comparison and CMake
+adaptation regression PASS (native_town_voice_skip_test.py,
+actual supplied Disc1 and Azel sources). This does not
+prove the hardware crash resolved; no crash PC supplied
+and no target rebuild yet.
+
+## E.5B.5B — Native NBG1 map/character/palette decoding
+
+b4443d0: the old renderer assumed map 5800, CNSM0,
+CAOS7 and 64 atlas tiles. Actual shop map is 6E000,
+CNSM1, CAOS6, and contains 94 unique visible pattern
+names (22x14 cells). SCB starts at 70000; palette
+starts at C00. Capture the actual frame-matched
+NBG1 UI configuration from BGON, CHCTLA, PNCN1,
+PLSZ, MPOFN, MPABN1 and CRAOFA in existing sprite-color
+publication. Support both auxiliary character modes
+for 16x16 4bpp one-word single-page patterns; do not
+claim general scrolling/zoom or other formats.
+Retain legacy frontend fallback when no scene capture.
+Reuse existing decoder, extend atlas to 256x320
+(320 tiles), only emit visible cells, overwrite
+allocated tile contents without clearing unused slots.
+Atlas allocation increases by 256 KiB; no separate
+shop compositor or copied shop artwork.
+
+native_vdp2_nbg1_ui_test.py PASS with actual compressed
+map decoded by extracted Azel unpackGraphicsToVDP2,
+original SHOP.SCB, both auxiliary modes, all pattern
+words and tested SCN values, all 94 visible patterns
+and palette/address bounds. GCC C++20 ASan/UBSan.
+Header/test blobs a71657b7aa041b628ade4bba21c6d4c1e226fd65,
+1dbf451cf66566be2dfe29c6c1a10b3eb63db1c0.
+Full target compile, atlas sampling, real GPU output
+and Camp/frontend regressions remain unverified.
+
+## E.5B.5C–E — Remaining investigation
+
+C: distinguish category art now decoded by B from
+item-type glyphs (visible next to names in photo).
+The native NTSC row cursor table starts at (80,16)
+with 24-pixel spacing, PAL (80,32) with same spacing.
+Text starts at cell y4 with three-cell spacing.
+Existing shared cursor subtracts native center 176/112.
+Trace original display reset, NBG3 scroll/origin and
+cursor presentation before modifying any coordinates.
+No guessed positional offset. Preserve the validated
+navigation, price and equipment logic.
+
+D: source comparison shows Camp fire and separate
+particle task read authored position at descriptor+8;
+Caravan small/medium and shared excavation entity
+also use descriptor+8. Need identify the actual
+Caravan fire assembly's placements, cell origin,
+transforms and authored ground-plane height, then
+compare against the reference Saturn path. The log
+contains CampCircleMatrix/FloorFix at 2183–2237 during
+Caravan; floor-only -0.03 correction applies to
+matching glow quads, not evidence that it causes the
+whole assembly to float. No placement correction yet.
+
+E: rough log comparison, filter ScenePerf records by
+latest AzelVDP1 mode2/status87, excluding intervals
+between TownShop opened/retired. Before glow change
+014322 log: 288 samples, median render 19.410 ms,
+GXM wait 7.360 ms, CPU prep 9.183 ms, tasks 2.568 ms.
+After glow change 172939 log: 199 samples, medians
+30.849,18.783,8.174,2.571 ms respectively. Median
+polygon count 847 in both; render max 51.739 ms after.
+These are sampled non-identical scenes/runs, not
+controlled benchmarks; frame sub-timers may overlap.
+The +11.423 ms median GXM wait is a strong lead,
+not proof of which GPU pass dominates. Prioritize
+existing compositor pass timing/coverage, bandwidth
+and GPU synchronization; retain correct glow. Record
+PCM occupancy/read latency/underruns before changing
+audio architecture. No performance fix or acceptance
+claim yet. Keep transaction/retirement passes intact.
+No new hardware gate until remaining implementation
+and target build are ready.
