@@ -8358,6 +8358,12 @@ void inventoryPrintBerserk(s32 row, eItems item, s32 contextFlags)
   endif()
  endif()
 
+ if(LAGI_CARAVAN_BUILD_SERVICES AND relative_path STREQUAL "town/townScript.cpp")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+   "${CMAKE_CURRENT_SOURCE_DIR}/src/integration/lagi_town_shop_presentation.inc")
+  string(APPEND source_text "\n#include \"lagi_town_shop_presentation.inc\"\n")
+ endif()
+
  string(REPLACE "/" "_" generated_name "${relative_path}")
  set(output_path "${LAGI_AZEL_GENERATED_ROOT}/${generated_name}")
  # Configuration/link-audit changes must not recompile every unchanged native
