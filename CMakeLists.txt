@@ -7533,14 +7533,17 @@ sKernelScriptFunctions gKernelScriptFunctions =]=]
    "if (graphicEngineStatus.m4514.m0_inputDevices[0].m0_current.m8_newButtonDown & 5)"
    source_text "${source_text}")
  elseif(relative_path STREQUAL "town/townCamera.cpp")
-  # Camp positional lighting sets a zero directional vector, so the
-  # native point selector must be active for the existing bridge evaluator.
+  # Camp and Caravan use the same native positional lighting setup and
+  # draw contract (tests/native_town_point_light_disc_test.py).
   # Activate once after reset, never push the selector stack per Draw.
+  # Keep other overlays unchanged until their live producer paths are audited.
   set(camp_point_setup_old [=[    resetProjectVector();
     cameraTaskPtr->m2 = 1;
     cameraTaskPtr->m0_colorMode = 2;]=])
   set(camp_point_setup_new [=[    resetProjectVector();
-    if (gCurrentTownOverlay && gCurrentTownOverlay->m_name == "TWN_CAMP.PRG") {
+    if (gCurrentTownOverlay &&
+        (gCurrentTownOverlay->m_name == "TWN_CAMP.PRG" ||
+         gCurrentTownOverlay->m_name == "TWN_CARA.PRG")) {
         dragonFieldTaskDrawSub1Sub0();
     }
     cameraTaskPtr->m2 = 1;
