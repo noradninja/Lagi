@@ -2315,3 +2315,33 @@ runtime execution. The previous complete hardware log contains
 no GpuPassTiming records; the existing LAGI_GPU_PASS_TIMING
 option is OFF by default. Need controlled pass timing before
 assigning the increased GXM wait to a specific shader.
+
+
+### E.5B.5F.1 — Exact-rate shared PCM mix optimization
+
+The existing StreamedPCM consumer used two 64-bit signed
+interpolation divisions and 64-bit phase division/remainder
+per output frame. Native Disc1 town speech is 22050 Hz and
+the audio worker output is 44100 Hz. Add exact 1:1 and 2:1
+paths to the shared consumer, gated by rate and reachable
+phase. Preserve signed difference truncation, interpolation,
+saturation, end-of-available-data hold, queue read publication,
+pause and generation acknowledgement. Other rates (including
+Disc4 18000 Hz), or noncanonical phase after an output-rate
+change, retain the existing generic path. No PCM queue size,
+producer timing, resampling quality or SCSP changes.
+
+Actual host validation (GCC C++20 -O2 -Wall -Wextra -Werror,
+ASan/UBSan, no-PIE): 120000 randomized enqueue/mix iterations
+against a copy of the old implementation, then 120000 against
+an independent scalar deque oracle. Exact output and queued
+count match, mono and planar stereo, 8/16-bit, wrapped packets,
+backpressure, pause, reset, saturation and mixed output rates.
+Pinned input header blob 1b160fdafdfe44c327259be44231dca5516a32a9;
+tested candidate 47fd2397f92ea8b16a8ee990d948ebfd897a9ad8;
+tested independent oracle 3678f74255182338717b1cd6c725d36d9122c7be.
+Reproduce: g++ -std=c++20 -O2 -Wall -Wextra -Werror -Iinclude
+tests/streamed_pcm_rate_test.cpp -o streamed_pcm_rate_test.
+No Vita cycle measurement or underrun improvement is claimed.
+Need separate queue/read/mix telemetry and controlled on-device
+comparison, retaining the already validated speech pacing.

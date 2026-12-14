@@ -57,7 +57,33 @@ public:
         if(!rate||!outputRate||paused.load(std::memory_order_acquire))return;
         auto r=read.load(std::memory_order_relaxed);
         const auto w=write.load(std::memory_order_acquire);
-        for(std::size_t i=0;i<frames && r!=w;++i) {
+        // Common native rates: avoid general 64-bit division in the audio
+        // worker. Only specialize reachable exact phases; arbitrary rates
+        // or a phase inherited from a rate change keep the original oracle.
+        if(rate==outputRate && phase==0) {
+            const auto count=std::min<std::size_t>(frames,std::uint32_t(w-r));
+            for(std::size_t i=0;i<count;++i,++r) {
+                const auto at=(r&(Capacity-1))*2;
+                for(unsigned ch=0;ch<2;++ch)
+                    output[i*2+ch]=std::int16_t(std::clamp(int(output[i*2+ch])+int(samples[at+ch]),-32768,32767));
+            }
+        } else if(!(outputRate&1u) && rate==outputRate/2u && (phase==0 || phase==rate)) {
+            bool half=phase!=0;
+            for(std::size_t i=0;i<frames && r!=w;++i) {
+                const auto at=(r&(Capacity-1))*2;
+                const auto next=((r+1==w?r:r+1)&(Capacity-1))*2;
+                for(unsigned ch=0;ch<2;++ch) {
+                    const int a=samples[at+ch];
+                    // Divide the signed difference, not the sum: C++
+                    // truncates toward zero exactly as the generic path.
+                    const int pcm=half?a+(int(samples[next+ch])-a)/2:a;
+                    output[i*2+ch]=std::int16_t(std::clamp(int(output[i*2+ch])+pcm,-32768,32767));
+                }
+                if(half)++r;
+                half=!half;
+            }
+            phase=half?rate:0;
+        } else for(std::size_t i=0;i<frames && r!=w;++i) {
             const auto next=r+1==w?r:r+1;
             for(unsigned ch=0;ch<2;++ch) {
                 const int a=samples[(r&(Capacity-1))*2+ch],b=samples[(next&(Capacity-1))*2+ch];
