@@ -10,12 +10,16 @@ struct s_lagiTownPaletteTrack : public s_workAreaTemplate<s_lagiTownPaletteTrack
         return &definition;
     }
     sSaturnMemoryFile* file=nullptr;
+    p_workArea owner=nullptr;
     lagi::NativePaletteTrack track;
     lagi::NativePaletteCursor cursor;
     lagi::NativePaletteClock clock;
     bool cutsceneClock=false;
     static void Draw(s_lagiTownPaletteTrack* pThis) {
-        if(pThis->file!=gCurrentTownOverlay) {
+        // A subscene can change without changing the overlay file.
+        auto* parent=pThis->owner && pThis->owner==townVar0
+            ? lagi::tasks::find_linked_work_area_task(pThis->owner):nullptr;
+        if(pThis->file!=gCurrentTownOverlay || !parent || parent->isFinished() || parent->isDeleting()) {
             pThis->getTask()->markFinished();
             return;
         }
@@ -34,7 +38,7 @@ s32 lagiStartTownPaletteTrack(s32 address,bool cutsceneClock) {
     if(cutsceneClock && townIsCutsceneDone()!=0)return 0;
     auto* file=static_cast<sSaturnMemoryFile*>(gCurrentTownOverlay);
     auto* parent=townVar0?lagi::tasks::find_linked_work_area_task(townVar0):nullptr;
-    if(!file || !parent || parent->isFinished())return 0;
+    if(!file || !parent || parent->isFinished() || parent->isDeleting())return 0;
     auto valid=[&](std::uint32_t a,std::uint32_t n){
         if(a<file->m_base)return false;
         const auto offset=a-file->m_base;
@@ -47,6 +51,7 @@ s32 lagiStartTownPaletteTrack(s32 address,bool cutsceneClock) {
         [&](std::uint32_t a){return readSaturnU8(file->getSaturnPtr(a));},valid,track))return 0;
     auto* task=createSubTask<s_lagiTownPaletteTrack>(townVar0);
     task->file=file;
+    task->owner=townVar0;
     task->track=std::move(track);
     task->cutsceneClock=cutsceneClock;
     if(cutsceneClock)task->clock.start(townGetCutsceneHalfPosition());
