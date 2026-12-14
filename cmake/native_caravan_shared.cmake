@@ -21,5 +21,14 @@ function(lagi_adapt_caravan_shared input output)
         overlayScriptFunctions.m_zeroArg[0x06070cc6] = {&setupAutoWalk, "setupAutoWalk"};
         // Same native day/night body as RUIN, EXCA and CAMP.
         overlayScriptFunctions.m_zeroArg[0x06075b96] = {&toggleDayNight, "toggleDayNight"};]=] text "${text}")
+ set(anchor [=[        overlayScriptFunctions.m_oneArg[0x06071484] = {&createEPKPlayer, "createEPKPlayer"};]=])
+ string(FIND "${text}" "${anchor}" first)
+ string(FIND "${text}" "${anchor}" last REVERSE)
+ if(first LESS 0 OR NOT first EQUAL last OR text MATCHES "0x060715[fF][aA]")
+  message(FATAL_ERROR "Caravan dialogue voice binding boundary changed")
+ endif()
+ string(REPLACE "${anchor}" [=[        overlayScriptFunctions.m_oneArg[0x06071484] = {&createEPKPlayer, "createEPKPlayer"};
+        // CARA060715FA matches CAMP0606D542 and ZOAH0609991E.
+        overlayScriptFunctions.m_oneArg[0x060715fa] = {&townCreateCutscene, "townCreateCutscene"};]=] text "${text}")
  set(${output} "${text}" PARENT_SCOPE)
 endfunction()
