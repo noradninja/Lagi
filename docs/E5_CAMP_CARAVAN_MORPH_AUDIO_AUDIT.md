@@ -2374,3 +2374,67 @@ the opt-in OFF and ON; the historical log has no pass split.
 No speedup or hardware acceptance claimed. Do not replace
 the generic program until the target build and visual/perf
 A/B pass.
+
+
+### E.5B.5D.3–D.4 — Preserve shadow clearance; paired ground-projection trace
+
+User clarified the validated -0.03 glow translation is needed
+to keep Edge's shadow visible. Keep it exactly as-is. Do not
+lower the wood, flame or particles to match it. Saturn VDP1
+has command ordering rather than a conventional Z-buffer;
+a future bias must preserve authored coverage/order and be
+tested against the shadow, not just applied to every coplanar
+polygon. Do not claim a depth-bias fix for VDP1/VDP2 alignment.
+
+Source trace (supplied Azel-master.zip): PDS.cpp
+initVDP1Projection uses live VDP1 clipping width, fixed-point
+trig and one of three projection modes, then stores m18/m1C.
+getVdp1ProjectionParams exports the integer pixel scales.
+Camp campVdp2Plane.cpp and Caravan twn_cara.cpp both consume
+those native scales for beginRotationPass and the rotation
+table. Neptune azelProjectionScales currently reconstructs
+the scales from full FOV, fixed 352x224 and mode zero; this
+is a measurable boundary difference, not proof that it is
+the cause of the floating assembly. Preserve existing wide
+X compensation (RBG applies its inverse).
+
+Add opt-in LAGI_GROUND_PROJECTION_TRACE (default OFF). Stage
+the exact integer projection parameters after scene sync and
+consume once with the existing immutable native frame. The
+current glow-model signature selects a diagnostic reference
+only. Compare unmodified world anchor under render vs native
+scales and the -0.03 baseline using the same view, logical
+352x224 viewport and inverse-wide RBG dot. Report unwrapped
+parameter-A source map coordinate through the existing exact
+fixed coefficient decoder. Invalid/absent coefficient or
+B-selected pixels do not report a valid ground reference;
+window visibility and actual specialized GPU sampling are
+not claimed by this raw reference. Existing scene draw,
+transforms, RBG state, depth and shadow clearance unchanged.
+First eight distinct eligible publications then one per 60,
+maximum 64 samples per process, no GPU readback/extra pass.
+Logs [GroundProjection] and [GroundReference] include frame
+identity and all three reference cases. Native Camp/Caravan
+ground scale is 16 times the X/Z coordinate promotion of
+16 (=256 map units/world unit); compare raw coordinates
+against the authored scale offline, with raster quantization
+and map wrap accounted for. No new per-scene offset.
+
+Actual host check: GCC C++20 -O2 -Wall -Wextra -Werror
+UBSan PASS tests/ground_projection_audit_test.cpp, centered
+and translated camera, inverse-wide X, lowered reference,
+map transform, behind/outside and invalid input. ASan could
+not reserve its shadow region in this environment; no ASan
+pass claimed. Tested blobs:
+df4198256d2a466526948419bdd48115e25d0c49 (header),
+c769a4f0fa537b719f2d949bf5486cd94886df90 (test).
+Full generated TU/Vita build and hardware sampling not run.
+
+Next: collect the paired logs in Camp and Caravan, compare
+native/Neptune projection and RBG map coordinates with the
+original anchor before changing shared projection. Separately
+trace actual shadow/glow command ordering and depth state;
+evaluate constant raster depth bias as an isolated opt-in
+candidate only once coverage/order has been established.
+Retire the world-space correction only after a controlled
+hardware comparison preserves both shadow and ground effect.

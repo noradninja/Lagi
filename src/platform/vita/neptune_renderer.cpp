@@ -130,6 +130,9 @@ unsigned char* getVdp1Pointer(unsigned int EA);
 #endif
 #include "lagi/rbg_line_color_native_map.h"
 #include "lagi/rbg_coefficient_rows.h"
+#if LAGI_GROUND_PROJECTION_TRACE
+#include "lagi/ground_projection_audit.h"
+#endif
 #include "lagi/rbg_window_spans.h"
 
 // Diagnostic samples drain at scene boundaries. These are CPU wall/wait
@@ -1460,6 +1463,13 @@ static float g_pendingNativeSceneNearPlane = 0.0f;
 static float g_pendingNativeSceneFarPlane = 0.0f;
 static bool g_pendingNativeSceneViewValid = false;
 static float g_pendingNativeSceneViewMatrix[12]{};
+#if LAGI_GROUND_PROJECTION_TRACE
+struct GroundProjectionTraceState {
+    int widthPx=0,heightPx=0;
+    std::uint32_t producerFrame=0;
+};
+static GroundProjectionTraceState g_pendingGroundProjection{},g_groundProjection{};
+#endif
 static bool g_pendingTownPlayerGrounded = false;
 static unsigned int g_pendingTownCollisionContacts = 0;
 static unsigned int g_pendingTownEdgeAnimation = 0;
@@ -7800,6 +7810,69 @@ static void azelProjectionScales(
     outXScale *= lagi::saturnDisplayXScale(kWidth, kHeight);
 }
 
+#if LAGI_GROUND_PROJECTION_TRACE
+// Compare the original model anchor and the validated lowered glow against
+// the same view and raw RBG publication. Never change world vertices here.
+static void traceGroundReference(float x,float y,float z,float correction) {
+    if(!g_nativeSceneViewValid||!g_sceneRbg0Enabled||
+       g_groundProjection.widthPx<=0||g_groundProjection.heightPx<=0)return;
+    const unsigned mode=unsigned(g_sceneRbg0.ctrl[0])&3u;
+    // This raw reference samples parameter A only. A/B switch-to-B or
+    // windowed modes are not interpreted as ground samples.
+    if(mode!=0u&&mode!=2u)return;
+    static std::uint64_t last=~std::uint64_t(0);
+    static unsigned seen=0,budget=64;
+    const auto serial=azel_bridge::published_frame_number();
+    if(!budget||serial==last)return;
+    last=serial;
+    ++seen;
+    if(seen>8u&&seen%60u!=0u)return;
+    --budget;
+    float sx,sy;
+    azelProjectionScales(g_azelProjectionFovDegrees,0u,sx,sy);
+    const float nativeX=float(g_groundProjection.widthPx)/176.f*
+        lagi::saturnDisplayXScale(kWidth,kHeight);
+    const float nativeY=float(g_groundProjection.heightPx)/112.f;
+    const float inverseX=lagi::rbgProjectionInverseXScale(false,kWidth,kHeight);
+    logging::writef("[GroundProjection] publication=%llu producer=%u scene=%u RPMD=%u world=(%.7f,%.7f,%.7f) nativePx=(%d,%d) fov=%.5f renderScale=(%.7f,%.7f) nativeScale=(%.7f,%.7f) inverseX=%.7f correctionY=%.7f\n",
+        static_cast<unsigned long long>(serial),unsigned(g_groundProjection.producerFrame),
+        unsigned(g_sceneGameMode),mode,double(x),double(y),double(z),
+        g_groundProjection.widthPx,g_groundProjection.heightPx,
+        double(g_azelProjectionFovDegrees),double(sx),double(sy),
+        double(nativeX),double(nativeY),double(inverseX),double(correction));
+    const unsigned ktctl=unsigned(g_sceneRbg0.ctrl[1]);
+    const unsigned ktaof=unsigned(g_sceneRbg0.ctrl[2]);
+    const auto sample=[&](const char* kind,float worldY,float scaleX,float scaleY) {
+        const auto p=lagi::projectGroundReference(g_nativeSceneViewMatrix,x,worldY,z,scaleX,scaleY);
+        const auto dot=lagi::groundReferenceDot(p,inverseX);
+        unsigned addr=0;
+        bool validA=dot.valid;
+        float k=1.f;
+        if(validA&&(ktctl&1u)) {
+            const auto& fixed=g_sceneRbg0.fixedCoefficientA;
+            if(!fixed.valid)validA=false;
+            else {
+                const unsigned size=(ktctl&2u)?2u:4u;
+                const unsigned base=(ktaof&7u)*size*65536u;
+                addr=lagi::rbgFixedCoefficientAddress(fixed,base,size,unsigned(dot.y),dot.x);
+                const auto value=lagi::decodeRbgCoefficient(g_sceneVdp2Raw,addr,size);
+                k=value.scale;
+                validA=value.invalid<0.5f;
+            }
+        }
+        const auto map=validA?lagi::groundReferenceMap(g_sceneRbg0.transformA,dot,k):
+            lagi::GroundReferenceMap{};
+        logging::writef("[GroundReference] publication=%llu kind=%s screen=(%.5f,%.5f) viewZ=%.7f dot=(%d,%d) visible=%u rawA=%u coeffAddr=%05X k=%.7f map=(%.5f,%.5f) rawReferenceOnly=1\n",
+            static_cast<unsigned long long>(serial),kind,double(p.x),double(p.y),
+            double(p.viewZ),dot.x,dot.y,unsigned(p.visible),unsigned(validA),
+            addr,double(k),double(map.x),double(map.y));
+    };
+    sample("authored-render",y,sx,sy);
+    sample("authored-native",y,nativeX,nativeY);
+    sample("lowered-baseline",y+correction,sx,sy);
+}
+#endif
+
 static ViewerMat4 buildAzelProjection(
     float fullFovDegrees,
     unsigned int mode,
@@ -8635,6 +8708,13 @@ static void appendSceneModel(
     // Lower the Camp circles below character shadows. RBG0 is composed
     // independently of the world depth buffer.
     constexpr float kCampCircleFloorHeightCorrection=-0.03f;
+#if LAGI_GROUND_PROJECTION_TRACE
+    // Existing diagnostic material signature selects a reference anchor,
+    // not a new rendering rule. Local-coordinate shifts need a separate
+    // reference; do not silently compare those with a centered projection.
+    if(campFloorCircle && state.localCoordinatesX==176 && state.localCoordinatesY==112)
+        traceGroundReference(m[3],m[7],m[11],kCampCircleFloorHeightCorrection);
+#endif
 
     const auto transformVertex = [&](const azel::DebugColorVertex& source) {
         azel::DebugColorVertex v = source;
@@ -19657,6 +19737,12 @@ lagi::NativeVdp1RetentionReceipt presentation_wait_vdp1_retention_receipt(lagi::
 
 void presentation_publish_frame()
 {
+#if LAGI_GROUND_PROJECTION_TRACE
+    // Consume once even if this publication is rejected. No stale capture
+    // can be inherited by a successor without a fresh producer sample.
+    const auto groundProjection=g_pendingGroundProjection;
+    g_pendingGroundProjection={};
+#endif
     g_sceneVdp1Receipt={};
     if (!g_pendingTownPresentationValid) {
         g_pendingVdp1Control.discard();
@@ -19731,6 +19817,9 @@ void presentation_publish_frame()
     g_nativeSceneNearPlane = g_pendingNativeSceneNearPlane;
     g_nativeSceneFarPlane = g_pendingNativeSceneFarPlane;
     g_nativeSceneViewValid = g_pendingNativeSceneViewValid;
+#if LAGI_GROUND_PROJECTION_TRACE
+    g_groundProjection=groundProjection;
+#endif
     if (g_nativeSceneViewValid) {
         std::memcpy(
             g_nativeSceneViewMatrix,
@@ -19895,6 +19984,12 @@ void presentation_set_clip_planes(float nearPlane, float farPlane)
         g_pendingTownPresentationValid = true;
     }
 }
+
+#if LAGI_GROUND_PROJECTION_TRACE
+void presentation_set_ground_projection_trace(int widthPx,int heightPx,std::uint32_t producerFrame) {
+    g_pendingGroundProjection={widthPx,heightPx,producerFrame};
+}
+#endif
 
 void presentation_set_native_view_matrix(const std::int32_t matrix[12])
 {

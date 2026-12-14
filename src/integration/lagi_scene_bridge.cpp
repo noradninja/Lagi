@@ -381,6 +381,15 @@ void sync_presentation_state(unsigned textScope,std::uint32_t producerFrame)
     default:
         break;
     }
+#if LAGI_GROUND_PROJECTION_TRACE
+    if(lagi::native_scene_mode(gGameStatus.m0_gameMode)) {
+        s16 widthPx=0,heightPx=0;
+        // The same integer pixel scales used by the native RBG plane tasks.
+        getVdp1ProjectionParams(&widthPx,&heightPx);
+        lagi::platform::renderer::presentation_set_ground_projection_trace(
+            widthPx,heightPx,producerFrame);
+    }
+#endif
 }
 
 } // namespace lagi::scene_bridge

@@ -25,6 +25,10 @@ void presentation_set_native_vdp1_control(lagi::NativeVdp1Control control);
 lagi::NativeVdp1RetentionReceipt presentation_wait_vdp1_retention_receipt(lagi::NativeVdp1Control control);
 // Native scene cadence; title and Cinepak retain their separate schedulers.
 void presentation_set_native_frame_vblanks(unsigned int count);
+#if LAGI_GROUND_PROJECTION_TRACE
+// Diagnostic-only projection inputs, staged with the native publication.
+void presentation_set_ground_projection_trace(int widthPx,int heightPx,std::uint32_t producerFrame);
+#endif
 struct FrontendRbg0State {
     std::uint16_t ramctl=0;
     std::uint16_t backColor=0;
