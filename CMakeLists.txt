@@ -8361,7 +8361,9 @@ void inventoryPrintBerserk(s32 row, eItems item, s32 contextFlags)
  if(LAGI_CARAVAN_BUILD_SERVICES AND relative_path STREQUAL "town/townScript.cpp")
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
    "${CMAKE_CURRENT_SOURCE_DIR}/src/integration/lagi_town_shop_presentation.inc")
-  string(APPEND source_text "\n#include \"lagi_town_shop_presentation.inc\"\n")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+   "${CMAKE_CURRENT_SOURCE_DIR}/src/integration/lagi_town_shop_draw.inc")
+  string(APPEND source_text "\n#include \"lagi_town_shop_presentation.inc\"\n#include \"lagi_town_shop_draw.inc\"\n")
  endif()
 
  string(REPLACE "/" "_" generated_name "${relative_path}")
