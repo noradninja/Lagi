@@ -1,0 +1,77 @@
+"""Verify native shop entry, data selection and arithmetic across Disc 1 towns."""
+import struct
+import sys
+import zipfile
+
+BASE = 0x06054000
+ENTRY = 0x06077C80
+ENTRIES = dict(CAMP=0x06073BC8, CARA=ENTRY, E006=0x0605DBAC,
+               E011=0x0605EC58, E014=0x0605DEF8, E021=0x0605E528,
+               E022=0x0605DC40, EXCA=0x0605F528, JIRI=0x0605DC68,
+               RUIN=0x0605E5E4, SEEK=0x06077CF4, ZOAH=0x0609FFA4)
+with zipfile.ZipFile(sys.argv[1]) as disc:
+    overlays = {name: disc.read('TWN_' + name + '.PRG') for name in ENTRIES}
+    common = disc.read('COMMON.DAT')
+    assert {'SHOP.FNT', 'SHOP.SCB', 'ITEM.FNT'} <= set(disc.namelist())
+
+
+def span(name, address, size):
+    offset = address - BASE
+    assert 0 <= offset <= len(overlays[name]) - size
+    return overlays[name][offset:offset + size]
+
+
+def u16(name, address):
+    return struct.unpack('>H', span(name, address, 2))[0]
+
+
+def u32(name, address):
+    return struct.unpack('>I', span(name, address, 4))[0]
+
+
+def literal32(name, address):
+    op = u16(name, address)
+    assert op >> 12 == 0xD
+    return u32(name, ((address + 4) & ~3) + 4 * (op & 255))
+
+
+def literal16(name, address):
+    op = u16(name, address)
+    assert op >> 12 == 9
+    return u16(name, address + 4 + 2 * (op & 255))
+
+
+# These code spans (not an assertion of full task-body equivalence) have
+# identical opcodes, and their shared data/allocator literals agree.
+for name, entry in ENTRIES.items():
+    delta = entry - ENTRY
+    for address, size in ((ENTRY, 0x16), (0x06077510, 0x22),
+                          (0x06076C58, 0x24), (0x06076E08, 0x76),
+                          (0x060779DE, 0x68), (0x0607767E, 0x12),
+                          (0x060776D4, 0x0E), (0x060777DA, 0x30),
+                          (0x060778C0, 0x3E)):
+        assert span(name, address + delta, size) == span('CARA', address, size), (name, hex(address))
+    for address, target in ((ENTRY, 0x0605264C), (0x06077514, 0x0020C3F6),
+                            (0x06076C58, 0x0020C3F6), (0x06076E08, 0x0020EFBC),
+                            (0x060778C4, 9999999), (0x060779E8, 0x0604A3F8)):
+        assert literal32(name, address + delta) == target
+    for address, value in ((0x060777DC, 0x2FC), (0x060778C0, 0x2FC),
+                           (0x060779EC, 0x2C4), (0x060779FC, 0x276)):
+        assert literal16(name, address + delta) == value
+    assert span(name, 0x060778E2 + delta, 2) == bytes.fromhex('4001')  # half unit price
+    assert span(name, 0x06077680 + delta, 2) == bytes.fromhex('e263')  # max count 99
+    assert span(name, 0x06077686 + delta, 2) == bytes.fromhex('e109')  # quantity 9
+    assert span(name, 0x060776DC + delta, 2) == bytes.fromhex('e209')  # sell quantity 9
+
+# CARA shared shop script branches select exactly four stock descriptors.
+for site, descriptor in ((0x0605AF38, 0x06083A10), (0x0605AF60, 0x060839D8),
+                         (0x0605AF88, 0x060839A4), (0x0605AFA0, 0x06083978)):
+    assert span('CARA', site-4, 4) == bytes.fromhex('07020009')
+    assert u32('CARA', site) == ENTRY
+    assert u32('CARA', site+4) == descriptor and u32('CARA', site+8) == 0
+for offset, label in ((0, b'Buy Item'), (12, b'Sell Item'), (24, b'Buy Gun Part'),
+                      (40, b'Sell Gun Part'), (56, b'Switch Sell/Buy')):
+    assert span('CARA', 0x06087F28 + offset, len(label)+1) == label + b'\0'
+assert struct.unpack_from('>I', common, 0xEFBC)[0] == 0x20EE74
+assert struct.unpack_from('>I', common, 0xEFC8)[0] == 0x20EFAA
+print('PASS native shop entry and arithmetic anchors across 12 overlays; authored CARA branches and shared sale tables')
