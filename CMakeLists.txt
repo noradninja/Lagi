@@ -7127,6 +7127,10 @@ static s32 lagiCampRandomChoice(s32 limit)
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
    "${CMAKE_CURRENT_SOURCE_DIR}/src/integration/lagi_camp_npc_controls.inc"
    "${LAGI_AZEL_SOURCE_ROOT}/town/townEdge.cpp")
+  # The shared script-wrapper extraction moved to townScript.cpp; the Camp
+  # actor generator still independently consumes the original Zoah body.
+  set(camp_shared_npc_source "${LAGI_AZEL_SOURCE_ROOT}/town/zoah/twn_zoah.cpp")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${camp_shared_npc_source}")
   file(READ "${camp_shared_npc_source}" camp_actor_source)
   string(FIND "${camp_actor_source}" "static void updateZoahNPCSub1(sNPC* pThis)" camp_actor_start)
   string(FIND "${camp_actor_source}" "// Script: create cutscene EPK player" camp_actor_end)
