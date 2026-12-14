@@ -1978,3 +1978,128 @@ presentation retirement before script resume; bind
 CARA06077C80 only when the complete resource, input and
 owner path is ready. E.5B.4E fire glow pending. No rebuild
 requested; main unchanged.
+
+## E.5B.4D.3B/C — Native indicators and gated shop admission
+
+70125fb completes original page/direction sprite descriptors by
+reading five relocated literals in each caller overlay (CARA
+06076626/34/50/5A/86). Compared actual twelve overlays; each
+descriptor is identical. Page arrows use absolute SRCA20D0,
+SIZE0108, one uses CTRL flip10, both use PMOD0080 and
+COLR4680. Direction buttons use original first-town-file
+bundle VDP1 base (dramAllocatorEnd[0] live owner) plus the
+authored relative source, color04660/04670, and authored
+position/size. The selector uses 04640. Submit normal sprite
+commands to existing VDP1 packet service; no extra renderer.
+The current host page indicator mapping uses left=previous,
+right=next; compare against Saturn on hardware.
+
+7f50c38 connects Session, Presentation, TextPublisher,
+CursorBindings, Indicators and ScriptLease in a concrete
+typed sibling ShopTask. Native creator is CARA06077C80;
+admission only under new LAGI_CARAVAN_SHOP_ACTIVATE option
+(default OFF, requires LAGI_CARAVAN_ACTIVATE). Other native
+overlay entries remain unbound. Shop opens only with linked
+town root/script/subscene, known overlay, valid tables,
+no existing shop or main menu, and a free script pause.
+Resource/lease failure rolls back before returning. Exact
+opcode7 continuation is captured before dispatch and yielded
+if the shop owns the script pause; scheduler pause alone
+would not stop that current invocation. Scope does not
+change opcode31 or other native callbacks. Entry first tick
+consumes no navigation action. Update/Draw check live owner;
+Draw is suppressed on a finished task even though scheduler
+may still call it in that pass. Cursor children retire before
+typed disposal. Restore same-town presentation and equipment
+state before unpausing script. Reject successor video restore
+on root/script/subscene/overlay invalidation. Shop logs
+[TownShop] opened/rejected/retired. Actual target task
+execution, font layout, palette, input and transaction
+writes remain hardware checks.
+
+a3eb73d forces _Z22lagiOpenNativeTownShopii into the
+link graph whenever CARAVAN_BUILD_SERVICES is ON, including
+activation OFF. Local GCC/nm confirms exact mangling.
+This is the same compile-only gate pattern as native CARA
+entry. No full Vita configure, compile or link in this
+environment.
+
+## E.5B.4E — Caravan fire glow / general compositor eligibility
+
+ccfd659: actual user E.5B.3G log lines3291-3302,
+3766-3780. During ordinary Caravan BGON111A (NBG0 off),
+CCCTL0153, SPCTL1223, PRIR0003, PRINA0605, PRINB0700,
+PRISA0204, PRISB0407, SFCCMD0008, CCRR0000. Existing
+Camp path used CCCTL0152 with identical priority selection;
+the Caravan bit0 was set despite NBG0 being disabled.
+rbgLayerCompositeSupported rejected this bit; actual
+[VDP2SpriteComposite] active=0 rbgRatio=0. A dormant
+NBG0 color-calculation bit cannot participate in source
+selection, so mask that bit ONLY for eligibility when
+BGON bit0 is clear. Published registers, palette data,
+shader, geometry, CC arithmetic and supported priority
+policy unchanged. Existing compositor now eligible in the
+captured ordinary Caravan state, subject to other runtime
+resource/priority gates. Active NBG0 (BGON111B during
+some cinematics) with CCEN0 still set remains rejected
+rather than pretending its actual color calculation is
+opaque. The recorded NBG1 per-dot mask was zero; no
+unverified line-color insertion support added. No promise
+of actual GPU appearance or speed before hardware.
+Check Camp and other native field/battle composites for
+regressions. This is not a scene or effect exception.
+
+Verification during this turn:
+- Actual supplied Disc1 archive: all five sprite descriptors
+  compare identical across the 12 overlays.
+- Local C++20 GCC -Wall -Wextra -Werror ASan/UBSan
+  -fno-sanitize-recover=all: actual new indicator header
+  (blob d05f99eab8b20720a497b3d66c4b7fd2f5350f20)
+  and test (e225fc9d13fa8527156ae825315f829b0d20c32c)
+  with copied relevant OverlayView/Navigation interface
+  methods, actual TWN_CARA.PRG: PASS positions, page
+  bounds, flip, relative texture and palettes.
+- Local mock task fixture compiled actual shop task inc
+  (40e6ea5cce705af4a2f84203c461bb9fd04829dc)
+  and ScriptLease (58a9df7a652ffe31f0919fa26f6667ff017cf9a6)
+  against mocked scheduler/session/presentation/cursors:
+  PASS admission, sibling placement and pause, duplicate
+  rejection, finished Draw guard, rollback, replaced
+  subscene. This is NOT the actual scheduler or target
+  translation unit. Committed host fixture and runner
+  use real repository headers when run in full checkout.
+- Local isolated C++20 sanitizer harness copied actual
+  compositor eligibility/lookup bodies; PASS captured
+  register state, all 256 lookup decisions unchanged by
+  inactive CCEN0, 65,536 active/inactive register cases.
+  Added captured-state regression to existing
+  tests/vdp2_sprite_color_test.cpp; full repository
+  test not executed in this container.
+- Checked actual upstream API declarations from supplied
+  Azel-master.zip, and inspected remote CMake changes.
+  Full generated source transformation, link, PSP2CGC
+  and on-device results are still unverified. No claim
+  of complete shop or glow acceptance.
+
+## E.5B.4F — Candidate target gate
+
+Retain successful E.5B.3G Windows configuration. Pull the
+branch. First configure CARAVAN_BUILD_SERVICES=ON,
+CARAVAN_ACTIVATE=ON, CARAVAN_SHOP_ACTIVATE=OFF. Compile
+Lagi.vpk-vpk; this is compile/link only, do not exercise
+unbound shop. If successful, configure all three ON and
+compile/link/install. Do not proceed to hardware if either
+build fails. Verify LAGI_VDP2_SPRITE_COMPOSITE=ON and
+all existing E021/E022/WORLD/battle options retained.
+Collect complete build output on failure. No main merge.
+
+Hardware acceptance covers voiced speech pacing and skip,
+shopkeeper Talk, shop menu presentation and input,
+purchase/sale validation and live inventory/Dyne/equipment,
+cancel and repeated close/reopen, WORLD return/re-entry,
+Camp/Caravan glow with dialogue UI, 30 Hz performance,
+Camp morph/field/combat regressions. Use separate spare
+save slot for irreversible shop trades. Forbidden Zone
+status61 remains E.6 scope (unlock is expected, functioning
+field not required). Do not classify this candidate as
+hardware validated until user supplies the results.
