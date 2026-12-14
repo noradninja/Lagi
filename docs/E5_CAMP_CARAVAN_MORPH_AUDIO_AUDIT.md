@@ -1268,3 +1268,68 @@ No assertion that every callback or producer is complete.
 Full Vita build, Caravan dispatch admission and hardware
 validation remain pending. Main unchanged. No rebuild
 requested at this checkpoint.
+
+### E.5B.3F — Atmospheric lighting producer (part 2)
+
+5a7e767: native atmosphere Update/creator instruction region
+(0x134 bytes) and common literal block (0x1C bytes) match
+exactly across CARA0607232C, CAMP0606E274, RUIN06058C90,
+EXCA06059BD4, ZOAH0609A650, SEEK060723A0. Each creator
+allocates 0x1C native task bytes under townVar0 (06052654);
+the four-word native task definition has only Update.
+All use the same camera global (0605265C), RNG, sine table,
+modulo and fixed-point multiply boundaries. CARA has 26
+aligned creator references, all immediately following
+positional light setup 06075D5C, with exactly three 0x28
+parameter records (06083404/0608342C/06083454). All three
+modulo divisors are nonzero and phase increments plus maximum
+jitter are below a full turn. This is a static scan of aligned
+references, not a guarantee of all dynamic call paths.
+
+Move the existing upstream CARA implementation into generated
+townCamera.cpp and bind CARA06072440 to the shared creator.
+No new light renderer. Retain the original RGB fixed-point
+modulation, range modulation, two phase accumulators and
+one RNG sample per valid update, shared by all wrap jitters.
+Do not alter Camp's separate fade/name-entry producers or
+activate unverified consumers in other overlays. Preserve
+upstream script return-zero convention; native creator returns
+a task address, so script-result semantics remain a review
+item if a consumer uses that value.
+
+Host lifetime changes: explicitly initialize phases/jitters,
+register a typed disposer, borrow the current subscene root
+and retire if replaced/finished/unlinked. Resolve the live
+camera through the linked task registry before accessing
+typed fields; skip writes when absent, wrong type or
+finishing/deleting. No extra selector pushes or direct GPU
+state updates. The current shared camera owner lifecycle
+itself is unchanged; real scheduler deletion, transitions
+and renderer output need target verification.
+
+Verification:
+- Exact pinned CARA and townCamera blobs
+  aaeb34ae00f46363b7a7a4aaef1fdce28e1578ac and
+  079aa3b0a8d4acf5b28ae7e1c9d1a98162c0af44.
+- Native disc fixture PASS across all six overlays and
+  all 26 aligned CARA sites.
+- CMake 3.31.6 standalone generation PASS for both files.
+- GCC C++20 -Wall -Wextra -Werror ASan/UBSan host fixture
+  PASS: generated code, original sine table and all three
+  authored descriptors, 120 frames each (360 total),
+  RGB/range compared against a signed 64-bit reference,
+  phase/jitter and one RNG sample per valid update, missing/
+  wrong-type/finished/deleting camera, replaced owner,
+  invalid creator root and typed disposal. Task registry,
+  RNG and runtime interfaces are mocks; no hardware test
+  or full translation-unit compile.
+- Adapter and disc test hashes match locally tested
+  a92f229da1806ab8f3ee6277a61eae5ad4fb3a22 and
+  4f5db7a4f9dd70737b3f97cc03eed429be60ced0.
+  Host fixture tested blob 07b78c671e0696da88efd0eaf344939c1afc76c4.
+
+Next: finish callback/ownership admission review, including
+timed cutscene descriptor task 060710C6 and any remaining
+mode2 reachability evidence, then gated compile/link.
+Caravan remains excluded from active dispatch. No new
+hardware build requested; main unchanged.
