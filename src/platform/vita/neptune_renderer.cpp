@@ -1154,10 +1154,10 @@ static SceUID g_vdp1UiLineIndexUid = -1;
 static azel::DebugColorVertex* g_vdp1UiLineVertices = nullptr;
 static std::uint16_t* g_vdp1UiLineIndices = nullptr;
 
-static constexpr unsigned int kVdp2Nbg1AtlasWidth = 128u;
-static constexpr unsigned int kVdp2Nbg1AtlasHeight = 128u;
-static constexpr unsigned int kVdp2Nbg1MaxTiles = 64u;
-static constexpr unsigned int kVdp2Nbg1MaxCells = 32u * 14u;
+static constexpr unsigned int kVdp2Nbg1AtlasWidth = lagi::nbg1UiAtlasWidth;
+static constexpr unsigned int kVdp2Nbg1AtlasHeight = lagi::nbg1UiAtlasHeight;
+static constexpr unsigned int kVdp2Nbg1MaxTiles = lagi::nbg1UiAtlasTiles;
+static constexpr unsigned int kVdp2Nbg1MaxCells = lagi::nbg1UiTileColumns * lagi::nbg1UiTileRows;
 static SceUID g_vdp2Nbg1AtlasUid = -1;
 static std::uint32_t* g_vdp2Nbg1AtlasPixels = nullptr;
 static SceGxmTexture g_vdp2Nbg1AtlasTexture{};
@@ -2264,7 +2264,10 @@ static std::uint32_t decodeVdp2Chsz1Pixel(
     int px,
     int py,
     unsigned int caos,
-    unsigned int supplementalCharacterName);
+    unsigned int supplementalCharacterName,
+    unsigned* outDot=nullptr,
+    bool* outCramMsb=nullptr,
+    bool noFlip=false);
 
 static std::uint32_t decodeStatusMenuNbgPixel(
     std::size_t mapBase,
@@ -5077,13 +5080,13 @@ static std::uint32_t decodeVdp2Chsz1Pixel(
     int py,
     unsigned int caos,
     unsigned int supplementalCharacterName,
-    unsigned* outDot=nullptr,
-    bool* outCramMsb=nullptr)
+    unsigned* outDot,
+    bool* outCramMsb,
+    bool noFlip)
 {
     if(outDot)*outDot=0u;
     if(outCramMsb)*outCramMsb=false;
-    const unsigned int flip =
-        (patternName >> 10) & 3u;
+    const unsigned int flip = lagi::nbg1UiFlip(patternName,noFlip);
     int x = px;
     int y = py;
 
@@ -5125,11 +5128,8 @@ static std::uint32_t decodeVdp2Chsz1Pixel(
     // The two low SCN bits select the 8x8 member inside the 16x16 pattern;
     // SCN bits 2-4 extend the character address. Omitting these bits makes
     // the native status menu read unrelated low-VRAM town characters.
-    unsigned int characterNumber =
-        static_cast<unsigned int>(patternName & 0x03FFu) << 2;
-    characterNumber |= supplementalCharacterName & 3u;
-    characterNumber |=
-        (supplementalCharacterName & 0x1Cu) << 10;
+    const unsigned int characterNumber = lagi::nbg1UiCharacterNumber(
+        patternName,supplementalCharacterName,noFlip);
     const std::size_t characterOffset =
         static_cast<std::size_t>(
             characterNumber) * 0x20u;
@@ -5150,12 +5150,8 @@ static std::uint32_t decodeVdp2Chsz1Pixel(
         return 0u;
     if(outDot)*outDot=colorIndex;
 
-    const unsigned int paladdr =
-        ((patternName & 0xF000u) >> 8) |
-        ((supplementalCharacterName & 0xE0u) << 3);
-    const unsigned int paletteEntry =
-        caos * 0x100u +
-        (paladdr | colorIndex);
+    const unsigned int paletteEntry = lagi::nbg1UiPaletteEntry(
+        patternName,supplementalCharacterName,caos,colorIndex);
     const std::size_t cramOffset =
         static_cast<std::size_t>(paletteEntry) * 2u;
     if (cramOffset + 1u >= kVdp2CramSnapshotBytes)
@@ -5173,10 +5169,10 @@ static std::uint32_t decodeVdp2Nbg1Pixel(
     int px,
     int py)
 {
-    // Town NBG1: 4bpp, CHSZ=1, PNB=1, CNSM=0, SCN=0, CAOS=7.
+    const auto& layout=g_spriteColor.nbg1Ui;
     unsigned dot=0;bool cramMsb=false;
     const auto color=decodeVdp2Chsz1Pixel(
-        patternName,px,py,7u,0u,&dot,&cramMsb);
+        patternName,px,py,layout.caos,layout.supplemental,&dot,&cramMsb,layout.noFlip);
     if(!color || !nbg1SpecialCompositeActive())return color;
     // This 1-word character mode takes SCC from PNCN1's auxiliary bit 8.
     // Alpha 128 is a material selector, never physical transparency.
@@ -5195,10 +5191,13 @@ static void drawAzelVdp2Nbg1Gpu()
         !ensureVdp2UiGpuBuffers())
         return;
 
-    constexpr std::size_t kMapOffset = 0x5800u;
+    const auto& layout=g_spriteColor.nbg1Ui;
+    if(!layout.valid)return;
+    const std::size_t kMapOffset=layout.mapBase;
     constexpr int kMapColumns = 32;
-    constexpr int kVisibleRows = 14;
-    constexpr int kTileSize = 16;
+    constexpr int kVisibleColumns = lagi::nbg1UiTileColumns;
+    constexpr int kVisibleRows = lagi::nbg1UiTileRows;
+    constexpr int kTileSize = lagi::nbg1UiTileSize;
 
     std::uint16_t uniqueTiles[kVdp2Nbg1MaxTiles]{};
     unsigned int uniqueCount = 0u;
@@ -5211,13 +5210,8 @@ static void drawAzelVdp2Nbg1Gpu()
     const float xCorrection =
         (4.0f / 3.0f) / renderAspect;
 
-    std::memset(
-        g_vdp2Nbg1AtlasPixels,
-        0,
-        kVdp2Nbg1AtlasWidth *
-            kVdp2Nbg1AtlasHeight *
-            sizeof(std::uint32_t));
-
+    // Each allocated tile is overwritten in full before issuing its draw.
+    // Do not clear untouched slots of the larger atlas every frame.
     const auto findTileSlot =
         [&](std::uint16_t patternName) -> int {
             for (unsigned int i = 0; i < uniqueCount; ++i) {
@@ -5230,9 +5224,9 @@ static void drawAzelVdp2Nbg1Gpu()
             const unsigned int slot = uniqueCount++;
             uniqueTiles[slot] = patternName;
             const unsigned int atlasX =
-                (slot & 7u) * kTileSize;
+                (slot % lagi::nbg1UiAtlasColumns) * kTileSize;
             const unsigned int atlasY =
-                (slot >> 3) * kTileSize;
+                (slot / lagi::nbg1UiAtlasColumns) * kTileSize;
             for (int py = 0; py < kTileSize; ++py) {
                 for (int px = 0; px < kTileSize; ++px) {
                     const auto decoded=decodeVdp2Nbg1Pixel(patternName,px,py);
@@ -5247,7 +5241,7 @@ static void drawAzelVdp2Nbg1Gpu()
         };
 
     for (int ty = 0; ty < kVisibleRows; ++ty) {
-        for (int tx = 0; tx < kMapColumns; ++tx) {
+        for (int tx = 0; tx < kVisibleColumns; ++tx) {
             const std::size_t mapAddress =
                 kMapOffset +
                 static_cast<std::size_t>(
@@ -5283,10 +5277,10 @@ static void drawAzelVdp2Nbg1Gpu()
                 1.0f - sy1 / 112.0f;
 
             const unsigned int atlasX =
-                (static_cast<unsigned int>(slot) & 7u) *
+                (static_cast<unsigned int>(slot) % lagi::nbg1UiAtlasColumns) *
                 kTileSize;
             const unsigned int atlasY =
-                (static_cast<unsigned int>(slot) >> 3) *
+                (static_cast<unsigned int>(slot) / lagi::nbg1UiAtlasColumns) *
                 kTileSize;
             const float u0 =
                 (static_cast<float>(atlasX) + 0.5f) /
@@ -5332,6 +5326,12 @@ static void drawAzelVdp2Nbg1Gpu()
 
     if (!cellCount)
         return;
+    static unsigned previousMap=~0u;
+    if(previousMap!=layout.mapBase){
+        previousMap=layout.mapBase;
+        logging::writef("[NativeNBG1UI] map=%05X CAOS=%u CNSM=%u supplemental=%02X cells=%u tiles=%u\n",
+            unsigned(layout.mapBase),layout.caos,unsigned(layout.noFlip),layout.supplemental,cellCount,uniqueCount);
+    }
 
     sceGxmSetCullMode(
         g_probeContext, SCE_GXM_CULL_NONE);
