@@ -34,4 +34,10 @@ for entry in (a, b):
         assert word(entry + call + 2) == track_offset
         assert word(entry + store) == store_op  # returned sample -> root axis
     assert word(entry + 0x2E) == 0xA017  # skip default pose branch
-print('PASS native mode4/5 root flag, track calls and seed stores')
+# Shared signed frame >= count-1 check skips the next-track sample.
+for address, target in ((0x060226CE, 0x06022700), (0x060227D6, 0x0602280E)):
+    assert word(address) == 0x3033  # CMP/GE R3,R0
+    opcode = word(address + 2)
+    assert opcode >> 8 == 0x89
+    assert address + 6 + 2 * (opcode & 255) == target
+print('PASS native mode4/5 root flag, track calls, seed stores and terminal guard')
