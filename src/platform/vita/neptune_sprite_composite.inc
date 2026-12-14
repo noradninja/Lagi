@@ -115,6 +115,40 @@ static void releaseRbgLineRowProgram() {
     g_rbgLineRowProgram=nullptr;g_rbgLineRowRegistered=false;g_rbgLineRowProgramAttempted=false;
     g_rbgLineRowGeometry=g_rbgLineRowBack=g_rbgLineRowState=nullptr;
 }
+// Optional dedicated shader for the same completed-image additive operation.
+static SceGxmFragmentProgram* g_rbgSimpleAddProgram=nullptr;
+static const SceGxmProgramParameter *g_rbgSimpleAddGeometry=nullptr,*g_rbgSimpleAddBack=nullptr;
+#if LAGI_RBG_SIMPLE_ADD_COMPOSITE
+static SceGxmShaderPatcherId g_rbgSimpleAddId{};
+static bool g_rbgSimpleAddRegistered=false,g_rbgSimpleAddAttempted=false;
+static bool prepareRbgSimpleAddProgram() {
+    if(g_rbgSimpleAddProgram)return true;
+    if(g_rbgSimpleAddAttempted)return false;
+    g_rbgSimpleAddAttempted=true;
+    const auto* fp=reinterpret_cast<const SceGxmProgram*>(_binary_lagi_rbg_simple_add_composite_f_gxp_start);
+    const auto* vp=reinterpret_cast<const SceGxmProgram*>(_binary_lagi_texture_v_gxp_start);
+    if(sceGxmProgramCheck(fp)<0)return false;
+    if(sceGxmShaderPatcherRegisterProgram(g_probeShaderPatcher,fp,&g_rbgSimpleAddId)<0)return false;
+    g_rbgSimpleAddRegistered=true;
+    g_rbgSimpleAddGeometry=sceGxmProgramFindParameterByName(fp,"geometry");
+    g_rbgSimpleAddBack=sceGxmProgramFindParameterByName(fp,"backColor");
+    if(!g_rbgSimpleAddGeometry||!g_rbgSimpleAddBack)return false;
+    return sceGxmShaderPatcherCreateFragmentProgram(g_probeShaderPatcher,g_rbgSimpleAddId,
+        SCE_GXM_OUTPUT_REGISTER_FORMAT_UCHAR4,SCE_GXM_MULTISAMPLE_NONE,nullptr,vp,&g_rbgSimpleAddProgram)>=0
+        &&g_rbgSimpleAddProgram;
+}
+static void releaseRbgSimpleAddProgram() {
+    if(g_probeShaderPatcher&&g_rbgSimpleAddProgram)
+        sceGxmShaderPatcherReleaseFragmentProgram(g_probeShaderPatcher,g_rbgSimpleAddProgram);
+    if(g_probeShaderPatcher&&g_rbgSimpleAddRegistered)
+        sceGxmShaderPatcherUnregisterProgram(g_probeShaderPatcher,g_rbgSimpleAddId);
+    g_rbgSimpleAddProgram=nullptr;g_rbgSimpleAddRegistered=false;g_rbgSimpleAddAttempted=false;
+    g_rbgSimpleAddGeometry=g_rbgSimpleAddBack=nullptr;
+}
+#else
+static bool prepareRbgSimpleAddProgram(){return false;}
+static void releaseRbgSimpleAddProgram(){}
+#endif
 static void releaseRbgLineColorRows() {
     freeMovieMappedBlock(g_rbgLineColorRowsUid,g_rbgLineColorRowsPixels);
     freeMovieMappedBlock(g_rbgLineColorMapUid,g_rbgLineColorMapPixels);
@@ -402,6 +436,7 @@ static void releaseSpriteComposite() {
     releaseRbgLineColorRows();
     releaseRbgLineMapProgram();
     releaseRbgLineRowProgram();
+    releaseRbgSimpleAddProgram();
     if(g_probeShaderPatcher) {
         if(g_nbg1NormalProgram)sceGxmShaderPatcherReleaseFragmentProgram(g_probeShaderPatcher,g_nbg1NormalProgram);
         if(g_nbg1SpecialAddProgram)sceGxmShaderPatcherReleaseFragmentProgram(g_probeShaderPatcher,g_nbg1SpecialAddProgram);
@@ -850,9 +885,19 @@ static bool finishSpriteComposite(SceGxmRenderTarget* target,SceGxmColorSurface*
     const bool nativeRows=LAGI_RBG_LINE_ROW_COMPOSITE && lineMode==2 &&
         !(g_spriteColor.bgon&1u) && prepareRbgLineRowProgram();
     g_profileLineRowSpecial=unsigned(nativeRows);
+    const bool simpleAdd=LAGI_RBG_SIMPLE_ADD_COMPOSITE && g_rbgRatioCompositeFrame &&
+        !diagnostic && lineMode==0 && !(g_spriteColor.lineColor.lnclen&0x10u) &&
+        !(g_spriteColor.bgon&1u) && (g_spriteColor.ccctl&0x100u) &&
+        prepareRbgSimpleAddProgram();
+    static int previousSimpleAdd=-1;
+    if(previousSimpleAdd!=int(simpleAdd)) {
+        previousSimpleAdd=int(simpleAdd);
+        logging::writef("[RBG0SimpleAdd] active=%u BGON=%04X CCCTL=%04X lineMode=%d\n",
+            unsigned(simpleAdd),unsigned(g_spriteColor.bgon),unsigned(g_spriteColor.ccctl),lineMode);
+    }
     sceGxmSetFragmentProgram(g_probeContext,diagnostic?g_rbgDiagnosticProgram:
-        (nativeMap?g_rbgLineMapProgram:(nativeRows?g_rbgLineRowProgram:
-            (g_rbgRatioCompositeFrame?g_rbgRatioCompositeProgram:g_spriteCompositeProgram))));
+        (simpleAdd?g_rbgSimpleAddProgram:(nativeMap?g_rbgLineMapProgram:(nativeRows?g_rbgLineRowProgram:
+            (g_rbgRatioCompositeFrame?g_rbgRatioCompositeProgram:g_spriteCompositeProgram)))));
     sceGxmSetCullMode(g_probeContext,SCE_GXM_CULL_NONE);
     sceGxmSetFrontDepthFunc(g_probeContext,SCE_GXM_DEPTH_FUNC_ALWAYS);
     sceGxmSetBackDepthFunc(g_probeContext,SCE_GXM_DEPTH_FUNC_ALWAYS);
@@ -870,10 +915,10 @@ static bool finishSpriteComposite(SceGxmRenderTarget* target,SceGxmColorSurface*
     const unsigned nativeBack=g_sceneRbg0.backColor;
     const float back[4]={float(nativeBack&31)/31,float((nativeBack>>5)&31)/31,float((nativeBack>>10)&31)/31,1};
     const float black[4]={0,0,0,1}; // Preserve accepted type3 back-screen behavior.
-    sceGxmSetUniformDataF(f,diagnostic?g_diagGeometry:(nativeMap?g_rbgLineMapGeometry:(nativeRows?g_rbgLineRowGeometry:(g_rbgRatioCompositeFrame?g_rbgRatioGeometry:g_spriteGeometry))),0,4,geometry);
-    sceGxmSetUniformDataF(f,diagnostic?g_diagBack:(nativeMap?g_rbgLineMapBack:(nativeRows?g_rbgLineRowBack:(g_rbgRatioCompositeFrame?g_rbgRatioBack:g_spriteBackColor))),0,4,
+    sceGxmSetUniformDataF(f,diagnostic?g_diagGeometry:(simpleAdd?g_rbgSimpleAddGeometry:(nativeMap?g_rbgLineMapGeometry:(nativeRows?g_rbgLineRowGeometry:(g_rbgRatioCompositeFrame?g_rbgRatioGeometry:g_spriteGeometry)))),0,4,geometry);
+    sceGxmSetUniformDataF(f,diagnostic?g_diagBack:(simpleAdd?g_rbgSimpleAddBack:(nativeMap?g_rbgLineMapBack:(nativeRows?g_rbgLineRowBack:(g_rbgRatioCompositeFrame?g_rbgRatioBack:g_spriteBackColor)))),0,4,
         g_rbgRatioCompositeFrame?back:black);
-    if(g_rbgRatioCompositeFrame) {
+    if(g_rbgRatioCompositeFrame && !simpleAdd) {
         const bool lineRows=lineMode==2;
         const float state[4]={float((g_spriteColor.bgon&1)?g_spriteColor.prina&7:0),
             float(lagi::rbgColorRatio(g_spriteColor)),(g_spriteColor.ccctl&0x100)?1.f:0.f,float(lineMode)};

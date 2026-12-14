@@ -2345,3 +2345,32 @@ tests/streamed_pcm_rate_test.cpp -o streamed_pcm_rate_test.
 No Vita cycle measurement or underrun improvement is claimed.
 Need separate queue/read/mix telemetry and controlled on-device
 comparison, retaining the already validated speech pacing.
+
+
+### E.5B.5E.1 — Opt-in simple additive final composite
+
+The captured ordinary Caravan CCCTL=0153, BGON=111A and
+LNCLEN disabled fit the already admitted completed-image
+additive route with no NBG0 or line-color source. The general
+ratio shader still contains NBG0 sampling, ratio arithmetic and
+three line-color branches. Stage LAGI_RBG_SIMPLE_ADD_COMPOSITE
+(default OFF), a dedicated three-sampler fragment program.
+Eligibility requires existing RBG ratio compositor admission,
+no diagnostic, no NBG0, no RBG line-color enable, lineMode=0
+and additive CCCTL. Failed preparation retains the established
+program. No scene ID, priority change, reduced color precision,
+new surface or changed UI/metadata/retention policy. Preserve
+float texture coordinates, selector decoding, RGB555 rounding
+and VDP1 priority ties. Log shader transitions [RBG0SimpleAdd].
+The opt-in object is added to the target only when enabled.
+
+Executed tests/rbg_simple_add_oracle.py in host container:
+PASS symbolic source selection for all sprite/RBG priorities,
+presence/operation combinations and all RGB555 channel pairs.
+This verifies the reduced mathematical case, not PSP2CGC
+compilation, USSE code or actual pixels. Use the existing
+LAGI_GPU_PASS_TIMING=ON for sparse serialized comparison with
+the opt-in OFF and ON; the historical log has no pass split.
+No speedup or hardware acceptance claimed. Do not replace
+the generic program until the target build and visual/perf
+A/B pass.

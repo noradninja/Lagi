@@ -125,6 +125,9 @@ unsigned char* getVdp1Pointer(unsigned int EA);
 #ifndef LAGI_RBG_LINE_ROW_COMPOSITE
 #define LAGI_RBG_LINE_ROW_COMPOSITE 0
 #endif
+#ifndef LAGI_RBG_SIMPLE_ADD_COMPOSITE
+#define LAGI_RBG_SIMPLE_ADD_COMPOSITE 0
+#endif
 #include "lagi/rbg_line_color_native_map.h"
 #include "lagi/rbg_coefficient_rows.h"
 #include "lagi/rbg_window_spans.h"
@@ -156,6 +159,9 @@ extern const unsigned char _binary_lagi_sprite_composite_f_gxp_start[];
 extern const unsigned char _binary_lagi_rbg_ratio_composite_f_gxp_start[];
 extern const unsigned char _binary_lagi_rbg_line_map_composite_f_gxp_start[];
 extern const unsigned char _binary_lagi_rbg_line_row_composite_f_gxp_start[];
+#if LAGI_RBG_SIMPLE_ADD_COMPOSITE
+extern const unsigned char _binary_lagi_rbg_simple_add_composite_f_gxp_start[];
+#endif
 extern const unsigned char _binary_lagi_rbg_diagnostic_f_gxp_start[];
 extern const unsigned char _binary_lagi_vdp2_ui_priority_f_gxp_start[];
 extern const unsigned char _binary_lagi_vdp2_nbg1_dot_0_f_gxp_start[];

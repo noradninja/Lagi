@@ -153,6 +153,8 @@ set(LAGI_SPRITE_COMPOSITE_OBJ "${CMAKE_CURRENT_BINARY_DIR}/lagi_sprite_composite
 set(LAGI_RBG_RATIO_COMPOSITE_OBJ "${CMAKE_CURRENT_BINARY_DIR}/lagi_rbg_ratio_composite_f_gxp.o")
 set(LAGI_RBG_LINE_MAP_COMPOSITE_OBJ "${CMAKE_CURRENT_BINARY_DIR}/lagi_rbg_line_map_composite_f_gxp.o")
 set_source_files_properties("${LAGI_RBG_LINE_MAP_COMPOSITE_OBJ}" PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
+set(LAGI_RBG_SIMPLE_ADD_COMPOSITE_OBJ "${CMAKE_CURRENT_BINARY_DIR}/lagi_rbg_simple_add_composite_f_gxp.o")
+set_source_files_properties("${LAGI_RBG_SIMPLE_ADD_COMPOSITE_OBJ}" PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
 set(LAGI_RBG_LINE_ROW_COMPOSITE_OBJ "${CMAKE_CURRENT_BINARY_DIR}/lagi_rbg_line_row_composite_f_gxp.o")
 set_source_files_properties("${LAGI_RBG_LINE_ROW_COMPOSITE_OBJ}" PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
 set(LAGI_RBG_DIAGNOSTIC_OBJ "${CMAKE_CURRENT_BINARY_DIR}/lagi_rbg_diagnostic_f_gxp.o")
@@ -247,6 +249,7 @@ option(LAGI_AUDIO_DIAGNOSTICS "Enable SCSP/PCM/MPRO traces, audio profiling and 
 option(LAGI_RBG_DECODED_PAGES "Cache native RBG source pages before GPU rotation" ON)
 option(LAGI_RBG_COEFFICIENT_ROWS "Predecode scanline-constant native RBG coefficients" ON)
 option(LAGI_RBG_LINE_COLOR_NATIVE_MAP "Predecode per-dot RBG line color at native resolve resolution" OFF)
+option(LAGI_RBG_SIMPLE_ADD_COMPOSITE "Opt in to the no-NBG0/no-line additive RBG/VDP1 compositor" OFF)
 option(LAGI_RBG_LINE_ROW_COMPOSITE "Use dedicated exact scanline-only RBG/VDP1 compositor" ON)
 option(LAGI_WORLD_MAP_BRINGUP "Enable the in-progress native WORLD scene for device testing" ON)
 option(LAGI_E021_ACTIVATE "Opt in to native E021 dispatcher for integration validation" OFF)
@@ -385,6 +388,16 @@ add_custom_command(OUTPUT "${LAGI_RBG_LINE_ROW_COMPOSITE_OBJ}"
  lagi_rbg_line_row_composite_f.gxp "${LAGI_RBG_LINE_ROW_COMPOSITE_OBJ}"
  WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
  DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/lagi_rbg_line_row_composite_f.gxp" VERBATIM)
+add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/lagi_rbg_simple_add_composite_f.gxp"
+ COMMAND "${PSP2CGC_EXECUTABLE}" -profile sce_fp_psp2
+ "${CMAKE_CURRENT_SOURCE_DIR}/shaders/rbg_simple_add_composite_f.cg" -Wperf -fastprecision -O3
+ -o "${CMAKE_CURRENT_BINARY_DIR}/lagi_rbg_simple_add_composite_f.gxp"
+ DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/rbg_simple_add_composite_f.cg" VERBATIM)
+add_custom_command(OUTPUT "${LAGI_RBG_SIMPLE_ADD_COMPOSITE_OBJ}"
+ COMMAND "${CMAKE_OBJCOPY}" -I binary -O elf32-littlearm -B arm
+ lagi_rbg_simple_add_composite_f.gxp "${LAGI_RBG_SIMPLE_ADD_COMPOSITE_OBJ}"
+ WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+ DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/lagi_rbg_simple_add_composite_f.gxp" VERBATIM)
 add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/lagi_rbg_diagnostic_f.gxp"
  COMMAND "${PSP2CGC_EXECUTABLE}" -profile sce_fp_psp2
  "${CMAKE_CURRENT_SOURCE_DIR}/shaders/rbg_diagnostic_f.cg" -Wperf -fastprecision -O3
@@ -8737,6 +8750,7 @@ add_executable(lagi
  ${LAGI_RBG_RATIO_COMPOSITE_OBJ}
  ${LAGI_RBG_LINE_MAP_COMPOSITE_OBJ}
  ${LAGI_RBG_LINE_ROW_COMPOSITE_OBJ}
+ $<$<BOOL:${LAGI_RBG_SIMPLE_ADD_COMPOSITE}>:${LAGI_RBG_SIMPLE_ADD_COMPOSITE_OBJ}>
  ${LAGI_RBG_DIAGNOSTIC_OBJ}
  ${LAGI_VDP2_UI_PRIORITY_OBJ}
  ${LAGI_NBG1_DOT_0_OBJ}
@@ -8952,6 +8966,7 @@ target_compile_definitions(lagi PRIVATE LAGI_WORLD_MAP_BRINGUP=$<AND:$<BOOL:${LA
 target_compile_definitions(lagi PRIVATE LAGI_RBG_COEFFICIENT_ROWS=$<BOOL:${LAGI_RBG_COEFFICIENT_ROWS}>)
 target_compile_definitions(lagi PRIVATE LAGI_RBG_LINE_COLOR_NATIVE_MAP=$<BOOL:${LAGI_RBG_LINE_COLOR_NATIVE_MAP}>)
 target_compile_definitions(lagi PRIVATE LAGI_RBG_LINE_ROW_COMPOSITE=$<BOOL:${LAGI_RBG_LINE_ROW_COMPOSITE}>)
+target_compile_definitions(lagi PRIVATE LAGI_RBG_SIMPLE_ADD_COMPOSITE=$<BOOL:${LAGI_RBG_SIMPLE_ADD_COMPOSITE}>)
 target_compile_definitions(lagi PRIVATE LAGI_FIELD_MOTION_TRACE=$<BOOL:${LAGI_FIELD_MOTION_TRACE}>)
 target_compile_definitions(lagi PRIVATE LAGI_FIELD_CACHE_TRACE=$<BOOL:${LAGI_FIELD_CACHE_TRACE}>)
 target_compile_definitions(lagi PRIVATE LAGI_FIELD_PLACEMENT_CACHE=$<BOOL:${LAGI_FIELD_PLACEMENT_CACHE}>)

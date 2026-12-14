@@ -1,0 +1,24 @@
+// Register-gated additive RBG0/VDP1/BACK route. No active NBG0 or
+// line-color input. Equal priority still favors completed VDP1 pixels.
+// Keep float coordinate, selector and final RGB555 rounding as in the
+// general shader. No approximation of the metadata or source colors.
+float3 addRgb555(float3 a,float3 b) {
+    return min(floor(a*31.0f+0.5f)+floor(b*31.0f+0.5f),31.0f)/31.0f;
+}
+float4 main(float2 uv:TEXCOORD0,uniform sampler2D layer:TEXUNIT0,
+    uniform sampler2D background:TEXUNIT1,uniform sampler2D decisions:TEXUNIT2,
+    uniform float4 geometry,uniform float4 backColor) {
+    const float4 src=tex2D(layer,uv*geometry.xy);
+    const float4 rbg=tex2D(background,uv);
+    const float code=floor(src.a*255.0f+0.5f);
+    float4 decision=float4(0,0,0,0);
+    if(code>=128.0f)
+        decision=floor(tex2D(decisions,float2((code+0.5f)/256.0f,0.5f))*255.0f+0.5f);
+    const float sp=decision.a;
+    const float rp=(geometry.z>=0.5f && rbg.a>=0.5f)?geometry.w:0.0f;
+    if(rp>sp)
+        return float4(addRgb555(rbg.rgb,sp>0.0f?src.rgb:backColor.rgb),1);
+    if(sp<=0.0f)return float4(backColor.rgb,1);
+    if(decision.g<1.5f)return float4(src.rgb,1);
+    return float4(addRgb555(src.rgb,rp>0.0f?rbg.rgb:backColor.rgb),1);
+}
