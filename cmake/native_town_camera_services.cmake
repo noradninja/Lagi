@@ -21,6 +21,68 @@ function(lagi_extract_town_camera_service source signature output)
  set(${output} "${body}" PARENT_SCOPE)
 endfunction()
 
+# Native mode 2 has identical update/LCS bodies in six Disc 1 overlays.
+# It orbits the current target position rather than tracking a fixed point.
+function(lagi_adapt_town_camera_mode2 input output)
+ set(anchor "int setupCameraUpdateForCurrentMode()\n{")
+ set(selector "switch (twnMainLogicTask->m2_cameraFollowMode)")
+ set(mode3 "    case 3: // Fixed camera (camp)")
+ foreach(boundary IN ITEMS anchor selector mode3)
+  string(FIND "${input}" "${${boundary}}" found)
+  if(found LESS 0)
+   message(FATAL_ERROR "Native town mode2 boundary missing: ${boundary}")
+  endif()
+  string(REPLACE "${${boundary}}" "" rest "${input}")
+  string(LENGTH "${input}" before)
+  string(LENGTH "${rest}" after)
+  string(LENGTH "${${boundary}}" expected)
+  math(EXPR removed "${before}-${after}")
+  if(NOT removed EQUAL expected)
+   message(FATAL_ERROR "Native town mode2 boundary duplicated: ${boundary}")
+  endif()
+ endforeach()
+ set(callbacks [=[static void cameraUpdate_mode2(sMainLogic* pThis)
+{
+    pThis->m2C = 0;
+    const auto& input = graphicEngineStatus.m4514.m0_inputDevices[0].m0_current;
+    const auto& buttons = graphicEngineStatus.m4514.mD8_buttonConfig[0];
+    // SH-2 ADD/SUB wraps the accumulator; do not normalize or use float.
+    u32 yaw = static_cast<u32>(pThis->m30.asS32());
+    if (input.m6_buttonDown & buttons[15])
+        yaw -= 0x2D82D8u;
+    else if (input.m6_buttonDown & buttons[11])
+        yaw += 0x2D82D8u;
+    pThis->m30 = static_cast<s32>(yaw);
+    pThis->m24_distance = 0x5666;
+    pThis->m68_cameraRotation[1] = pThis->m30;
+    pThis->m44_cameraTarget = pThis->m18_position;
+    pThis->m38_interpolatedCameraPosition = pThis->m18_position;
+    const u32 angle = (yaw >> 16) & 0xFFFu;
+    pThis->m38_interpolatedCameraPosition[0] += MTH_Mul(0x4800, getSin(angle));
+    pThis->m38_interpolatedCameraPosition[1] += 0x3000;
+    pThis->m38_interpolatedCameraPosition[2] += MTH_Mul(0x4800, getCos(angle));
+}
+
+static void cameraUpdate_mode2_LCS(sMainLogic* pThis)
+{
+    moveTownLCSCursor(pThis);
+    cameraUpdate_mode2(pThis);
+}
+]=])
+ string(REPLACE "${anchor}" "${callbacks}\n${anchor}" text "${input}")
+ # The pinned enum has no enumerator for native mode 2. Its underlying
+ # s8 can represent 2; use an integral switch without changing layout.
+ string(REPLACE "${selector}" "switch (static_cast<int>(twnMainLogicTask->m2_cameraFollowMode))" text "${text}")
+ string(REPLACE "${mode3}" [=[    case 2: // Target orbit
+        if (r5_inLcsMode)
+            twnMainLogicTask->m10 = &cameraUpdate_mode2_LCS;
+        else
+            twnMainLogicTask->m10 = &cameraUpdate_mode2;
+        break;
+    case 3: // Fixed camera (camp)]=] text "${text}")
+ set(${output} "${text}" PARENT_SCOPE)
+endfunction()
+
 function(lagi_adapt_town_camera_services relative input zoah output)
  set(text "${input}")
  lagi_extract_town_camera_service("${zoah}" "s32 setupCameraModeFixed(s32 arg0, s32 arg1, s32 arg2)" fixed)
@@ -28,6 +90,7 @@ function(lagi_adapt_town_camera_services relative input zoah output)
  lagi_extract_town_camera_service("${zoah}" "static void zoahCamera_draw(sCameraTask* pThis)" draw)
  lagi_extract_town_camera_service("${zoah}" "s32 setupZoahCamera(s32 param_1)" setup)
  if(relative STREQUAL "town/townMainLogic.cpp")
+  lagi_adapt_town_camera_mode2("${text}" text)
   if(text MATCHES "s32 setupCameraModeFixed\\(")
    message(FATAL_ERROR "Duplicate shared fixed camera definition")
   endif()
