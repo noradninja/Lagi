@@ -8396,6 +8396,12 @@ void inventoryPrintBerserk(s32 row, eItems item, s32 contextFlags)
   endif()
  endif()
 
+ if(relative_path STREQUAL "town/townCutscene.cpp")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_town_voice.cmake")
+  include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_town_voice.cmake")
+  lagi_adapt_native_town_voice("${source_text}" source_text)
+ endif()
+
  string(REPLACE "/" "_" generated_name "${relative_path}")
  set(output_path "${LAGI_AZEL_GENERATED_ROOT}/${generated_name}")
  # Configuration/link-audit changes must not recompile every unchanged native
