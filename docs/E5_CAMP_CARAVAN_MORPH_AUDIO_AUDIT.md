@@ -2438,3 +2438,7 @@ evaluate constant raster depth bias as an isolated opt-in
 candidate only once coverage/order has been established.
 Retire the world-space correction only after a controlled
 hardware comparison preserves both shadow and ground effect.
+
+### E.5B.5E.1 — Restore Caravan Edge scripted-animation mode
+
+The fb223b2 core failed in getAnimation(0x7B78): COMMON3.MCB[0x7B78] = 0xFF12FF03. Rechecked original TWN_CARA.PRG: Edge descriptor 06077EBC, NPC index 0, default table 06087AF8 has only nine four-byte entries before unrelated data. Index 15 reads 06087B34 = 06087B78 (not an animation entry). The dialogue at 06060458 explicitly calls 06075B30 before PCM 0606140C and later Edge animation 10 / 15 at 060604C4 / 060604E4. Native 06075B30 calls getNpcDataByIndex(0), stores 06087420 at NPC+30 and ORs NPC+C with 1; 06075B48 stores 06087AF8 and ANDs NPC+C with FE. The scripted table entry 15 is file selector 1 / offset 008C, not 7B78. Neither callback was registered in the upstream CARA constructor or the shared adapter. Bind both original callbacks; preserve the shared setup/queue functions and script sequence, no suppression of animation 15 or audio changes. The original native bytes and tables were inspected directly from the supplied disc archive. Generated C++ and hardware are not yet validated; check the script reaches these registered callbacks and restores the walking table on exit. General bundle bounds hardening remains separate.

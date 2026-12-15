@@ -63,6 +63,41 @@ function(lagi_adapt_caravan_npc_script input output)
         overlayScriptFunctions.m_twoArg[0x06074320] = {&lagiTownScriptTurnNpcBack, "turnNpcBackToSavedAngle"};
         overlayScriptFunctions.m_threeArg[0x06074618] = {&lagiTownScriptSetNpcAnimation, "setupNpcAnimation"};
         overlayScriptFunctions.m_threeArg[0x0607471c] = {&lagiTownScriptScheduleNpcAnimation, "scheduleNpcAnimation"};]=] text "${text}")
+ # CARA06075B30/48: switch Edge's authored animation table and the
+ # scripted-control bit. Both must happen before subsequent animation calls.
+ set(anchor [=[struct TWN_CARA_data* gTWN_CARA = NULL;]=])
+ string(FIND "${text}" "${anchor}" first)
+ string(FIND "${text}" "${anchor}" last REVERSE)
+ if(first LESS 0 OR NOT first EQUAL last OR text MATCHES "0x06075b30|0x06075b48")
+  message(FATAL_ERROR "Caravan Edge animation table switch boundary changed")
+ endif()
+ string(REPLACE "${anchor}" [=[static s32 caravanEdgeScriptAnimationMode(bool scripted)
+{
+    sNPC* edge = getNpcDataByIndex(0);
+    // The two Saturn routines use the current overlay, not a new bundle.
+    edge->m30_animationTable = gCurrentTownOverlay->getSaturnPtr(
+        scripted ? 0x06087420 : 0x06087AF8);
+    edge->mC = scripted ? (edge->mC | 1) : (edge->mC & ~1);
+    return edge->mC;
+}
+static s32 caravanEnterEdgeScriptAnimationMode()
+{
+    return caravanEdgeScriptAnimationMode(true);
+}
+static s32 caravanLeaveEdgeScriptAnimationMode()
+{
+    return caravanEdgeScriptAnimationMode(false);
+}
+struct TWN_CARA_data* gTWN_CARA = NULL;]=] text "${text}")
+ set(anchor [=[        overlayScriptFunctions.m_zeroArg[0x060540f8] = {&returnZero, "returnZero"};]=])
+ string(FIND "${text}" "${anchor}" first)
+ string(FIND "${text}" "${anchor}" last REVERSE)
+ if(first LESS 0 OR NOT first EQUAL last)
+  message(FATAL_ERROR "Caravan Edge script registration boundary changed")
+ endif()
+ string(REPLACE "${anchor}" [=[        overlayScriptFunctions.m_zeroArg[0x06075b30] = {&caravanEnterEdgeScriptAnimationMode, "Edge scripted animation table"};
+        overlayScriptFunctions.m_zeroArg[0x06075b48] = {&caravanLeaveEdgeScriptAnimationMode, "Edge walking animation table"};
+        overlayScriptFunctions.m_zeroArg[0x060540f8] = {&returnZero, "returnZero"};]=] text "${text}")
  string(PREPEND text "#include \"lagi/native_town_npc_script.h\"\n")
  set(${output} "${text}" PARENT_SCOPE)
 endfunction()
