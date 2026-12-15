@@ -140,6 +140,11 @@ constexpr bool rbgLayerCompositeSupported(const Vdp2SpriteColorState& s) {
     }
     return true;
 }
+// Additional restrictions for the dedicated no-NBG0/no-line shader.
+// The caller must already have admitted rbgLayerCompositeSupported.
+constexpr bool rbgSimpleAddRegisterSubset(const Vdp2SpriteColorState& s) {
+    return !(s.bgon&1u) && !(s.lineColor.lnclen&0x10u) && (s.ccctl&0x100u);
+}
 // Existing NBG1 backing/NBG3 glyph draws can be masked against the completed
 // VDP1 image without another surface. This is exact when both UI layers are
 // above RBG0 and any sprite that beats them is opaque at the VDP2 stage.

@@ -886,8 +886,7 @@ static bool finishSpriteComposite(SceGxmRenderTarget* target,SceGxmColorSurface*
         !(g_spriteColor.bgon&1u) && prepareRbgLineRowProgram();
     g_profileLineRowSpecial=unsigned(nativeRows);
     const bool simpleAdd=LAGI_RBG_SIMPLE_ADD_COMPOSITE && g_rbgRatioCompositeFrame &&
-        !diagnostic && lineMode==0 && !(g_spriteColor.lineColor.lnclen&0x10u) &&
-        !(g_spriteColor.bgon&1u) && (g_spriteColor.ccctl&0x100u) &&
+        !diagnostic && lineMode==0 && lagi::rbgSimpleAddRegisterSubset(g_spriteColor) &&
         prepareRbgSimpleAddProgram();
     static int previousSimpleAdd=-1;
     if(previousSimpleAdd!=int(simpleAdd)) {
