@@ -313,7 +313,8 @@ void sync_presentation_state(unsigned textScope,std::uint32_t producerFrame)
             sprite.nbg3ScrollX=regs->m94_SCXN3&511u;
             sprite.nbg3ScrollY=regs->m96_SCYN3&511u;
             sprite.nbg1Ui=lagi::captureNbg1UiLayout(regs->m20_BGON,regs->m28_CHCTLA,
-                regs->m32_PNCN1,regs->m3A_PLSZ,regs->m3C_MPOFN,regs->m44_MPABN1,regs->mE4_CRAOFA);
+                regs->m32_PNCN1,regs->m3A_PLSZ,regs->m3C_MPOFN,regs->m44_MPABN1,regs->mE4_CRAOFA,
+                regs->m46_MPCDN1,regs->m80_SCXN1>>16,regs->m84_SCYN1>>16);
             sprite.nbg1Ratio=(regs->m108_CCRNA>>8)&31u;
             sprite.bgon=regs->m20_BGON; sprite.prir=regs->mFC_PRIR;
             sprite.prina=regs->mF8_PRINA; sprite.prinb=regs->mFA_PRINB;

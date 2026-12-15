@@ -81,6 +81,9 @@ public:
         const auto& points=pal?art.rowsPal:art.rows;
         rowPoints.clear();
         for(auto p:points)rowPoints.push_back({static_cast<s16>(p.first),static_cast<s16>(p.second)});
+        // Native category cursor points to the same NBG1 scroll pair
+        // (CARA task +0404/+0406). The row cursor uses its own NTSC/PAL table.
+        scroll.scrollX=0;scroll.scrollY=pal?0:16;
         sMainMenuTaskInitData2 config{&scroll,categoryPoints.data()};
         category=createMenuCursorTask(owner,&config);
         if(!category)return false;

@@ -1166,7 +1166,7 @@ static std::uint16_t* g_vdp1UiLineIndices = nullptr;
 static constexpr unsigned int kVdp2Nbg1AtlasWidth = lagi::nbg1UiAtlasWidth;
 static constexpr unsigned int kVdp2Nbg1AtlasHeight = lagi::nbg1UiAtlasHeight;
 static constexpr unsigned int kVdp2Nbg1MaxTiles = lagi::nbg1UiAtlasTiles;
-static constexpr unsigned int kVdp2Nbg1MaxCells = lagi::nbg1UiTileColumns * lagi::nbg1UiTileRows;
+static constexpr unsigned int kVdp2Nbg1MaxCells = lagi::nbg1UiMaxCells;
 static SceUID g_vdp2Nbg1AtlasUid = -1;
 static std::uint32_t* g_vdp2Nbg1AtlasPixels = nullptr;
 static SceGxmTexture g_vdp2Nbg1AtlasTexture{};
@@ -5220,11 +5220,9 @@ static void drawAzelVdp2Nbg1Gpu()
 
     const auto& layout=g_spriteColor.nbg1Ui;
     if(!layout.valid)return;
-    const std::size_t kMapOffset=layout.mapBase;
-    constexpr int kMapColumns = 32;
-    constexpr int kVisibleColumns = lagi::nbg1UiTileColumns;
-    constexpr int kVisibleRows = lagi::nbg1UiTileRows;
     constexpr int kTileSize = lagi::nbg1UiTileSize;
+    const unsigned kVisibleColumns=lagi::nbg1UiTileCount(352u,layout.scrollX);
+    const unsigned kVisibleRows=lagi::nbg1UiTileCount(224u,layout.scrollY);
 
     std::uint16_t uniqueTiles[kVdp2Nbg1MaxTiles]{};
     unsigned int uniqueCount = 0u;
@@ -5267,12 +5265,12 @@ static void drawAzelVdp2Nbg1Gpu()
             return static_cast<int>(slot);
         };
 
-    for (int ty = 0; ty < kVisibleRows; ++ty) {
-        for (int tx = 0; tx < kVisibleColumns; ++tx) {
-            const std::size_t mapAddress =
-                kMapOffset +
-                static_cast<std::size_t>(
-                    (ty * kMapColumns + tx) * 2);
+    for (unsigned ty = 0; ty < kVisibleRows; ++ty) {
+        const auto yTile=lagi::nbg1UiClipTile(224u,layout.scrollY,ty);
+        for (unsigned tx = 0; tx < kVisibleColumns; ++tx) {
+            const auto xTile=lagi::nbg1UiClipTile(352u,layout.scrollX,tx);
+            const std::size_t mapAddress=lagi::nbg1UiPatternAddress(
+                layout.planeBases,xTile.tile,yTile.tile);
             const std::uint16_t patternName =
                 readVdp2Be16(
                     g_vdp2TextVram, mapAddress);
@@ -5285,12 +5283,10 @@ static void drawAzelVdp2Nbg1Gpu()
             if (slot < 0)
                 continue;
 
-            const float sx0 =
-                static_cast<float>(tx * kTileSize);
-            const float sy0 =
-                static_cast<float>(ty * kTileSize);
-            const float sx1 = sx0 + kTileSize;
-            const float sy1 = sy0 + kTileSize;
+            const float sx0=static_cast<float>(xTile.screenStart);
+            const float sy0=static_cast<float>(yTile.screenStart);
+            const float sx1=static_cast<float>(xTile.screenEnd);
+            const float sy1=static_cast<float>(yTile.screenEnd);
 
             const float x0 =
                 ((sx0 - 176.0f) / 176.0f) *
@@ -5309,18 +5305,13 @@ static void drawAzelVdp2Nbg1Gpu()
             const unsigned int atlasY =
                 (static_cast<unsigned int>(slot) / lagi::nbg1UiAtlasColumns) *
                 kTileSize;
-            const float u0 =
-                (static_cast<float>(atlasX) + 0.5f) /
-                kVdp2Nbg1AtlasWidth;
-            const float v0 =
-                (static_cast<float>(atlasY) + 0.5f) /
-                kVdp2Nbg1AtlasHeight;
-            const float u1 =
-                (static_cast<float>(atlasX + kTileSize) - 0.5f) /
-                kVdp2Nbg1AtlasWidth;
-            const float v1 =
-                (static_cast<float>(atlasY + kTileSize) - 0.5f) /
-                kVdp2Nbg1AtlasHeight;
+            // Interpolate the existing inset UV endpoints when clipping a
+            // partial tile. Tile-aligned and zero-scroll coverage is unchanged.
+            constexpr float uvStep=(kTileSize-1.f)/kTileSize;
+            const float u0=(atlasX+0.5f+xTile.localStart*uvStep)/kVdp2Nbg1AtlasWidth;
+            const float v0=(atlasY+0.5f+yTile.localStart*uvStep)/kVdp2Nbg1AtlasHeight;
+            const float u1=(atlasX+0.5f+xTile.localEnd*uvStep)/kVdp2Nbg1AtlasWidth;
+            const float v1=(atlasY+0.5f+yTile.localEnd*uvStep)/kVdp2Nbg1AtlasHeight;
 
             const unsigned int base =
                 cellCount * 4u;
@@ -5353,11 +5344,11 @@ static void drawAzelVdp2Nbg1Gpu()
 
     if (!cellCount)
         return;
-    static unsigned previousMap=~0u;
-    if(previousMap!=layout.mapBase){
-        previousMap=layout.mapBase;
-        logging::writef("[NativeNBG1UI] map=%05X CAOS=%u CNSM=%u supplemental=%02X cells=%u tiles=%u\n",
-            unsigned(layout.mapBase),layout.caos,unsigned(layout.noFlip),layout.supplemental,cellCount,uniqueCount);
+    static unsigned previousMap=~0u,previousX=~0u,previousY=~0u;
+    if(previousMap!=layout.mapBase||previousX!=layout.scrollX||previousY!=layout.scrollY){
+        previousMap=layout.mapBase;previousX=layout.scrollX;previousY=layout.scrollY;
+        logging::writef("[NativeNBG1UI] map=%05X CAOS=%u CNSM=%u supplemental=%02X cells=%u tiles=%u scroll=%u,%u\n",
+            unsigned(layout.mapBase),layout.caos,unsigned(layout.noFlip),layout.supplemental,cellCount,uniqueCount,layout.scrollX,layout.scrollY);
     }
 
     sceGxmSetCullMode(

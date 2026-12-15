@@ -84,18 +84,18 @@ public:
             layer[i]={static_cast<eVdp2LayerConfig>(art.layer[i].first),art.layer[i].second};
         regs->m10_CYCA0=0x3fff7fff;regs->m1C_CYCB1=0x012f456f;
         setupNBG1(layer.data());initLayerMap(1,mapOffset,mapOffset,mapOffset,mapOffset);
-        // CARA06077A98..77B12: TVSTAT bit 0 clear selects a 16-pixel
-        // NTSC vertical origin for NBG0 and NBG3; PAL selects zero.
-        // NBG1 has the reset origin. Keep the shared layer-scroll state
-        // in agreement with the pending registers and restore both on exit.
+        // CARA06077A7C is BT/S: its ED01 delay slot sets R13=1 on
+        // both branches. 06077AFC writes that selector before MAIN06028914.
+        // Thus NTSC scrolls NBG1 (backing) and NBG3 (text) together by 16.
+        // PAL uses zero. NBG0 remains at the reset origin.
         const u16 scrollY=(VDP2Regs_.m4_TVSTAT&1u)?0u:16u;
         for(unsigned layer:{0u,1u,3u}){
             auto& scroll=graphicEngineStatus.m40BC_layersConfig[layer];
-            scroll.scrollX=0;scroll.scrollY=layer==1u?0u:scrollY;
+            scroll.scrollX=0;scroll.scrollY=layer==0u?0u:scrollY;
             scroll.m8_scrollFrameCount=0;
         }
-        regs->m70_SCXN0=0;regs->m74_SCYN0=u32(scrollY)<<16;
-        regs->m80_SCXN1=regs->m84_SCYN1=0;
+        regs->m70_SCXN0=regs->m74_SCYN0=0;
+        regs->m80_SCXN1=0;regs->m84_SCYN1=u32(scrollY)<<16;
         regs->m94_SCXN3=0;regs->m96_SCYN3=scrollY;
         regs->mF8_PRINA=0x0500;regs->mFA_PRINB=0x0700;regs->mFC_PRIR=0;
         regs->mF0_PRISA=regs->mF2_PRISB=regs->mF4_PRISC=regs->mF6_PRISD=0x0606;
