@@ -125,6 +125,10 @@ unsigned char* getVdp1Pointer(unsigned int EA);
 #ifndef LAGI_RBG_LINE_ROW_COMPOSITE
 #define LAGI_RBG_LINE_ROW_COMPOSITE 0
 #endif
+#include "lagi/native_ground_effect.h"
+#ifndef LAGI_GROUND_EFFECT_DEPTH_BIAS
+#define LAGI_GROUND_EFFECT_DEPTH_BIAS 0
+#endif
 #ifndef LAGI_RBG_SIMPLE_ADD_COMPOSITE
 #define LAGI_RBG_SIMPLE_ADD_COMPOSITE 0
 #endif
@@ -721,6 +725,11 @@ struct LiveTownMeshRange {
     std::size_t count = 0;
 };
 static std::vector<LiveTownMeshRange> g_liveTownMeshRanges;
+#if LAGI_GROUND_EFFECT_DEPTH_BIAS
+// Same physical prefix lifetime as the polygon texture indices. Never use
+// scene-specific polygon numbers to assign a raster bias.
+static std::vector<std::uint8_t> g_groundEffectBiasPolygons;
+#endif
 // Static geometry survives across frames, so its Saturn mesh-command ranges
 // must survive with it.  These ranges select ordered-overdraw submission for
 // CMDPMOD mesh primitives; rebuilding only the vertex/polygon prefix and then
@@ -8698,7 +8707,16 @@ static void appendSceneModel(
     }
     // Lower the Camp circles below character shadows. RBG0 is composed
     // independently of the world depth buffer.
-    constexpr float kCampCircleFloorHeightCorrection=-0.03f;
+    const auto groundPolicy=lagi::nativeGroundEffectPolicy(campFloorCircle,
+        LAGI_GROUND_EFFECT_DEPTH_BIAS!=0,
+        g_nativeSceneViewValid && state.localCoordinatesX==176 && state.localCoordinatesY==112,
+        m[4],m[6],m[7]);
+    const float kCampCircleFloorHeightCorrection=groundPolicy.correction;
+#if LAGI_GROUND_EFFECT_DEPTH_BIAS
+    g_groundEffectBiasPolygons.resize(polygonBase+model.polygons.size());
+    std::fill(g_groundEffectBiasPolygons.begin()+polygonBase,
+        g_groundEffectBiasPolygons.end(),std::uint8_t(groundPolicy.depthBias));
+#endif
 #if LAGI_GROUND_PROJECTION_TRACE
     // Existing diagnostic material signature selects a reference anchor,
     // not a new rendering rule. Local-coordinate shifts need a separate
@@ -8830,10 +8848,10 @@ static void appendSceneModel(
         if(campCircleFloorCorrectionLogBudget) {
             --campCircleFloorCorrectionLogBudget;
             logging::writef(
-                "[CampCircleFloorFix] polygonBase=%u quads=%u originalY=%.8f correctionY=%.8f finalTranslationY=%.8f scope=camp-only\n",
+                "[CampCircleFloorFix] polygonBase=%u quads=%u originalY=%.8f correctionY=%.8f finalTranslationY=%.8f scope=recognized-ground-effect depthBias=%u\n",
                 unsigned(polygonBase),unsigned(model.polygons.size()),
                 double(m[7]),double(kCampCircleFloorHeightCorrection),
-                double(m[7]+kCampCircleFloorHeightCorrection));
+                double(m[7]+kCampCircleFloorHeightCorrection),unsigned(groundPolicy.depthBias));
         }
     }
 
@@ -9809,6 +9827,9 @@ static bool buildNativeSceneFrame()
         std::fill(g_sceneCpuMesh.gouraud555.begin(),g_sceneCpuMesh.gouraud555.end(),
             azel::SaturnGouraud555Quad{});
         g_sceneCpuMesh.polygonTextureIndices.resize(polygonEnd);
+#if LAGI_GROUND_EFFECT_DEPTH_BIAS
+        g_groundEffectBiasPolygons.resize(polygonEnd);
+#endif
         g_liveTownLightStates.resize(lightEnd);
         g_liveTownPolygonLightIndices.resize(polygonEnd);
         for (std::size_t i=resumeStatic;i<staticOrders.size();++i) {
@@ -10023,6 +10044,9 @@ static bool buildNativeSceneFrame()
             g_liveTownStaticPolygonCount);
         g_liveTownLightStates.resize(g_liveTownStaticLightStateCount);
         g_liveTownPolygonLightIndices.resize(g_liveTownStaticPolygonCount);
+#if LAGI_GROUND_EFFECT_DEPTH_BIAS
+        g_groundEffectBiasPolygons.resize(g_liveTownStaticPolygonCount);
+#endif
         g_liveTownMeshRanges = g_liveTownStaticMeshRanges;
         g_sceneSubmissionRanges = g_sceneStaticSubmissionRanges;
         // The cached geometry retains its static order, but interleaved
@@ -14448,7 +14472,7 @@ bool submit_vdp1_model(
             g_residentVdp1Model==ResidentVdp1Model::LiveTown) {
             struct NativeOrderedRun {
                 unsigned texture,firstIndex,count;
-                bool ordered,blended;
+                bool ordered,blended,groundBias;
             };
             static std::vector<NativeOrderedRun> orderedRuns;
             orderedRuns.clear();
@@ -14546,6 +14570,13 @@ bool submit_vdp1_model(
                 const bool shadowRange=g_liveTownShadowPolygonCount &&
                     p>=shadowStart && p<shadowEnd;
                 const bool ordered=meshRange||shadowRange;
+                bool groundBias=false;
+#if LAGI_GROUND_EFFECT_DEPTH_BIAS
+                groundBias=depthScene && g_viewMode==7 &&
+                    p<g_groundEffectBiasPolygons.size() &&
+                    g_sceneSubmissionPolygonPrefix && p<*g_sceneSubmissionPolygonPrefix &&
+                    g_groundEffectBiasPolygons[p]!=0;
+#endif
                 // The texture cache is not the authority for VDP1 color
                 // calculation: the originating command's PMOD is. Two
                 // consecutive polygons can reuse an uploaded texture while
@@ -14583,6 +14614,7 @@ bool submit_vdp1_model(
                     orderedRuns.back().texture==texture &&
                     orderedRuns.back().ordered==ordered &&
                     orderedRuns.back().blended==blended &&
+                    orderedRuns.back().groundBias==groundBias &&
                     orderedRuns.back().firstIndex+orderedRuns.back().count==index)
                     orderedRuns.back().count+=24u;
                 else {
@@ -14591,7 +14623,7 @@ bool submit_vdp1_model(
                         orderedRuns.back().ordered==ordered &&
                         orderedRuns.back().blended!=blended)
                         ++blendStateSplits;
-                    orderedRuns.push_back({texture,index,24u,ordered,blended});
+                    orderedRuns.push_back({texture,index,24u,ordered,blended,groundBias});
                 }
                 ++visibleCount;
                 if(ordered)++orderedCount;
@@ -14657,11 +14689,12 @@ bool submit_vdp1_model(
                            reordered.back().texture==parent.texture &&
                            reordered.back().ordered==parent.ordered &&
                            reordered.back().blended==parent.blended &&
+                           reordered.back().groundBias==parent.groundBias &&
                            reordered.back().firstIndex+reordered.back().count==index)
                             reordered.back().count+=24u;
                         else
                             reordered.push_back({parent.texture,index,24u,
-                                parent.ordered,parent.blended});
+                                parent.ordered,parent.blended,parent.groundBias});
                     };
                     unsigned moved=0u;
                     for(unsigned phase=0u;phase<2u;++phase) {
@@ -15066,6 +15099,21 @@ bool submit_vdp1_model(
             auto lastWrites=SCE_GXM_DEPTH_WRITE_ENABLED;
             const SceGxmFragmentProgram* lastProgram=nullptr;
             unsigned boundRunTexture=~0u;
+#if LAGI_GROUND_EFFECT_DEPTH_BIAS
+            // Restore both faces even if a stream bind or draw returns early.
+            struct ScopedGroundBias {
+                bool active=false;
+                void set(bool enable) {
+                    if(active==enable)return;
+                    const int units=enable?lagi::nativeGroundEffectBiasUnits:0;
+                    sceGxmSetFrontDepthBias(g_probeContext,0,units);
+                    sceGxmSetBackDepthBias(g_probeContext,0,units);
+                    active=enable;
+                }
+                ~ScopedGroundBias(){set(false);}
+            } groundBiasState;
+            unsigned groundBiasQuads=0;
+#endif
             for(const auto& run:orderedRuns) {
                 const unsigned texture=run.texture;
                 const bool mesh=g_vdp1GpuTextures[texture].mesh;
@@ -15105,6 +15153,10 @@ bool submit_vdp1_model(
                     sceGxmSetBackDepthWriteEnable(g_probeContext,writes);
                     lastWrites=writes;
                 }
+#if LAGI_GROUND_EFFECT_DEPTH_BIAS
+                groundBiasState.set(run.groundBias && !bypassDepth && !circleOverride);
+                if(groundBiasState.active)groundBiasQuads+=run.count/24u;
+#endif
                 const auto* program=blended?g_nativeBlendPrograms[mesh?BlendMeshSubdiv:BlendSubdiv]:
                     (mesh?g_meshSubdivFragmentProgram:g_texturedGouraudSubdivFragmentProgram);
                 const bool programChanged=firstRun || program!=lastProgram;
@@ -15196,6 +15248,15 @@ bool submit_vdp1_model(
                 ++g_modelResidentBindFailures;
                 faultGeometryEpoch();
                 return false;
+            }
+#endif
+#if LAGI_GROUND_EFFECT_DEPTH_BIAS
+            groundBiasState.set(false);
+            static unsigned groundBiasLogBudget=8;
+            if(groundBiasQuads && groundBiasLogBudget) {
+                --groundBiasLogBudget;
+                logging::writef("[NativeGroundEffectBias] quads=%u factor=0 units=%d scene=%u\n",
+                    groundBiasQuads,lagi::nativeGroundEffectBiasUnits,unsigned(g_sceneGameMode));
             }
 #endif
             sceGxmSetCullMode(g_probeContext,cullMode);
