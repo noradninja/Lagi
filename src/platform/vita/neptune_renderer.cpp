@@ -14212,6 +14212,11 @@ bool submit_vdp1_model(
         // A deferred slot must never be treated as valid flattened storage.
         static std::vector<std::uint8_t> deferredXYZ;
         deferredXYZ.clear();
+#if LAGI_NATIVE_SUBDIV_PREP_OPTIMIZE
+        // Conservative transaction-local certificate: once set, keep it
+        // true even if a later fallback restores every outstanding slot.
+        bool canonicalRestorePending=false;
+#endif
 #endif
         const auto residentSerial=g_geometrySubmissionEpoch.active();
         const bool auditResident=residentSerial%120u==1u;
@@ -14361,6 +14366,9 @@ bool submit_vdp1_model(
                 const int binding=tryResidentModels?residentPolygonBinding[p]:-1;
                 if(binding<0 || !residentBindings[static_cast<std::size_t>(binding)].geometry)
                     restoreUv(p);
+#if LAGI_NATIVE_SUBDIV_PREP_OPTIMIZE
+                else canonicalRestorePending=true;
+#endif
             }
 #endif
             const auto& a =
@@ -14413,6 +14421,9 @@ bool submit_vdp1_model(
                 if(index>=0 && residentBindings[static_cast<std::size_t>(index)].geometry) {
                     updatePosition=false;
                     deferredXYZ[p]=1u;
+#if LAGI_NATIVE_SUBDIV_PREP_OPTIMIZE
+                    canonicalRestorePending=true;
+#endif
                     ++g_modelDeferredXYZQuads;
                     // Existing field-slot bookkeeping may have remembered the
                     // new corners above. They are NOT present in this slot.
@@ -14605,6 +14616,13 @@ bool submit_vdp1_model(
         // effective draw policy. Non-native diagnostics keep their old path.
         if(subdividedTexturedLit &&
             g_residentVdp1Model==ResidentVdp1Model::LiveTown) {
+            // Distinguish run planning, residual setup and CPU draw time.
+            // No sceGxmFinish or additional GPU dependency is introduced.
+            static unsigned nativeOrderedSample=0;
+            const bool sampleOrderedPerf=g_viewMode==7 &&
+                (g_sceneGameMode==1u || g_sceneGameMode==2u) &&
+                nativeOrderedSample++%60u==0u;
+            const auto orderedPlanStart=sampleOrderedPerf?sceKernelGetProcessTimeWide():0u;
             struct NativeOrderedRun {
                 unsigned texture,firstIndex,count;
                 bool ordered,blended,groundBias;
@@ -14872,6 +14890,7 @@ bool submit_vdp1_model(
                     }
                 }
             }
+            const auto orderedPlanEnd=sampleOrderedPerf?sceKernelGetProcessTimeWide():0u;
             // Diagnostic only: replay-order / vertical-position audit of the
             // previously identified large floor-effect polygon group. These
             // indices select log subjects, never change their draw behavior.
@@ -15206,6 +15225,9 @@ bool submit_vdp1_model(
             // never reference these omitted flattened slots.
             const auto restoreDeferredRun=[&](unsigned firstIndex,unsigned count) {
                 if(!tryResidentModels)return;
+#if LAGI_NATIVE_SUBDIV_PREP_OPTIMIZE
+                if(!canonicalRestorePending)return;
+#endif
                 const auto first=firstIndex/neptune::kSubdivisionIndicesPerQuad;
                 const auto end=first+count/neptune::kSubdivisionIndicesPerQuad;
                 bool restored=false;
@@ -15236,6 +15258,11 @@ bool submit_vdp1_model(
             };
 #endif
             const std::uint64_t drawStart=sceKernelGetProcessTimeWide();
+#if NEPTUNE_RESIDENT_MODEL_GEOMETRY
+            const auto residentDrawsBefore=g_modelResidentDraws;
+            const auto residentFallbackBefore=g_modelResidentFallbackRuns;
+            const auto streamChangesBefore=g_modelResidentStreamChanges;
+#endif
             // Track only state written by this ordered loop. Its first run
             // establishes state independently of the preceding draw path.
             bool firstRun=true;
@@ -15505,6 +15532,22 @@ bool submit_vdp1_model(
                 sceKernelGetProcessTimeWide()-tPayload);
             g_profileGouraudDrawUs=static_cast<unsigned>(
                 sceKernelGetProcessTimeWide()-drawStart);
+            if(sampleOrderedPerf) {
+                logging::writef("[NativeOrderedPerf] publication=%llu scene=%u polys=%u visible=%u runs=%u textureChanges=%u payloadUs=%u planUs=%u setupUs=%u drawUs=%u residentDraws=%u fallbackRuns=%u streamChanges=%u\n",
+                    static_cast<unsigned long long>(azel_bridge::published_frame_number()),
+                    unsigned(g_sceneGameMode),unsigned(model.polygonCount),visibleCount,
+                    unsigned(orderedRuns.size()),textureTransitions,g_profileGouraudPayloadUs,
+                    unsigned(orderedPlanEnd-orderedPlanStart),unsigned(drawStart-orderedPlanEnd),
+                    g_profileGouraudDrawUs,
+#if NEPTUNE_RESIDENT_MODEL_GEOMETRY
+                    unsigned(g_modelResidentDraws-residentDrawsBefore),
+                    unsigned(g_modelResidentFallbackRuns-residentFallbackBefore),
+                    unsigned(g_modelResidentStreamChanges-streamChangesBefore)
+#else
+                    0u,0u,0u
+#endif
+                    );
+            }
             static int lastCliffView=-1;
             if(garilCliffObjects && lastCliffView!=g_viewMode) {
                 lastCliffView=g_viewMode;
