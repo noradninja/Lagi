@@ -2559,9 +2559,67 @@ existing frame cache. No camera-invariant approximation is admissible.
 The ordered subdivision path already uses immutable resident indices when
 eligible and coalesces contiguous equivalent runs, tracks GXM cull/depth/
 write/program/texture states, and tracks both resident vertex stream binds.
-The current gourIndex interval begins before ordered run construction and
-ends after GXM draw submission; it is not a pure index-generation measurement.
+The current gourIndex interval begins at tPayload, before subdivision
+payload preparation, and ends after GXM draw submission; it includes
+payload, run construction, setup and draw, not pure index generation.
 Do not infer an additional 6 ms index-building cost or reorder translucent
 commands. Separate low-overhead run preparation/draw measurements before
 attempting further run or resident fallback changes. Keep FULL resolution,
 all existing material semantics, exact lighting and one next hardware session.
+
+### P1.4B.2B.2–4 — single-build performance candidates
+
+- `9b9badb`: `LAGI_NATIVE_PRIMARY_CORNER_CACHE` (default OFF).
+  An independent 8192-entry, two-way table folds upper float bits into the
+  index. On first use of a light-state slot each frame, compare all 26
+  original signed fixed-point words (five parameters, twelve view words,
+  nine model-basis words); assign a new generation on any difference.
+  World position bits and generation must match. Retain only acceptance
+  and the signed rotated vector; copy the current native color on every
+  accepted lookup. Normal, base color, depth falloff, transient lights and
+  final RGB555 are unchanged. Moving view/point/basis safely invalidates
+  retention; collisions cause misses only. This does not promise a
+  cross-frame hit when the camera or light changes.
+- `c1cd55e`: `LAGI_NATIVE_SUBDIV_PREP_OPTIMIZE` (default OFF).
+  The existing visibility rule rejects a quad if any corner has
+  clipW <= 0.00001; stop evaluating it at the first such corner. Keep the
+  old shared-outcode test otherwise, including its NaN comparison behavior.
+  Native ordered submission bypasses unused fallback texture-bucket setup.
+  Skip the nine-vertex write loop only if neither XYZ nor shade changed and
+  no split-primary-to-legacy repack is required. Diagnostic payload reads
+  and revision/validity bookkeeping remain.
+- `d61e5c9`: with the same subdivision flag, skip fallback restoration
+  walks only when no visible canonical slot has deferred XYZ or retained
+  pending UV in the current transaction. The flag is conservative once
+  set. The original restoration walk, periodic forced fallback, residency
+  proofs, native run sequence, blend and depth states are retained.
+  `[NativeOrderedPerf]` samples town FULL runs every 60 submissions:
+  publication, visible quads, run/texture counts, payload, plan, setup,
+  CPU draw and resident/fallback/stream-change counts. No added GPU finish.
+  `[NativePrimaryCornerCache]` samples primary lookups, hits, retained hits
+  and misses independently. These samples are not synchronized GPU timings.
+  Existing `gourIndex` is preserved for backward-compatible log comparison.
+
+Host test: `tests/native_primary_corner_cache_test.cpp` built with GCC
+C++20 -O2 -Wall -Wextra -Werror -fsanitize=undefined
+-fno-sanitize-recover=all; PASS. All five local inputs match remote Git
+blob hashes. 40,000 seeded corner queries plus state-key mutation, current
+color, slot isolation and retained-hit checks match the uncached evaluator.
+No VitaSDK available in this environment; integration build and device
+performance remain unverified. Subdivision changes were source-audited,
+not hardware-tested.
+
+Next gate: one existing-cache configure/build/install, no --clean-first,
+FULL 960x544 and prior maximum clocks for comparability, existing accepted
+ground/shadow/range and RBG flags ON. Enable both new flags:
+`-DLAGI_NATIVE_PRIMARY_CORNER_CACHE=ON -DLAGI_NATIVE_SUBDIV_PREP_OPTIMIZE=ON`.
+GPU pass timing, native shadow, world sprite and ground projection traces OFF.
+Verify both startup receipts, including
+`[NativeTownPerfCandidates] primaryCache=1 subdivPrep=1`.
+Test Caravan distant/low coverage, open-sky flame, flame + tents, rotation,
+Camp night, field/battle lighting and morph regressions. Capture matched
+20–30 second stationary holds and moving views, complete fresh log and video.
+No separate A/B builds required. Accept sustained 30 FPS, no lighting or
+visibility regression. If still slow, use the new CPU phase evidence to
+decide whether to attack draw fragmentation, remaining primary evaluation,
+or fixed RBG cost; do not reduce flame quality or reorder commands.

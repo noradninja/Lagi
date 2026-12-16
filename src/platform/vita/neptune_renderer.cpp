@@ -20033,8 +20033,10 @@ static void updateLiveTownAzelLighting()
 #if LAGI_NATIVE_PRIMARY_CORNER_CACHE
     static unsigned primaryCacheSample=0;
     if(g_profilePrimaryCornerTests && primaryCacheSample++%60u==0u)
-        logging::writef("[NativePrimaryCornerCache] tests=%u hits=%u retained=%u misses=%u\n",
-            g_profilePrimaryCornerTests,primaryCache.hits,primaryCache.retainedHits,primaryCache.misses);
+        logging::writef("[NativePrimaryCornerCache] publication=%llu scene=%u tests=%u hits=%u retained=%u misses=%u\n",
+            static_cast<unsigned long long>(azel_bridge::published_frame_number()),
+            unsigned(g_sceneGameMode),g_profilePrimaryCornerTests,
+            primaryCache.hits,primaryCache.retainedHits,primaryCache.misses);
 #endif
     if (laserCoveragePresent && laserCoverageFrames<24u) {
         if(laserCoverageFrames%3u==0u)
