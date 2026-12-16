@@ -2513,3 +2513,55 @@ Commit 7880869. LAGI_NATIVE_ORDERED_RANGE_INDEX default OFF. The existing ordere
 Keep FULL and LAGI_GROUND_EFFECT_DEPTH_BIAS=ON, LAGI_RBG_SIMPLE_ADD_COMPOSITE=ON. Compare diagnostic A (both new options OFF), B (shadow ON, index OFF), C (both ON), keeping camera/save/clock/timing/trace flags fixed. Prior 23d4937 is useful but not a matched baseline. Then D (both ON, timing and traces OFF) for cadence. [NativeTownCandidates] identifies configuration; [NativeShadowPlane] confirms admission; [NativeShadowDraw]/[NativeShadowAudit]/[NativeShadowPixel] confirm actual world data; [WorldSpriteTiming], [GpuPassTiming], [ScenePerf], [NativeVdp1CommandOrder], [RBG0SimpleAdd] for performance evidence. Require shadow over and off glow, no floating or x-ray effect, same authored mesh, no fire placement regression; confirm camera rotation, walking/dialogue, other geometry and previous regressions. Compare low coverage, large flame and flames with other objects in the same views. Preserve complete logs. Do not claim 30 FPS or performance win until uninstrumented device results arrive.
 
 Further run batching, translucent fragment optimization and RBG resolve changes are deliberately deferred until this independently controlled receipt. The existing draw loop already tracks most state; specialized additive final compositor is not the same pass as the ~8.5 ms RBG resolve. The existing decoded-page/row shaders share vdp2_rbg0_f.cg, so inspect actual runtime route and measured resolve before altering precision, texture coordinates or sampling. No further shader edits in this gate.
+
+### E.5B.6D / P1.4B.2A — corrected hardware receipt (2026-12-16)
+
+PS Vita, FULL 960x544, reported maximum clocks/500 MHz CPU, HEAD
+`42f4495`. The first receipt was from a mismatched executable (serialized
+timing and shadow/world sprite traces still active, no candidate marker).
+The clean-first retry removed configure-generated Azel sources; rerunning
+CMake with the existing cache restored them. Do not use --clean-first
+without regenerating the Azel sources afterwards.
+
+Corrected runtime `lagi(20261216-213210).log`, line 5:
+`[NativeTownCandidates] shadowPlane=1 groundAlign=1 orderedRangeIndex=1 gpuTiming=0 shadowTrace=0 spriteTrace=0`.
+Line 361: `[NativeShadowPlane] offset=0050 authoredY=-86 renderY=64 scene=2`.
+The owner explicitly confirms Caravan shadows also pass. Retain the
+alignment, residency exclusion and ordered membership candidates. Camp
+night 30 FPS; Caravan distant/low flame coverage and flame with other
+geometry 20 FPS; close flame/open sky 30 FPS. Four Caravan checklist
+items were initially pending; the owner confirms shadow resolution, not
+a new complete regression sweep. No independent A/B speedup established.
+
+### P1.4B.2B.1 — point-light / ordered submission audit
+
+Unserialized ScenePerf samples from the corrected log (microseconds):
+
+| Line | Polys | Primary tests | Reuses | Light | gourIndex | Submit | Render | Tasks | Sprite bbox pixels |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 2162 | 1498 | 4636 | 2164 | 8261 | 6157 | 6216 | 32557 | 4175 | 17935 |
+| 2321 | 1479 | 2068 | 1069 | 3811 | 3489 | 3540 | 25544 | 4050 | 279400 |
+| 2425 | 1489 | 1060 | 558 | 2098 | 1945 | 1998 | 23626 | 4083 | 397246 |
+| 2752 | 1485 | 4316 | 2107 | 7781 | 5619 | 5666 | 32678 | 4161 | 340454 |
+
+Visibility is prepared before lighting. The primary corner evaluator currently
+uses a 4096-entry shared direct-mapped frame-stamped table keyed by light slot
+and exact float position bits. Its low-bit-only hash does not avalanche fixed
+point-derived coordinates. Frame stamps discard even unchanged view/point/
+basis inputs. Primary evaluation consumes world position, all five point
+parameter words, all twelve view words and nine basis words; the color is
+copied after evaluating the vector and is not an acceptance input. Normals,
+base color, directional light, falloff and final RGB555 accumulation must
+remain per corner. A bounded independent primary cache may retain vector
+and acceptance only with exact input equality; transient sources keep their
+existing frame cache. No camera-invariant approximation is admissible.
+
+The ordered subdivision path already uses immutable resident indices when
+eligible and coalesces contiguous equivalent runs, tracks GXM cull/depth/
+write/program/texture states, and tracks both resident vertex stream binds.
+The current gourIndex interval begins before ordered run construction and
+ends after GXM draw submission; it is not a pure index-generation measurement.
+Do not infer an additional 6 ms index-building cost or reorder translucent
+commands. Separate low-overhead run preparation/draw measurements before
+attempting further run or resident fallback changes. Keep FULL resolution,
+all existing material semantics, exact lighting and one next hardware session.
