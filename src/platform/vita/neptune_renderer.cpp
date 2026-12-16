@@ -70,6 +70,9 @@ unsigned char* getVdp1Pointer(unsigned int EA);
 #include "lagi/lagi_render_bridge.h"
 #include "lagi/lagi_point_light.h"
 #include "lagi/lagi_corner_point_light.h"
+#if LAGI_NATIVE_POINT_RANGE_REJECT
+#include "lagi/native_point_corner_exact.h"
+#endif
 #if LAGI_NATIVE_FRAME_CORNER_CACHE
 #include "lagi/native_frame_corner_cache.h"
 #endif
@@ -3158,7 +3161,9 @@ bool init()
         unsigned(LAGI_NATIVE_SHADOW_PLANE_ALIGN),unsigned(LAGI_GROUND_EFFECT_DEPTH_BIAS),
         unsigned(LAGI_NATIVE_ORDERED_RANGE_INDEX),unsigned(LAGI_GPU_PASS_TIMING),
         unsigned(LAGI_NATIVE_SHADOW_TRACE),unsigned(LAGI_WORLD_SPRITE_TRACE));
-    logging::writef("[NativeFrameCornerCandidate] enabled=%u\n",unsigned(LAGI_NATIVE_FRAME_CORNER_CACHE));
+    logging::writef("[NativeFrameCornerCandidate] enabled=%u identityEval=%u rangeReject=%u\n",
+        unsigned(LAGI_NATIVE_FRAME_CORNER_CACHE),unsigned(LAGI_NATIVE_POINT_IDENTITY_EVAL),
+        unsigned(LAGI_NATIVE_POINT_RANGE_REJECT));
     logging::writef("[NativeTownPerfCandidates] primaryCache=%u subdivPrep=%u\n",
         unsigned(LAGI_NATIVE_PRIMARY_CORNER_CACHE),unsigned(LAGI_NATIVE_SUBDIV_PREP_OPTIMIZE));
     logging::writef(
@@ -19746,6 +19751,11 @@ static void updateLiveTownAzelLighting()
     primaryCornerBasisReady.assign(g_liveTownLightStates.size(),0u);
 #endif
 
+#if LAGI_NATIVE_POINT_RANGE_REJECT
+    std::size_t primaryRangeEnd=0;
+    bool primaryRangeRejected=false;
+    unsigned primaryRangeTests=0,primaryRangeRejects=0,primaryRangeSkipped=0;
+#endif
     for (std::size_t p = 0;
          p < g_sceneCpuMesh.polygonRecords.size(); ++p) {
         if (usePreparedVisibility && !g_liveTownGouraudPrep[p].visible)
@@ -19765,6 +19775,44 @@ static void updateLiveTownAzelLighting()
         }
         if (!light.valid || mode == 0u || record.lightingCount == 0u)
             continue;
+#if LAGI_NATIVE_POINT_RANGE_REJECT
+        if(p>=primaryRangeEnd) {
+            primaryRangeEnd=p+1;
+            primaryRangeRejected=false;
+            if(light.additionalPointPerCorner && light.additionalLight.active &&
+                g_sceneCpuMesh.vertices.size()/6u==g_sceneCpuMesh.polygonRecords.size()) {
+                // A contiguous span of one captured light state, not an
+                // assumption that the model origin determines corner range.
+                while(primaryRangeEnd<g_liveTownPolygonLightIndices.size() &&
+                    g_liveTownPolygonLightIndices[primaryRangeEnd]==lightIndex)
+                    ++primaryRangeEnd;
+                // Avoid the bounds walk on small models or a known nearby
+                // corner. Reject only when every corner is proven outside.
+                if(primaryRangeEnd-p>=16u) {
+                    const auto& first=g_sceneCpuMesh.vertices[p*6u];
+                    const float xyz[3]={first.x,first.y,first.z};
+                    if(std::isfinite(xyz[0]) && std::isfinite(xyz[1]) && std::isfinite(xyz[2])) {
+                        std::int32_t pos[3],delta[3];
+                        std::uint64_t squared;
+                        lagi::native_corner_view_position(xyz,light.additionalPointView,pos);
+                        if(!lagi::native_corner_broad_delta(pos,light.additionalPointParams,delta,squared)) {
+                            ++primaryRangeTests;
+                            lagi::NativePointWorldBounds bounds;
+                            for(auto q=p;q<primaryRangeEnd;++q)
+                                for(unsigned k:{0u,1u,2u,5u}) {
+                                    const auto& v=g_sceneCpuMesh.vertices[q*6u+k];
+                                    const float corner[3]={v.x,v.y,v.z};
+                                    bounds.include(corner);
+                                }
+                            primaryRangeRejected=bounds.outside(light.additionalPointParams,
+                                light.additionalPointView);
+                            primaryRangeRejects+=unsigned(primaryRangeRejected);
+                        }
+                    }
+                }
+            }
+        }
+#endif
         if (light.transientLaserLightCount) {
             ++g_profileTransientLitPolygons;
             g_profileTransientMaxPerPolygon = std::max<unsigned int>(
@@ -19855,6 +19903,10 @@ static void updateLiveTownAzelLighting()
             if (pointTraceEligible) pointTraceActiveThisFrame = true;
             const int beforePoint[3] = {accum[0], accum[1], accum[2]};
             if(light.additionalPointPerCorner && light.additionalLight.active) {
+#if LAGI_NATIVE_POINT_RANGE_REJECT
+                if(primaryRangeRejected) ++primaryRangeSkipped;
+                else {
+#endif
                 ++g_profilePrimaryCornerTests;
                 const auto& vtx=g_sceneCpuMesh.vertices[p*6u+(corner==3u?5u:corner)];
                 const float world[3]={vtx.x,vtx.y,vtx.z};
@@ -19908,6 +19960,9 @@ static void updateLiveTownAzelLighting()
 #endif
                 if(accepted)
                     lagi::accumulate_additional_model_light(cornerLight,lighting.normal,accum);
+#if LAGI_NATIVE_POINT_RANGE_REJECT
+                }
+#endif
             } else {
                 lagi::accumulate_additional_model_light(light.additionalLight,lighting.normal,accum);
             }
@@ -20037,6 +20092,13 @@ static void updateLiveTownAzelLighting()
             }
         }
     }
+#if LAGI_NATIVE_POINT_RANGE_REJECT
+    static unsigned rangeSample=0;
+    if((g_profilePrimaryCornerTests || primaryRangeSkipped) && rangeSample++%60u==0u)
+        logging::writef("[NativePointRange] publication=%llu scene=%u spans=%u rejected=%u skippedCorners=%u\n",
+            static_cast<unsigned long long>(azel_bridge::published_frame_number()),
+            unsigned(g_sceneGameMode),primaryRangeTests,primaryRangeRejects,primaryRangeSkipped);
+#endif
 #if LAGI_NATIVE_FRAME_CORNER_CACHE
     static unsigned frameCacheSample=0;
     if(g_profilePrimaryCornerTests && frameCacheSample++%60u==0u)

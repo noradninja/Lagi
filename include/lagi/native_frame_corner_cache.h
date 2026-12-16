@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <cstring>
 #include <vector>
-#include "lagi/lagi_corner_point_light.h"
+#include "lagi/native_point_corner_exact.h"
 
 namespace lagi {
 // Frame-local: light slots are immutable during a lighting traversal.
@@ -51,11 +51,17 @@ public:
                 b.value=prepare_point_corner_basis(basis,view);
                 b.frame=frame_;
             }
+            e.result={};
+#if LAGI_NATIVE_POINT_IDENTITY_EVAL
+            std::int32_t position[3];
+            native_corner_view_position(world,view,position);
+            e.accepted=evaluate_native_identity_corner(position,params,color,b.value,e.result);
+#else
             std::int32_t matrix[12];
             prepare_point_corner_matrix(world,view,matrix);
-            e.result={};
             e.accepted=evaluate_point_at_corner_prepared_basis(
                 matrix,params,color,b.value,e.result);
+#endif
             e.frame=frame_; e.slot=slot; e.position=bits;
         }
         out=e.result;
