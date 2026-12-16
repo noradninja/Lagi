@@ -23,7 +23,9 @@ void lagiDrawTownNpcRootMotion(sNPC* npc)
         sVec3_FP offset{};
         offset.zeroize();offset[0]=root[0];translateCurrentMatrix(offset);
         offset.zeroize();offset[2]=root[2];translateCurrentMatrix(offset);
-        addObjectToDrawList(dramAllocatorEnd[0].mC_fileBundle->m0_fileBundle->get3DModel(readSaturnU16(npc->m30_animationTable+2)));
+        const u16 shadowOffset=readSaturnU16(npc->m30_animationTable+2);
+        lagi::azel_bridge::submit_native_town_shadow(
+            dramAllocatorEnd[0].mC_fileBundle->m0_fileBundle->get3DModel(shadowOffset),shadowOffset);
         popMatrix();
     }
     lagi::azel_bridge::end_view_relative_submission_scope();

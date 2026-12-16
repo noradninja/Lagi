@@ -15,6 +15,11 @@ function(lagi_adapt_town_npc_draw relative input output)
  if(relative STREQUAL "town/townEdge.cpp")
   # Run AFTER the existing view-relative scope patch.
   lagi_npc_draw_replace(text "void sEdgeTask::Draw(sEdgeTask* pThis)" "void lagiDrawTownNpcNormal(sNPC* pThis)")
+  # Preserve the original guard, matrix and draw boundary. Mark the
+  # actual authored shadow, not a renderer-side texture/model heuristic.
+  lagi_npc_draw_replace(text [=[        addObjectToDrawList(dramAllocatorEnd[0].mC_fileBundle->m0_fileBundle->get3DModel(readSaturnU16(pThis->m30_animationTable + 2)));]=] [=[        const u16 shadowOffset=readSaturnU16(pThis->m30_animationTable + 2);
+        lagi::azel_bridge::submit_native_town_shadow(
+            dramAllocatorEnd[0].mC_fileBundle->m0_fileBundle->get3DModel(shadowOffset),shadowOffset);]=])
   string(APPEND text "\n#include \"lagi_town_npc_draw.inc\"\n")
  elseif(relative STREQUAL "town/cara/twn_cara.cpp")
   lagi_npc_draw_replace(text [=[static s32 setNpcDrawMode(s32 npcIndex, s32 mode) {

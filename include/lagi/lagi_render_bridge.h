@@ -122,7 +122,15 @@ struct RenderSubmission {
     std::uint32_t objectIndex = 0;
     std::uint32_t modelTableOffset = 0;
     SubmissionState state{};
+    // Proven producer role; independent of material, model pointer and
+    // physical polygon slot. The same model could be submitted normally.
+    bool nativeTownShadow=false;
+    std::uint16_t nativeTownShadowOffset=0;
 };
+
+// Same native model submission boundary, with an explicit authored role.
+// No change to transform, light, visibility, or ordering.
+void submit_native_town_shadow(sProcessed3dModel* model,std::uint16_t offset);
 
 // Reset per-frame submission diagnostics before Azel task draw execution.
 void begin_frame(bool forceDynamicSubmissions = false);

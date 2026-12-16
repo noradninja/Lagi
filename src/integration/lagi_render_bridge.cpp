@@ -1010,7 +1010,8 @@ const std::vector<lagi::NativeAnimatedPolygonColor>& published_animated_colors()
 }
 
 static void record_submission(sProcessed3dModel* model, bool billboard,
-    const std::uint8_t* animatedColors=nullptr)
+    const std::uint8_t* animatedColors=nullptr,
+    bool nativeTownShadow=false,std::uint16_t nativeTownShadowOffset=0)
 {
     if (!model)
         return;
@@ -1305,6 +1306,8 @@ static void record_submission(sProcessed3dModel* model, bool billboard,
     submission.modelGeneration = cached ? cached->generation : 0;
     submission.adaptedModelIndex = adaptedIndex;
     submission.state = g_lastState;
+    submission.nativeTownShadow=nativeTownShadow;
+    submission.nativeTownShadowOffset=nativeTownShadow?nativeTownShadowOffset:0;
     if(animatedColors && cached) {
         const auto start=g_animatedColors.size();
         const bool valid=lagi::nativeColorRecords(animatedColors,cached->value.polygons.size(),
@@ -1347,6 +1350,11 @@ static void record_submission(sProcessed3dModel* model, bool billboard,
             0xFF70E0A0u);
         g_reportedFirstAdaptedModel = true;
     }
+}
+
+void submit_native_town_shadow(sProcessed3dModel* model,std::uint16_t offset)
+{
+    record_submission(model,false,nullptr,true,offset);
 }
 
 } // namespace lagi::azel_bridge
