@@ -16,6 +16,9 @@
 #include "lagi/rbg_decoded_page.h"
 #include "lagi/native_scene_mode.h"
 #include "lagi/native_vdp1_sprite_slots.h"
+#if LAGI_WORLD_SPRITE_TRACE
+#include "lagi/world_sprite_coverage.h"
+#endif
 #include "lagi/native_vdp1_render_history.h"
 #if LAGI_VDP1_RETAIN_COLOR_PROBE
 #include "lagi/vdp1_retain_color_probe.h"
@@ -1170,6 +1173,14 @@ static lagi::UiTextureCacheIndex g_vdp1UiTextureIndex;
 // Replacement and original descriptors deliberately have separate cache keys.
 static lagi::UiTextureCacheIndex g_battleHudExtensionTextureIndex;
 static lagi::UiSpriteProfile g_profileSprites;
+#if LAGI_WORLD_SPRITE_TRACE
+struct WorldSpriteTrace {
+    unsigned draws=0,failed=0,half=0,mesh=0,shaded=0;
+    double area=0,halfArea=0,meshArea=0;
+    std::uint64_t bbox=0;
+};
+static WorldSpriteTrace g_worldSpriteTrace{};
+#endif
 static SceUID g_vdp1UiVertexUid = -1;
 static SceUID g_vdp1UiIndexUid = -1;
 static azel::DebugTextureVertex* g_vdp1UiVertices = nullptr;
@@ -6621,14 +6632,43 @@ static void drawPublishedVdp1Ui(
         ++g_profileSprites.draws;
         if (worldDepth) ++g_profileSprites.worldTagged;
         if (shaded) ++g_profileSprites.shaded;
-        g_profileSprites.bboxPixels+=lagi::sprite_bbox_pixels(
+        const auto bboxPixels=lagi::sprite_bbox_pixels(
             pos,viewerRenderWidth(),viewerRenderHeight());
-        sceGxmDraw(
+        g_profileSprites.bboxPixels+=bboxPixels;
+        const int spriteResult=sceGxmDraw(
             g_probeContext,
             SCE_GXM_PRIMITIVE_TRIANGLES,
             SCE_GXM_INDEX_FORMAT_U16,
             g_vdp1UiIndices,
             6);
+        (void)spriteResult;
+#if LAGI_WORLD_SPRITE_TRACE
+        if(g_gpuPassSample && g_viewMode==7 && pass==Vdp1UiPass::WorldEffects && worldDepth) {
+            // The actual submitted position, after any native collapsed
+            // quad expansion, is the authority. No primitive is changed.
+            const double area=lagi::worldSpriteCoveragePixels(pos,
+                viewerRenderWidth(),viewerRenderHeight());
+            auto& stats=g_worldSpriteTrace;
+            ++stats.draws;stats.failed+=unsigned(spriteResult<0);
+            stats.half+=unsigned(blended);stats.mesh+=unsigned(mesh);
+            stats.shaded+=unsigned(shaded);
+            stats.area+=area;stats.bbox+=bboxPixels;
+            if(blended)stats.halfArea+=area;
+            if(mesh)stats.meshArea+=area;
+            if(stats.draws<=16u) {
+                logging::writef("[WorldSpriteDraw] publication=%llu slot=%u PMOD=%04X CTRL=%04X COLR=%04X SRCA=%04X SIZE=%04X texture=%ux%u area=%.1f bbox=%llu half=%u mesh=%u shaded=%u point=%u writes=%u viewZ=%.5f,%.5f,%.5f,%.5f result=%08X\n",
+                    static_cast<unsigned long long>(azel_bridge::published_frame_number()),slot,
+                    unsigned(command.cmdPmod),unsigned(command.cmdCtrl),unsigned(command.cmdColr),
+                    unsigned(command.cmdSrca),unsigned(command.cmdSize),
+                    unsigned(texture->width),unsigned(texture->height),area,
+                    static_cast<unsigned long long>(bboxPixels),unsigned(blended),unsigned(mesh),
+                    unsigned(shaded),unsigned(pointSampleSprite),
+                    unsigned(commandDepthWrite==SCE_GXM_DEPTH_WRITE_ENABLED),
+                    double(command.viewZ[0]),double(command.viewZ[1]),
+                    double(command.viewZ[2]),double(command.viewZ[3]),unsigned(spriteResult));
+            }
+        }
+#endif
         if (!shaded && !fieldRadarMap && stochasticSprite) {
             sceGxmTextureSetMinFilter(&texture->texture,SCE_GXM_TEXTURE_FILTER_LINEAR);
             sceGxmTextureSetMagFilter(&texture->texture,SCE_GXM_TEXTURE_FILTER_LINEAR);
@@ -17709,6 +17749,9 @@ static void renderBasicWingViewer()
         (g_spriteColor.ccctl&0x40) && !(g_spriteColor.bgon&5) && (++gpuPassFrame%120u==0);
     g_gpuPassWorldWaitUs=0;
     g_gpuPassFinalStartUs=0;
+#if LAGI_WORLD_SPRITE_TRACE
+    g_worldSpriteTrace={};
+#endif
 #if LAGI_NATIVE_SHADOW_TRACE
     g_nativeShadowProbeCount=0;
     g_nativeShadowPublication=0;
@@ -18055,6 +18098,18 @@ static void renderBasicWingViewer()
             g_sceneGameMode,spriteComposite?1u:0u,g_profileRbgResolveUs,gpuPassRbgWaitUs,
             worldWall>=g_gpuPassWorldWaitUs?worldWall-g_gpuPassWorldWaitUs:0,
             g_gpuPassWorldWaitUs,finalSubmit,g_profileGxmFinishUs);
+#if LAGI_WORLD_SPRITE_TRACE
+        if(g_viewMode==7) {
+            const auto& stats=g_worldSpriteTrace;
+            logging::writef("[WorldSpriteTiming] publication=%llu mode=%u BGON=%04X CCCTL=%04X composite=%u width=%u height=%u draws=%u failed=%u half=%u mesh=%u shaded=%u area=%.1f halfArea=%.1f meshArea=%.1f bbox=%llu rbgWait=%u worldWait=%u finalWait=%u geometrySubmit=%u\n",
+                static_cast<unsigned long long>(azel_bridge::published_frame_number()),
+                unsigned(g_sceneGameMode),unsigned(g_spriteColor.bgon),unsigned(g_spriteColor.ccctl),
+                unsigned(spriteComposite),unsigned(viewerRenderWidth()),unsigned(viewerRenderHeight()),
+                stats.draws,stats.failed,stats.half,stats.mesh,stats.shaded,
+                stats.area,stats.halfArea,stats.meshArea,static_cast<unsigned long long>(stats.bbox),
+                gpuPassRbgWaitUs,g_gpuPassWorldWaitUs,g_profileGxmFinishUs,g_profileSubmitUs);
+        }
+#endif
     }
     if (preparedMaterial) {
         // Upload only an appended suffix after GPU completion. Never refresh
