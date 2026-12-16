@@ -16883,7 +16883,7 @@ static bool renderSceneVdp2BackgroundPass(bool frontend = false)
 #if LAGI_NATIVE_RBG_RESOLVE_REUSE
     // Admit only decoded scanline coefficients. Keep frontend/per-dot
     // coefficient paths live. No change to native resolve dimensions.
-    const bool eligible=!frontend && g_sceneRbg0Enabled &&
+    bool eligible=!frontend && g_sceneRbg0Enabled &&
         g_rbgDecodedPagesReady && g_rbgCoefficientRowsReady &&
         !g_rbgCoefficientLookupReady &&
         (unsigned(g_sceneRbg0.ctrl[0])&3u)==2u && !g_gpuPassSample;
@@ -16901,7 +16901,10 @@ static bool renderSceneVdp2BackgroundPass(bool frontend = false)
                 v=std::clamp((raw&0x100u)?int(raw)-0x200:int(raw),-255,255);
             }
         }
-        nativeOffset=offset.data();
+        // Nonzero layer offsets retain the original path. Its auxiliary
+        // draw helper has no success return, so cannot certify a store.
+        eligible=offset==std::array<int,3>{};
+        if(eligible)nativeOffset=offset.data();
     }
     static unsigned reuseSamples=0,reuseHits=0,reuseMisses=0;
     const bool hit=eligible && g_profileRbgRawUpdatedBytes==0 &&
@@ -19698,6 +19701,60 @@ static void updateLiveTownAzelLighting()
             g_sceneCpuMesh.polygonRecords.size())
         return;
 
+#if LAGI_NATIVE_FRAME_CORNER_CACHE
+    // Adjacent-frame slot audit, not a persistent cache or a proof of
+    // object identity. Sample a pair every 120 traversals, outside the
+    // per-corner loop. Count exact changes by input group.
+    struct PointKeyAudit {
+        bool active=false;
+        std::array<std::int32_t,26> words{};
+    };
+    static std::vector<PointKeyAudit> previousKeys;
+    static unsigned pointKeyPhase=0;
+    const unsigned keyPhase=pointKeyPhase++%120u;
+    if(keyPhase==0u) {
+        previousKeys.assign(g_liveTownLightStates.size(),{});
+        for(std::size_t i=0;i<previousKeys.size();++i) {
+            const auto& l=g_liveTownLightStates[i];
+            auto& key=previousKeys[i];
+            key.active=l.valid && l.additionalPointPerCorner && l.additionalLight.active;
+            if(!key.active)continue;
+            std::copy_n(l.additionalPointParams,5,key.words.begin());
+            std::copy_n(l.additionalPointView,12,key.words.begin()+5);
+            std::copy_n(l.modelBasis,9,key.words.begin()+17);
+        }
+    } else if(keyPhase==1u) {
+        unsigned active=0,paired=0,same=0,pointChanged=0,rangeChanged=0;
+        unsigned viewRotationChanged=0,viewTranslationChanged=0,basisChanged=0,commonView=0;
+        const std::int32_t* firstView=nullptr;
+        for(std::size_t i=0;i<g_liveTownLightStates.size();++i) {
+            const auto& l=g_liveTownLightStates[i];
+            if(!l.valid || !l.additionalPointPerCorner || !l.additionalLight.active)continue;
+            ++active;
+            if(!firstView)firstView=l.additionalPointView;
+            commonView+=unsigned(std::equal(firstView,firstView+12,l.additionalPointView));
+            if(i>=previousKeys.size() || !previousKeys[i].active)continue;
+            ++paired;
+            const auto& w=previousKeys[i].words;
+            const bool p=!std::equal(w.begin(),w.begin()+3,l.additionalPointParams);
+            const bool r=!std::equal(w.begin()+3,w.begin()+5,l.additionalPointParams+3);
+            bool vr=false,vt=false;
+            for(unsigned row=0;row<3;++row) {
+                const auto first=w.begin()+5+row*4;
+                vr|=!std::equal(first,first+3,l.additionalPointView+row*4);
+                vt|=first[3]!=l.additionalPointView[row*4+3];
+            }
+            const bool b=!std::equal(w.begin()+17,w.end(),l.modelBasis);
+            pointChanged+=unsigned(p);rangeChanged+=unsigned(r);
+            viewRotationChanged+=unsigned(vr);viewTranslationChanged+=unsigned(vt);
+            basisChanged+=unsigned(b);same+=unsigned(!(p||r||vr||vt||b));
+        }
+        logging::writef("[NativePointKeyAudit] publication=%llu scene=%u active=%u pairedSlots=%u same=%u point=%u range=%u viewRot=%u viewTrans=%u basis=%u commonView=%u\n",
+            static_cast<unsigned long long>(azel_bridge::published_frame_number()),
+            unsigned(g_sceneGameMode),active,paired,same,pointChanged,rangeChanged,
+            viewRotationChanged,viewTranslationChanged,basisChanged,commonView);
+    }
+#endif
     const bool usePreparedVisibility =
         g_liveTownGouraudPrepValid &&
         g_liveTownGouraudPrepVertices == g_sceneCpuMesh.vertices.data() &&
