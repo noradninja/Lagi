@@ -3155,6 +3155,8 @@ bool init()
         unsigned(LAGI_NATIVE_SHADOW_PLANE_ALIGN),unsigned(LAGI_GROUND_EFFECT_DEPTH_BIAS),
         unsigned(LAGI_NATIVE_ORDERED_RANGE_INDEX),unsigned(LAGI_GPU_PASS_TIMING),
         unsigned(LAGI_NATIVE_SHADOW_TRACE),unsigned(LAGI_WORLD_SPRITE_TRACE));
+    logging::writef("[NativeTownPerfCandidates] primaryCache=%u subdivPrep=%u\n",
+        unsigned(LAGI_NATIVE_PRIMARY_CORNER_CACHE),unsigned(LAGI_NATIVE_SUBDIV_PREP_OPTIMIZE));
     logging::writef(
         "[DitherFilter] enabled=%u pattern=screen-2x2 sampling=%s\n",
         static_cast<unsigned int>(kStochastic),
@@ -10943,6 +10945,17 @@ static void prepareLiveTownGouraudVisibility(const ViewerMat4& wvp)
         for (unsigned int corner = 0; corner < 4u; ++corner) {
             const auto& v = g_sceneCpuMesh.vertices[
                 p * 6u + cornerVertex[corner]];
+#if LAGI_NATIVE_SUBDIV_PREP_OPTIMIZE
+            // One nonprojectable corner rejects the whole quad in the
+            // original policy. No other corner's clip result can revive it.
+            const float clipW =
+                v.x * wvp.m[3] + v.y * wvp.m[7] +
+                v.z * wvp.m[11] + wvp.m[15];
+            if (clipW <= 0.00001f) {
+                projectable = false;
+                break;
+            }
+#endif
             const float clipX =
                 v.x * wvp.m[0] + v.y * wvp.m[4] +
                 v.z * wvp.m[8] + wvp.m[12];
@@ -10952,9 +10965,11 @@ static void prepareLiveTownGouraudVisibility(const ViewerMat4& wvp)
             const float clipZ =
                 v.x * wvp.m[2] + v.y * wvp.m[6] +
                 v.z * wvp.m[10] + wvp.m[14];
+#if !LAGI_NATIVE_SUBDIV_PREP_OPTIMIZE
             const float clipW =
                 v.x * wvp.m[3] + v.y * wvp.m[7] +
                 v.z * wvp.m[11] + wvp.m[15];
+#endif
 
             std::uint8_t outcode = 0u;
             if (clipX < -clipW) outcode |= 1u << 0;
@@ -10965,10 +10980,12 @@ static void prepareLiveTownGouraudVisibility(const ViewerMat4& wvp)
             if (clipZ >  clipW) outcode |= 1u << 5;
             sharedOutcode &= outcode;
 
+#if !LAGI_NATIVE_SUBDIV_PREP_OPTIMIZE
             if (clipW <= 0.00001f) {
                 projectable = false;
                 continue;
             }
+#endif
         }
 
         prep.visible = projectable && sharedOutcode == 0u;
@@ -14082,9 +14099,18 @@ bool submit_vdp1_model(
         static std::vector<unsigned int> batchWrite;
         static std::vector<unsigned int> activeBuckets;
         static std::vector<std::uint8_t> visibleQuads;
+#if LAGI_NATIVE_SUBDIV_PREP_OPTIMIZE
+        const bool nativeOrdered=subdividedTexturedLit &&
+            g_residentVdp1Model==ResidentVdp1Model::LiveTown;
+        // The ordered path never reads or writes fallback texture buckets.
+        if(!nativeOrdered) {
+#endif
         batchCounts.assign(bucketCount, 0u);
         batchWrite.assign(bucketCount, 0u);
         activeBuckets.reserve(bucketCount);
+#if LAGI_NATIVE_SUBDIV_PREP_OPTIMIZE
+        }
+#endif
         visibleQuads.assign(model.polygonCount, 0u);
 
         const std::uint64_t tPayload = sceKernelGetProcessTimeWide();
@@ -14469,6 +14495,15 @@ bool submit_vdp1_model(
                 else g_splitFallbackBytes+=9u*sizeof(SubdivGouraudVertex);
             }
 #endif
+#if LAGI_NATIVE_SUBDIV_PREP_OPTIMIZE
+            // Nothing in the nine-vertex loop writes unless an input changed
+            // or the split-primary path must repack legacy AoS for this draw.
+            if(updatePosition || updateShade
+#if NEPTUNE_SPLIT_SUBDIV_PRIMARY
+                || (primary && !useSplitStreams)
+#endif
+                )
+#endif
             for (unsigned int i = 0; i < 9u; ++i) {
 #if NEPTUNE_SPLIT_SUBDIV_PRIMARY
                 if(!primary) {
@@ -14554,7 +14589,11 @@ bool submit_vdp1_model(
             sceKernelGetProcessTimeWide() - tPayload);
 
         const std::uint64_t tBucket = sceKernelGetProcessTimeWide();
+#if LAGI_NATIVE_SUBDIV_PREP_OPTIMIZE
+        if (!nativeOrdered && g_vdp1TextureBatches.size() < bucketCount)
+#else
         if (g_vdp1TextureBatches.size() < bucketCount)
+#endif
             g_vdp1TextureBatches.resize(bucketCount);
         g_profileGouraudBucketUs = static_cast<unsigned int>(
             sceKernelGetProcessTimeWide() - tBucket);
