@@ -855,6 +855,27 @@ static bool finishSpriteComposite(SceGxmRenderTarget* target,SceGxmColorSurface*
         const auto start=sceKernelGetProcessTimeWide();
         sceGxmFinish(g_probeContext);
         g_gpuPassWorldWaitUs=static_cast<unsigned>(sceKernelGetProcessTimeWide()-start);
+#if LAGI_NATIVE_SHADOW_TRACE
+        // This is the existing timed world-pass drain, not another GPU wait.
+        // Read only the completed full-resolution native surface.
+        if(g_nativeShadowProbeCount && g_spriteLayerBank->pixels &&
+            viewerRenderWidth()==kWidth && viewerRenderHeight()==kHeight &&
+            viewerRenderPitch()==kGxmPitch &&
+            g_nativeShadowPublication==azel_bridge::published_frame_number()) {
+            const auto* pixels=static_cast<const std::uint32_t*>(g_spriteLayerBank->pixels);
+            for(unsigned j=0;j<g_nativeShadowProbeCount;++j) {
+                const auto& p=g_nativeShadowProbes[j];
+                if(p.x>=kWidth||p.y>=kHeight)continue;
+                const auto raw=pixels[std::size_t(p.y)*kGxmPitch+p.x];
+                const unsigned code=raw>>24u;
+                const unsigned decision=lagi::spriteCompositeLookup(g_spriteColor,code);
+                logging::writef("[NativeShadowPixel] publication=%llu at=%u,%u shadow=%u ground=%u raw=%08X code=%u priority=%u operation=%u rbgPriority=%u boundsOnly=1\n",
+                    static_cast<unsigned long long>(g_nativeShadowPublication),
+                    p.x,p.y,p.shadow,p.ground,raw,code,(decision>>24u)&255u,
+                    (decision>>8u)&255u,unsigned(g_spriteColor.prir&7u));
+            }
+        }
+#endif
         g_gpuPassFinalStartUs=sceKernelGetProcessTimeWide();
     }
     if(sceGxmBeginScene(g_probeContext,0,target,nullptr,nullptr,sync,destination,nullptr)<0)return false;

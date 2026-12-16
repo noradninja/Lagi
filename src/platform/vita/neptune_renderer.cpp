@@ -126,6 +126,9 @@ unsigned char* getVdp1Pointer(unsigned int EA);
 #define LAGI_RBG_LINE_ROW_COMPOSITE 0
 #endif
 #include "lagi/native_ground_effect.h"
+#if LAGI_NATIVE_SHADOW_TRACE
+#include "lagi/native_draw_audit.h"
+#endif
 #ifndef LAGI_GROUND_EFFECT_DEPTH_BIAS
 #define LAGI_GROUND_EFFECT_DEPTH_BIAS 0
 #endif
@@ -750,6 +753,12 @@ static std::optional<std::size_t> g_sceneSubmissionPolygonPrefix;
 struct Vdp1CircleAuditPoint {int x=0,y=0;unsigned circle=0,other=0;};
 static Vdp1CircleAuditPoint g_vdp1CircleAuditPoints[12]{};
 static unsigned g_vdp1CircleAuditCount=0,g_vdp1CircleAuditScene=~0u;
+#if LAGI_NATIVE_SHADOW_TRACE
+struct NativeShadowProbe {unsigned x,y,shadow,ground;};
+static std::array<NativeShadowProbe,12> g_nativeShadowProbes{};
+static unsigned g_nativeShadowProbeCount=0;
+static std::uint64_t g_nativeShadowPublication=0;
+#endif
 // Diagnostic mode 24: A/B sample of only the Camp circle's depth policy.
 // A = production depth test/writes, B = always pass/no writes.
 // The world shaders, textures and all unrelated polygon states stay identical.
@@ -15099,6 +15108,37 @@ bool submit_vdp1_model(
             auto lastWrites=SCE_GXM_DEPTH_WRITE_ENABLED;
             const SceGxmFragmentProgram* lastProgram=nullptr;
             unsigned boundRunTexture=~0u;
+#if LAGI_NATIVE_SHADOW_TRACE
+            // Inspect actual replay runs, not the legacy Edge/shadow append
+            // counters. Build physical slot attribution only when sampling.
+            const bool auditShadow=g_gpuPassSample && g_viewMode==7 &&
+                (g_sceneGameMode==1u || g_sceneGameMode==2u) &&
+                g_sceneSubmissionPolygonPrefix && model.vertices && model.polygons &&
+                model.vertexCount/6u>=model.polygonCount &&
+                model.polygons==g_sceneCpuMesh.polygonRecords.data();
+            static std::vector<unsigned> shadowOffsets;
+            struct AuditQuad {unsigned polygon; lagi::NativeAuditBounds bounds;};
+            std::array<AuditQuad,48> shadowBounds{},groundBounds{};
+            unsigned shadowCount=0,groundCount=0,shadowDrawn=0,groundDrawn=0,shadowSources=0,drawOrdinal=0;
+            if(auditShadow) {
+                g_nativeShadowPublication=azel_bridge::published_frame_number();
+                shadowOffsets.assign(model.polygonCount,0);
+                const auto& sources=azel_bridge::published_submissions();
+                for(const auto& range:g_sceneSubmissionRanges) {
+                    if(range.azelOrder>=sources.size() || range.first>=shadowOffsets.size() ||
+                        range.count>shadowOffsets.size()-range.first)continue;
+                    const auto& sub=sources[range.azelOrder];
+                    if(!sub.nativeTownShadow)continue;
+                    ++shadowSources;
+                    std::fill_n(shadowOffsets.begin()+range.first,range.count,
+                        unsigned(sub.nativeTownShadowOffset)+1u);
+                    logging::writef("[NativeShadowSource] publication=%llu azelOrder=%u offset=%04X first=%u count=%u worldY=%d\n",
+                        static_cast<unsigned long long>(g_nativeShadowPublication),
+                        unsigned(range.azelOrder),unsigned(sub.nativeTownShadowOffset),
+                        unsigned(range.first),unsigned(range.count),int(sub.state.modelMatrix[7]));
+                }
+            }
+#endif
 #if LAGI_GROUND_EFFECT_DEPTH_BIAS
             // Restore both faces even if a stream bind or draw returns early.
             struct ScopedGroundBias {
@@ -15156,6 +15196,41 @@ bool submit_vdp1_model(
 #if LAGI_GROUND_EFFECT_DEPTH_BIAS
                 groundBiasState.set(run.groundBias && !bypassDepth && !circleOverride);
                 if(groundBiasState.active)groundBiasQuads+=run.count/24u;
+#endif
+#if LAGI_NATIVE_SHADOW_TRACE
+                if(auditShadow) {
+                    for(unsigned j=0;j<run.count/24u;++j) {
+                        const unsigned p=runPolygon+j;
+                        if(p>=shadowOffsets.size())continue;
+                        const bool shadow=shadowOffsets[p]!=0;
+                        if(!shadow&&!run.groundBias)continue;
+                        auto& drawn=shadow?shadowDrawn:groundDrawn;
+                        ++drawn;
+                        auto& count=shadow?shadowCount:groundCount;
+                        auto& bounds=shadow?shadowBounds:groundBounds;
+                        float xyz[4][3]{};
+                        constexpr unsigned corners[]={0,1,2,5};
+                        for(unsigned k=0;k<4;++k){
+                            const auto& v=model.vertices[p*6u+corners[k]];
+                            xyz[k][0]=v.x;xyz[k][1]=v.y;xyz[k][2]=v.z;
+                        }
+                        const auto box=lagi::nativeAuditProject(xyz,drawState.wvp,viewerRenderWidth(),viewerRenderHeight());
+                        if(box.valid&&count<bounds.size())bounds[count++]={p,box};
+                        if(drawn<=48) {
+                            const auto& rec=model.polygons[p];
+                            logging::writef("[NativeShadowDraw] publication=%llu role=%s p=%u ordinal=%u offset=%04X PMOD=%04X COLR=%04X SRCA=%04X depthFunc=%u write=%u mesh=%u blend=%u bias=%u valid=%u y=%.7f..%.7f z=%.7f..%.7f bbox=%.1f,%.1f,%.1f,%.1f\n",
+                                static_cast<unsigned long long>(g_nativeShadowPublication),
+                                shadow?"shadow":"ground",p,drawOrdinal+j,shadow?shadowOffsets[p]-1u:0u,
+                                unsigned(rec.cmdPmod),unsigned(rec.cmdColr),unsigned(rec.cmdSrca),
+                                unsigned(depth),unsigned(writes==SCE_GXM_DEPTH_WRITE_ENABLED),
+                                unsigned(mesh),unsigned(blended),
+                                unsigned(run.groundBias&&!bypassDepth&&!circleOverride),unsigned(box.valid),
+                                double(box.minY),double(box.maxY),double(box.minDepth),double(box.maxDepth),
+                                double(box.left),double(box.top),double(box.right),double(box.bottom));
+                        }
+                    }
+                    drawOrdinal+=run.count/24u;
+                }
 #endif
                 const auto* program=blended?g_nativeBlendPrograms[mesh?BlendMeshSubdiv:BlendSubdiv]:
                     (mesh?g_meshSubdivFragmentProgram:g_texturedGouraudSubdivFragmentProgram);
@@ -15248,6 +15323,29 @@ bool submit_vdp1_model(
                 ++g_modelResidentBindFailures;
                 faultGeometryEpoch();
                 return false;
+            }
+#endif
+#if LAGI_NATIVE_SHADOW_TRACE
+            if(auditShadow) {
+                unsigned pairs=0;
+                for(unsigned s=0;s<shadowCount;++s)for(unsigned g=0;g<groundCount;++g) {
+                    const auto box=lagi::nativeAuditOverlap(shadowBounds[s].bounds,groundBounds[g].bounds);
+                    if(!box.valid)continue;
+                    ++pairs;
+                    if(g_nativeShadowProbeCount>=g_nativeShadowProbes.size())continue;
+                    // Interior grid of conservative projected intersections.
+                    // A sample can still belong to a third polygon or a mesh
+                    // hole. Raw color/selector is not primitive attribution.
+                    for(float fraction:{0.25f,0.5f,0.75f}) {
+                        if(g_nativeShadowProbeCount>=g_nativeShadowProbes.size())break;
+                        const unsigned x=unsigned(box.left+(box.right-box.left)*fraction);
+                        const unsigned y=unsigned(box.top+(box.bottom-box.top)*fraction);
+                        g_nativeShadowProbes[g_nativeShadowProbeCount++]={x,y,shadowBounds[s].polygon,groundBounds[g].polygon};
+                    }
+                }
+                logging::writef("[NativeShadowAudit] publication=%llu BGON=%04X sources=%u shadowDrawn=%u groundDrawn=%u overlapPairs=%u probes=%u boundsOnly=1\n",
+                    static_cast<unsigned long long>(g_nativeShadowPublication),unsigned(g_spriteColor.bgon),
+                    shadowSources,shadowDrawn,groundDrawn,pairs,g_nativeShadowProbeCount);
             }
 #endif
 #if LAGI_GROUND_EFFECT_DEPTH_BIAS
@@ -17611,6 +17709,10 @@ static void renderBasicWingViewer()
         (g_spriteColor.ccctl&0x40) && !(g_spriteColor.bgon&5) && (++gpuPassFrame%120u==0);
     g_gpuPassWorldWaitUs=0;
     g_gpuPassFinalStartUs=0;
+#if LAGI_NATIVE_SHADOW_TRACE
+    g_nativeShadowProbeCount=0;
+    g_nativeShadowPublication=0;
+#endif
     unsigned gpuPassRbgWaitUs=0;
     if (nativeSceneMode) {
         const std::uint64_t rbgPrepStart = sceKernelGetProcessTimeWide();
