@@ -70,6 +70,9 @@ unsigned char* getVdp1Pointer(unsigned int EA);
 #include "lagi/lagi_render_bridge.h"
 #include "lagi/lagi_point_light.h"
 #include "lagi/lagi_corner_point_light.h"
+#if LAGI_NATIVE_FRAME_CORNER_CACHE
+#include "lagi/native_frame_corner_cache.h"
+#endif
 #if LAGI_NATIVE_PRIMARY_CORNER_CACHE
 #include "lagi/native_primary_corner_cache.h"
 #endif
@@ -3155,6 +3158,7 @@ bool init()
         unsigned(LAGI_NATIVE_SHADOW_PLANE_ALIGN),unsigned(LAGI_GROUND_EFFECT_DEPTH_BIAS),
         unsigned(LAGI_NATIVE_ORDERED_RANGE_INDEX),unsigned(LAGI_GPU_PASS_TIMING),
         unsigned(LAGI_NATIVE_SHADOW_TRACE),unsigned(LAGI_WORLD_SPRITE_TRACE));
+    logging::writef("[NativeFrameCornerCandidate] enabled=%u\n",unsigned(LAGI_NATIVE_FRAME_CORNER_CACHE));
     logging::writef("[NativeTownPerfCandidates] primaryCache=%u subdivPrep=%u\n",
         unsigned(LAGI_NATIVE_PRIMARY_CORNER_CACHE),unsigned(LAGI_NATIVE_SUBDIV_PREP_OPTIMIZE));
     logging::writef(
@@ -19729,7 +19733,10 @@ static void updateLiveTownAzelLighting()
     const std::uint64_t cacheFrame = ++transientCornerCacheFrame;
     // A light state is shared by its polygons. Its view/model rotation is
     // frame-invariant even though each corner has a different point delta.
-#if LAGI_NATIVE_PRIMARY_CORNER_CACHE
+#if LAGI_NATIVE_FRAME_CORNER_CACHE
+    static lagi::NativeFrameCornerCache primaryCache;
+    primaryCache.beginFrame(g_liveTownLightStates.size());
+#elif LAGI_NATIVE_PRIMARY_CORNER_CACHE
     static lagi::NativePrimaryCornerCache primaryCache;
     primaryCache.beginFrame(g_liveTownLightStates.size());
 #else
@@ -19851,7 +19858,7 @@ static void updateLiveTownAzelLighting()
                 ++g_profilePrimaryCornerTests;
                 const auto& vtx=g_sceneCpuMesh.vertices[p*6u+(corner==3u?5u:corner)];
                 const float world[3]={vtx.x,vtx.y,vtx.z};
-#if LAGI_NATIVE_PRIMARY_CORNER_CACHE
+#if LAGI_NATIVE_FRAME_CORNER_CACHE || LAGI_NATIVE_PRIMARY_CORNER_CACHE
                 lagi::AdditionalModelLight cornerLight{};
                 const auto hitsBefore=primaryCache.hits;
                 const bool accepted=primaryCache.evaluate(lightIndex,world,
@@ -20030,7 +20037,13 @@ static void updateLiveTownAzelLighting()
             }
         }
     }
-#if LAGI_NATIVE_PRIMARY_CORNER_CACHE
+#if LAGI_NATIVE_FRAME_CORNER_CACHE
+    static unsigned frameCacheSample=0;
+    if(g_profilePrimaryCornerTests && frameCacheSample++%60u==0u)
+        logging::writef("[NativeFrameCornerCache] publication=%llu scene=%u tests=%u hits=%u misses=%u\n",
+            static_cast<unsigned long long>(azel_bridge::published_frame_number()),
+            unsigned(g_sceneGameMode),g_profilePrimaryCornerTests,primaryCache.hits,primaryCache.misses);
+#elif LAGI_NATIVE_PRIMARY_CORNER_CACHE
     static unsigned primaryCacheSample=0;
     if(g_profilePrimaryCornerTests && primaryCacheSample++%60u==0u)
         logging::writef("[NativePrimaryCornerCache] publication=%llu scene=%u tests=%u hits=%u retained=%u misses=%u\n",
