@@ -3148,6 +3148,11 @@ bool init()
         static_cast<unsigned int>(LAGI_VDP2_SPRITE_COMPOSITE),
         static_cast<unsigned int>(LAGI_RBG_DECODED_PAGES));
     logging::writef(
+        "[NativeTownCandidates] shadowPlane=%u groundAlign=%u orderedRangeIndex=%u gpuTiming=%u shadowTrace=%u spriteTrace=%u\n",
+        unsigned(LAGI_NATIVE_SHADOW_PLANE_ALIGN),unsigned(LAGI_GROUND_EFFECT_DEPTH_BIAS),
+        unsigned(LAGI_NATIVE_ORDERED_RANGE_INDEX),unsigned(LAGI_GPU_PASS_TIMING),
+        unsigned(LAGI_NATIVE_SHADOW_TRACE),unsigned(LAGI_WORLD_SPRITE_TRACE));
+    logging::writef(
         "[DitherFilter] enabled=%u pattern=screen-2x2 sampling=%s\n",
         static_cast<unsigned int>(kStochastic),
 #if LAGI_DITHER_LOOKUP
