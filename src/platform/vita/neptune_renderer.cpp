@@ -129,6 +129,9 @@ unsigned char* getVdp1Pointer(unsigned int EA);
 #define LAGI_RBG_LINE_ROW_COMPOSITE 0
 #endif
 #include "lagi/native_ground_effect.h"
+#if LAGI_NATIVE_ORDERED_RANGE_INDEX
+#include "lagi/native_ordered_range_index.h"
+#endif
 #if LAGI_NATIVE_SHADOW_TRACE
 #include "lagi/native_draw_audit.h"
 #endif
@@ -14606,6 +14609,13 @@ bool submit_vdp1_model(
             unsigned lastTexture=~0u;
             const std::size_t shadowStart=g_liveTownShadowFirstPolygon;
             const std::size_t shadowEnd=shadowStart+g_liveTownShadowPolygonCount;
+#if LAGI_NATIVE_ORDERED_RANGE_INDEX
+            // Physical slot membership, independent of Azel replay order.
+            // Rebuild from the current ranges, never retain a stale prefix.
+            static std::vector<std::uint8_t> orderedRangeIndex;
+            lagi::buildNativeOrderedRangeIndex(orderedRangeIndex,
+                model.polygonCount,g_liveTownMeshRanges);
+#endif
             // Garil A5 cliff models are 20-quads each. Match the model table
             // across all four open-desert cells. Identify
             // their original Azel submission ranges, not material indices,
@@ -14646,12 +14656,16 @@ bool submit_vdp1_model(
                 const unsigned texture=model.polygonTextureIndices[p];
                 if(texture>=bucketCount)return false;
                 // Polygon IDs are not monotonic after the Azel-order replay.
+#if LAGI_NATIVE_ORDERED_RANGE_INDEX
+                const bool meshRange=orderedRangeIndex[p]!=0u;
+#else
                 bool meshRange=false;
                 for(const auto& range:g_liveTownMeshRanges) {
                     if(p>=range.first && p-range.first<range.count) {
                         meshRange=true;break;
                     }
                 }
+#endif
                 const bool shadowRange=g_liveTownShadowPolygonCount &&
                     p>=shadowStart && p<shadowEnd;
                 const bool ordered=meshRange||shadowRange;
