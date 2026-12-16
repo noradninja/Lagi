@@ -2623,3 +2623,94 @@ No separate A/B builds required. Accept sustained 30 FPS, no lighting or
 visibility regression. If still slow, use the new CPU phase evidence to
 decide whether to attack draw fragmentation, remaining primary evaluation,
 or fixed RBG cost; do not reduce flame quality or reorder commands.
+
+### P1.4B.2B.1–4 receipt — e7c17b9 (2026-12-16)
+
+21 PASS / 4 FAIL / 1 N/T. FULL, reported 500 MHz CPU/max clocks.
+Both configuration receipts present in `lagi(20261216-230632).log`;
+no serialized GpuPassTiming entries. Camp day/night, all shadows,
+fire assembly, point-light appearance, world travel, morph, shop and
+field regression passed. Normal combat N/T. Caravan wide and complex
+background holds 20 FPS; open-sky flame 30; movement 20–30.
+88 primary-cache samples: 215668 tests, 134277 hits, 81391 misses,
+**zero retained hits**. Do not equate same-frame hit rate with lower
+CPU time; the persistent candidate did not pass the performance gate.
+116 NativeOrderedPerf records: run planning is not the dominant cost.
+Keep the old candidate reproducible, disabled for the next run.
+
+### P1.4B.2B.5A–E / P1.4B.3A–B — next candidates
+
+- `8b522dd`, 5A: `LAGI_NATIVE_FRAME_CORNER_CACHE` default OFF.
+  Direct-mapped 8192 entries with improved hash, 32-bit frame/slot stamp,
+  exact position bits, complete within-frame result and lazy prepared
+  basis. No cross-frame 26-word comparisons or second-way lookup. Reset
+  stamps on wrap; the light slot is immutable within one traversal.
+  Enable frame cache and disable the old persistent flag.
+- `a2afb79`, 5C/D: `LAGI_NATIVE_POINT_RANGE_REJECT` and
+  `LAGI_NATIVE_POINT_IDENTITY_EVAL` default OFF. Only contiguous
+  same-light spans of >=16 polygons whose first corner fails the
+  existing broad phase get a world bounds walk. Transform the extrema
+  in the same double accumulation order and apply the same signed
+  rounding/clamping as the old evaluator. Reject only if the minimum
+  possible distance fails its existing bound. Nonfinite bounds reject
+  nothing. No change to directional/ambient/falloff, other light sources,
+  original visibility or final RGB555. Count skipped corner evaluations.
+  Identity specialization removes the temporary identity 3x4 and its
+  redundant matrix-vector MAC while preserving the exact distance,
+  sqrt, signed division, narrowing and prepared model-basis rotation.
+  Identity candidate requires the frame-local cache.
+- 5B/E, `4f1bed7`: sample adjacent light-state slots every 120 lighting
+  traversals: point position, radius, view rotation/translation and
+  model-basis changes; report common view count. Slot equality is not
+  object identity. Sharing a view matrix alone does not establish
+  shared world positions across different slots. Do not add another
+  cross-slot vertex cache without evidence; 5E remains an investigation.
+- 3A: RBG0 already resolves at 352x224 into a point-sampled surface,
+  independent of FULL 960x544 final presentation. Decoded pages,
+  palette LUT, scanline coefficients and one RPMD2 draw are already
+  present. No need to reduce resolution, approximate coordinates,
+  change shader precision or redo those optimizations. Previous
+  serialized RBG wait near 8.5ms is a diagnostic wait, not an exclusive
+  cost under the asynchronous schedule. In the corrected e7c17b9 log,
+  34 of 59 ScenePerf records with 1400–1600 model polygons, RBG enabled
+  and uiOnly=0 have rbgRawBytes=0. This proves opportunities for no
+  upload, NOT identical rotation state or a resolved-surface cache hit.
+- 3B, `2a4702d` and `4f1bed7`:
+  `LAGI_NATIVE_RBG_RESOLVE_REUSE` default OFF. Only decoded RPMD2
+  scanline coefficients, zero effective RBG layer offset, no serialized
+  timing and an already retired successful native resolve qualify.
+  Compare the complete RbgGpuState byte representation, all 129
+  published raw block generations, zero uploaded bytes and captured
+  offset. Padding differences can only reduce hits. Stage only after
+  successful RBG submission/end and actual rows shader binding;
+  publish certificate only after the existing final GXM finish with
+  successful end. Invalidate before frontend/disabled/miss/new target
+  teardown. Nonzero offsets and per-dot/other modes use live fallback.
+  No new wait, shader changes, resolution change or frame interpolation.
+  The old resolved target is reused, not a previous complete frame.
+  Sample hits/misses every 120 eligible frames.
+
+Host verification at this checkpoint: copied all six headers and three
+test sources and verified Git blob hashes against the branch tree.
+GCC C++20 -O2 -Wall -Wextra -Werror -fsanitize=undefined
+-fno-sanitize-recover=all:
+- frame-local cache: 40000 queries each, identity specialization OFF/ON,
+  exact evaluator comparisons PASS;
+- identity/bounds: 240000 corner comparisons over 30000 seeded boxes,
+  22578 conservative box rejects, all checked corners rejected by
+  reference when admitted, PASS;
+- RBG certificate: exact state/generation/offset changes, pending,
+  successful retirement, failed retirement, invalidation PASS.
+These are CPU helper tests, not a Vita integration build or GPU image proof.
+No VitaSDK in this environment. Potential benefits and cost of bounds
+walks, state churn, exact RBG reuse hit rate remain hardware questions.
+
+Next one-run build: prior accepted flags ON, prior persistent primary cache
+OFF; frame corner cache, identity eval, range rejection, subdivision prep
+and native RBG resolve reuse ON. Keep FULL, same clock settings and save,
+all four expensive traces/timing OFF. Do not use --clean-first.
+Check configuration receipts, stationary and moving Caravan holds, RBG
+camera rotation/sky/ground/transition/fade correctness, firelight, shadows,
+Camp, field and normal combat. New low-rate logs NativeFrameCornerCache,
+NativePointKeyAudit, NativePointRange, NativeRbgResolveReuse and existing
+NativeOrderedPerf. One combined test; no claim of individual speedup.
