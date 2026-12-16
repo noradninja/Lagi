@@ -14,6 +14,9 @@
 #include "lagi/rbg_format.h"
 #include "lagi/saturn_presentation.h"
 #include "lagi/rbg_decoded_page.h"
+#if LAGI_NATIVE_RBG_RESOLVE_REUSE
+#include "lagi/native_rbg_resolve_reuse.h"
+#endif
 #include "lagi/native_scene_mode.h"
 #include "lagi/native_vdp1_sprite_slots.h"
 #if LAGI_WORLD_SPRITE_TRACE
@@ -1308,6 +1311,9 @@ static constexpr unsigned int kRawVdp2Bytes = 0x81000u;
 static constexpr unsigned int kSceneVdp2BlockBytes = 4096u;
 static constexpr unsigned int kSceneVdp2BlockCount =
     (kRawVdp2Bytes + kSceneVdp2BlockBytes - 1u) / kSceneVdp2BlockBytes;
+#if LAGI_NATIVE_RBG_RESOLVE_REUSE
+static lagi::NativeRbgResolveReuse<RbgGpuState,kSceneVdp2BlockCount> g_nativeRbgResolveReuse;
+#endif
 static unsigned char g_sceneVdp2RawBuffers[2][kRawVdp2Bytes]{};
 static unsigned char* g_pendingSceneVdp2Raw = g_sceneVdp2RawBuffers[0];
 static unsigned char* g_sceneVdp2Raw = g_sceneVdp2RawBuffers[1];
@@ -3164,6 +3170,7 @@ bool init()
     logging::writef("[NativeFrameCornerCandidate] enabled=%u identityEval=%u rangeReject=%u\n",
         unsigned(LAGI_NATIVE_FRAME_CORNER_CACHE),unsigned(LAGI_NATIVE_POINT_IDENTITY_EVAL),
         unsigned(LAGI_NATIVE_POINT_RANGE_REJECT));
+    logging::writef("[NativeRbgResolveCandidate] reuse=%u\n",unsigned(LAGI_NATIVE_RBG_RESOLVE_REUSE));
     logging::writef("[NativeTownPerfCandidates] primaryCache=%u subdivPrep=%u\n",
         unsigned(LAGI_NATIVE_PRIMARY_CORNER_CACHE),unsigned(LAGI_NATIVE_SUBDIV_PREP_OPTIMIZE));
     logging::writef(
@@ -3789,6 +3796,9 @@ void shutdown()
     void* sceneRbg0Ptr = g_sceneRbg0ColorBuffer;
     freeProbeMapped(g_sceneRbg0ColorUid, sceneRbg0Ptr);
     g_sceneRbg0ColorBuffer = nullptr;
+#if LAGI_NATIVE_RBG_RESOLVE_REUSE
+    g_nativeRbgResolveReuse.invalidate();
+#endif
     g_sceneRbg0ColorSurface = {};
     g_sceneRbg0ResolvedTexture = {};
 
@@ -16464,7 +16474,7 @@ static bool renderCinepakResolvePass()
 static bool drawVdp2Rbg0Gpu(
     const RbgGpuState& rbg, const void* rawTextureData,
     const azel::DebugTextureVertex* vertices, const std::uint16_t* indices,
-    float xExtent, bool frontend)
+    float xExtent, bool frontend,const int* nativeOffset=nullptr)
 {
     bool rbgSubmitted = true;
     const bool decodedSource=frontend?g_frontendRbgDecodedReady:g_rbgDecodedPagesReady;
@@ -16723,7 +16733,12 @@ static bool drawVdp2Rbg0Gpu(
     // tint the rotation plane when only the back screen is selected.
     if (rbgSubmitted) {
         constexpr unsigned int kRbg0Bit = 0x10u;
-        if (!frontend || !frontendHasSharedColorOffset())
+        if(nativeOffset) {
+            drawColorOffsetPass(g_colorOffsetAddFragmentProgram,
+                std::max(nativeOffset[0],0),std::max(nativeOffset[1],0),std::max(nativeOffset[2],0));
+            drawColorOffsetPass(g_colorOffsetSubtractFragmentProgram,
+                std::max(-nativeOffset[0],0),std::max(-nativeOffset[1],0),std::max(-nativeOffset[2],0));
+        } else if (!frontend || !frontendHasSharedColorOffset())
             drawAzelColorOffsetForLayer(kRbg0Bit, true);
         // Color-offset passes use colored vertices; restore the texture vertex
         // program before the caller submits its next VDP2 layer.
@@ -16854,11 +16869,54 @@ static bool prepareSceneVdp2Background()
 
 static bool renderSceneVdp2BackgroundPass(bool frontend = false)
 {
+#if LAGI_NATIVE_RBG_RESOLVE_REUSE
+    // The shared target also receives frontend particles/NBG.
+    if(frontend || !g_sceneRbg0Enabled)g_nativeRbgResolveReuse.invalidate();
+#endif
     if (!frontend && !g_sceneRbg0Enabled)
         return true;
     if (!(frontend ? g_movieTextureData : g_sceneVdp2GpuRaw) || !g_vdp2Rbg0Available ||
         !g_sceneRbg0RenderTarget || !g_sceneRbg0ColorBuffer)
         return false;
+
+    const int* nativeOffset=nullptr;
+#if LAGI_NATIVE_RBG_RESOLVE_REUSE
+    // Admit only decoded scanline coefficients. Keep frontend/per-dot
+    // coefficient paths live. No change to native resolve dimensions.
+    const bool eligible=!frontend && g_sceneRbg0Enabled &&
+        g_rbgDecodedPagesReady && g_rbgCoefficientRowsReady &&
+        !g_rbgCoefficientLookupReady &&
+        (unsigned(g_sceneRbg0.ctrl[0])&3u)==2u && !g_gpuPassSample;
+    std::array<int,3> offset{};
+    if(eligible) {
+        // Capture the exact layer offset once for both key and draw.
+        const auto enable=g_azelColorOffsetEnable.load(std::memory_order_relaxed);
+        if(enable&0x10u) {
+            const bool useB=(g_azelColorOffsetSelect.load(std::memory_order_relaxed)&0x10u)!=0u;
+            offset={useB?g_azelColorOffsetBRed.load(std::memory_order_relaxed):g_azelColorOffsetARed.load(std::memory_order_relaxed),
+                useB?g_azelColorOffsetBGreen.load(std::memory_order_relaxed):g_azelColorOffsetAGreen.load(std::memory_order_relaxed),
+                useB?g_azelColorOffsetBBlue.load(std::memory_order_relaxed):g_azelColorOffsetABlue.load(std::memory_order_relaxed)};
+            for(auto& v:offset) {
+                const unsigned raw=unsigned(v)&0x1ffu;
+                v=std::clamp((raw&0x100u)?int(raw)-0x200:int(raw),-255,255);
+            }
+        }
+        nativeOffset=offset.data();
+    }
+    static unsigned reuseSamples=0,reuseHits=0,reuseMisses=0;
+    const bool hit=eligible && g_profileRbgRawUpdatedBytes==0 &&
+        g_nativeRbgResolveReuse.matches(g_sceneRbg0,g_sceneVdp2BlockGenerations,offset);
+    if(eligible) {
+        reuseHits+=unsigned(hit);reuseMisses+=unsigned(!hit);
+        if(++reuseSamples%120u==0u) {
+            logging::writef("[NativeRbgResolveReuse] scene=%u hits=%u misses=%u rawUpdated=%u\n",
+                unsigned(g_sceneGameMode),reuseHits,reuseMisses,g_profileRbgRawUpdatedBytes);
+            reuseHits=reuseMisses=0;
+        }
+    }
+    if(hit)return true;
+    g_nativeRbgResolveReuse.invalidate();
+#endif
 
     std::memset(
         g_sceneRbg0ColorBuffer, 0,
@@ -16903,7 +16961,7 @@ static bool renderSceneVdp2BackgroundPass(bool frontend = false)
             frontend ? g_movieRbg0 : g_sceneRbg0,
             frontend ? g_movieTextureData : g_sceneVdp2Raw,
             frontend ? g_movieVertices + 4 : g_sceneVdp2Vertices,
-            frontend ? g_movieIndices : g_sceneVdp2Indices, 1.0f, frontend);
+            frontend ? g_movieIndices : g_sceneVdp2Indices, 1.0f, frontend,nativeOffset);
     }
     if(submitted && frontend) {
         // Native projected particles sit between RBG and the NBG keyboard.
@@ -16911,8 +16969,12 @@ static bool renderSceneVdp2BackgroundPass(bool frontend = false)
         drawPublishedVdp1Ui(Vdp1UiPass::FrontendProjected,&g_frontendSpriteSlot,true);
     }
     if(submitted && frontend)submitted=drawFrontendNbgNative();
-    sceGxmEndScene(g_probeContext, nullptr, nullptr);
-    return submitted;
+    const auto endResult=sceGxmEndScene(g_probeContext, nullptr, nullptr);
+#if LAGI_NATIVE_RBG_RESOLVE_REUSE
+    if(submitted && endResult>=0 && eligible && g_rbgRowsBound)
+        g_nativeRbgResolveReuse.stage(g_sceneRbg0,g_sceneVdp2BlockGenerations,offset);
+#endif
+    return submitted && endResult>=0;
 }
 
 static bool useFieldBackScreen()
@@ -18227,6 +18289,9 @@ static void renderBasicWingViewer()
     const auto materialPrepareUs = sceKernelGetProcessTimeWide() - materialPrepareStartUs;
     const std::uint64_t finishStartUs = sceKernelGetProcessTimeWide();
     sceGxmFinish(g_probeContext);
+#if LAGI_NATIVE_RBG_RESOLVE_REUSE
+    g_nativeRbgResolveReuse.retire(geometryEndResult>=0);
+#endif
 #if NEPTUNE_RESIDENT_MODEL_GEOMETRY
     geometryEpochScope.finish(geometryEndResult>=0);
 #endif
