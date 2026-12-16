@@ -9646,7 +9646,11 @@ static bool buildNativeSceneFrame()
             static_cast<std::uint32_t>(submission.adaptedModelIndex));
         if (!model) continue;
 
-        const bool dynamic = liveTownSubmissionIsDynamic(submission);
+        const bool dynamic = liveTownSubmissionIsDynamic(submission)
+#if LAGI_NATIVE_SHADOW_PLANE_ALIGN && LAGI_GROUND_EFFECT_DEPTH_BIAS
+            || submission.nativeTownShadow
+#endif
+            ;
         (dynamic ? dynamicOrders : staticOrders).push_back(order);
         ++g_liveTownSubmissionCount;
         if (submission.state.billboard) {
@@ -10133,11 +10137,41 @@ static bool buildNativeSceneFrame()
         const auto* resolved = resolvedLiveTownMaterialIndices(
             submission.model, submission.modelGeneration, *model);
         const std::size_t first=g_sceneCpuMesh.polygonRecords.size();
-        appendSceneModel(
-            *model,
-            submission.state,
-            resolved && !resolved->empty() ? resolved->data() : nullptr,
-            resolved ? resolved->size() : 0u);
+        const auto appendWithState=[&](const azel_bridge::SubmissionState& state) {
+            appendSceneModel(*model,state,
+                resolved && !resolved->empty() ? resolved->data() : nullptr,
+                resolved ? resolved->size() : 0u);
+        };
+#if LAGI_NATIVE_SHADOW_PLANE_ALIGN && LAGI_GROUND_EFFECT_DEPTH_BIAS
+        // This is a render-only copy of the producer-proven shadow matrix,
+        // not a change to actor position or the published submission. Only
+        // the audited flat, near-ground mesh on the native town plane enters.
+        const auto& state=submission.state;
+        bool flatShadow=submission.nativeTownShadow &&
+            (g_sceneGameMode==1u || g_sceneGameMode==2u) &&
+            g_nativeSceneViewValid && state.hasModelMatrix && !state.billboard &&
+            state.localCoordinatesX==176 && state.localCoordinatesY==112 &&
+            model->polygons.size()==1u && model->vertices.size()==6u &&
+            (model->polygons[0].cmdPmod & 0x0100u)!=0;
+        if(flatShadow)
+            for(const auto& vertex:model->vertices)
+                if(vertex.y!=0.0f) {flatShadow=false;break;}
+        const auto y=lagi::nativeShadowPlaneOrigin(flatShadow,
+            state.modelMatrix[4],state.modelMatrix[6],state.modelMatrix[7]);
+        if(y!=state.modelMatrix[7]) {
+            auto renderState=state;
+            renderState.modelMatrix[7]=y;
+            appendWithState(renderState);
+            static unsigned traceBudget=8;
+            if(traceBudget) {
+                --traceBudget;
+                logging::writef("[NativeShadowPlane] offset=%04X authoredY=%d renderY=%d scene=%u\\n",
+                    unsigned(submission.nativeTownShadowOffset),int(state.modelMatrix[7]),
+                    int(y),unsigned(g_sceneGameMode));
+            }
+        } else
+#endif
+            appendWithState(submission.state);
         const auto count=g_sceneCpuMesh.polygonRecords.size()-first;
         if(count)g_sceneSubmissionRanges.push_back({first,count,submissionOrder});
     }

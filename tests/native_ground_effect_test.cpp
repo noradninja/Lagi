@@ -18,5 +18,13 @@ int main(){
     assert(!nativeGroundEffectPolicy(true,true,true,.1f,0,0).depthBias);
     assert(!nativeGroundEffectPolicy(true,true,true,0,0,.1f).depthBias);
     assert(!nativeGroundEffectPolicy(true,true,true,0,0,std::numeric_limits<float>::quiet_NaN()).depthBias);
-    puts("PASS ground effect admission and unchanged baseline");
+    for(int y:{-128,-87,-86,-1,0})
+        assert(nativeShadowPlaneOrigin(true,0,0,y)==nativeShadowPlaneLift);
+    for(int y:{-129,-1000,1,64,8192})
+        assert(nativeShadowPlaneOrigin(true,0,0,y)==y);
+    assert(nativeShadowPlaneOrigin(false,0,0,-86)==-86);
+    assert(nativeShadowPlaneOrigin(true,-3,0,-86)==-86);
+    assert(nativeShadowPlaneOrigin(true,0,3,-86)==-86);
+    assert(nativeShadowPlaneOrigin(true,-2,2,-86)==nativeShadowPlaneLift);
+    puts("PASS ground effect admission, unchanged baseline and shadow plane policy");
 }
