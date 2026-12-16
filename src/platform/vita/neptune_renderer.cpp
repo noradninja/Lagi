@@ -70,6 +70,9 @@ unsigned char* getVdp1Pointer(unsigned int EA);
 #include "lagi/lagi_render_bridge.h"
 #include "lagi/lagi_point_light.h"
 #include "lagi/lagi_corner_point_light.h"
+#if LAGI_NATIVE_PRIMARY_CORNER_CACHE
+#include "lagi/native_primary_corner_cache.h"
+#endif
 #include "lagi/lagi_screen_depth.h"
 #include "lagi/lagi_projection_offset.h"
 #include "lagi/lagi_vdp1_quad_geometry.h"
@@ -19644,10 +19647,15 @@ static void updateLiveTownAzelLighting()
     const std::uint64_t cacheFrame = ++transientCornerCacheFrame;
     // A light state is shared by its polygons. Its view/model rotation is
     // frame-invariant even though each corner has a different point delta.
+#if LAGI_NATIVE_PRIMARY_CORNER_CACHE
+    static lagi::NativePrimaryCornerCache primaryCache;
+    primaryCache.beginFrame(g_liveTownLightStates.size());
+#else
     static std::vector<lagi::PreparedPointCornerBasis> primaryCornerBasis;
     static std::vector<std::uint8_t> primaryCornerBasisReady;
     primaryCornerBasis.resize(g_liveTownLightStates.size());
     primaryCornerBasisReady.assign(g_liveTownLightStates.size(),0u);
+#endif
 
     for (std::size_t p = 0;
          p < g_sceneCpuMesh.polygonRecords.size(); ++p) {
@@ -19761,6 +19769,14 @@ static void updateLiveTownAzelLighting()
                 ++g_profilePrimaryCornerTests;
                 const auto& vtx=g_sceneCpuMesh.vertices[p*6u+(corner==3u?5u:corner)];
                 const float world[3]={vtx.x,vtx.y,vtx.z};
+#if LAGI_NATIVE_PRIMARY_CORNER_CACHE
+                lagi::AdditionalModelLight cornerLight{};
+                const auto hitsBefore=primaryCache.hits;
+                const bool accepted=primaryCache.evaluate(lightIndex,world,
+                    light.additionalPointParams,light.additionalPointView,
+                    light.modelBasis,light.additionalLight.color,cornerLight);
+                g_profilePrimaryCornerReuses+=primaryCache.hits-hitsBefore;
+#else
                 std::uint32_t positionBits[3];
                 std::memcpy(positionBits,world,sizeof(positionBits));
                 constexpr std::uint32_t primarySlot=lagi::kMaxTransientLaserLights;
@@ -19800,6 +19816,7 @@ static void updateLiveTownAzelLighting()
                     cached.accepted=accepted;
                     cached.result=cornerLight;
                 }
+#endif
                 if(accepted)
                     lagi::accumulate_additional_model_light(cornerLight,lighting.normal,accum);
             } else {
@@ -19931,6 +19948,12 @@ static void updateLiveTownAzelLighting()
             }
         }
     }
+#if LAGI_NATIVE_PRIMARY_CORNER_CACHE
+    static unsigned primaryCacheSample=0;
+    if(g_profilePrimaryCornerTests && primaryCacheSample++%60u==0u)
+        logging::writef("[NativePrimaryCornerCache] tests=%u hits=%u retained=%u misses=%u\n",
+            g_profilePrimaryCornerTests,primaryCache.hits,primaryCache.retainedHits,primaryCache.misses);
+#endif
     if (laserCoveragePresent && laserCoverageFrames<24u) {
         if(laserCoverageFrames%3u==0u)
             logging::writef(
