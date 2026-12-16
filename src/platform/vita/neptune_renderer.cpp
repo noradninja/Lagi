@@ -9183,6 +9183,12 @@ static bool liveTownSubmissionIsDynamic(
 {
     if (submission.state.dynamic || submission.state.billboard)
         return true;
+#if LAGI_NATIVE_SHADOW_PLANE_ALIGN && LAGI_GROUND_EFFECT_DEPTH_BIAS
+    // A corrected shadow is a render-only transform; neither resident
+    // model admission nor the static prefix may reuse its authored matrix.
+    if (submission.nativeTownShadow)
+        return true;
+#endif
 
     LiveTownInstanceKey key{};
     key.model = submission.model;
@@ -9646,11 +9652,7 @@ static bool buildNativeSceneFrame()
             static_cast<std::uint32_t>(submission.adaptedModelIndex));
         if (!model) continue;
 
-        const bool dynamic = liveTownSubmissionIsDynamic(submission)
-#if LAGI_NATIVE_SHADOW_PLANE_ALIGN && LAGI_GROUND_EFFECT_DEPTH_BIAS
-            || submission.nativeTownShadow
-#endif
-            ;
+        const bool dynamic = liveTownSubmissionIsDynamic(submission);
         (dynamic ? dynamicOrders : staticOrders).push_back(order);
         ++g_liveTownSubmissionCount;
         if (submission.state.billboard) {
@@ -10165,7 +10167,7 @@ static bool buildNativeSceneFrame()
             static unsigned traceBudget=8;
             if(traceBudget) {
                 --traceBudget;
-                logging::writef("[NativeShadowPlane] offset=%04X authoredY=%d renderY=%d scene=%u\\n",
+                logging::writef("[NativeShadowPlane] offset=%04X authoredY=%d renderY=%d scene=%u\n",
                     unsigned(submission.nativeTownShadowOffset),int(state.modelMatrix[7]),
                     int(y),unsigned(g_sceneGameMode));
             }
