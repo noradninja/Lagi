@@ -304,6 +304,10 @@ option(NEPTUNE_RESIDENT_MODEL_GEOMETRY "Experimental immutable model XYZ/UV resi
 option(NEPTUNE_RESIDENT_GEOMETRY_PROOFS "Skip resident comparisons with audited canonical slot revisions" OFF)
 option(NEPTUNE_RESIDENT_GEOMETRY_PREFLIGHT "Certify model dependencies before subdivision XYZ preparation" OFF)
 option(NEPTUNE_RESIDENT_GEOMETRY_DEFER_XYZ "Defer canonical XYZ writes for certified resident models" OFF)
+option(NEPTUNE_RESIDENT_PARTIAL_CERTIFIED "Reuse existing exact resident certificates for partially visible static models" OFF)
+if(NEPTUNE_RESIDENT_PARTIAL_CERTIFIED AND NOT NEPTUNE_RESIDENT_GEOMETRY_DEFER_XYZ)
+ message(FATAL_ERROR "Partial certified residency requires deferred resident geometry")
+endif()
 if(NEPTUNE_RESIDENT_GEOMETRY_DEFER_XYZ AND NOT NEPTUNE_RESIDENT_GEOMETRY_PREFLIGHT)
  message(FATAL_ERROR "Deferred XYZ requires resident geometry preflight")
 endif()
@@ -8996,6 +9000,7 @@ target_compile_definitions(lagi PRIVATE LAGI_FIELD_CRAM_REVERSE_INDEX=$<BOOL:${L
  target_compile_definitions(lagi PRIVATE NEPTUNE_RESIDENT_GEOMETRY_PROOFS=$<BOOL:${NEPTUNE_RESIDENT_GEOMETRY_PROOFS}>)
  target_compile_definitions(lagi PRIVATE NEPTUNE_RESIDENT_GEOMETRY_PREFLIGHT=$<BOOL:${NEPTUNE_RESIDENT_GEOMETRY_PREFLIGHT}>)
  target_compile_definitions(lagi PRIVATE NEPTUNE_RESIDENT_GEOMETRY_DEFER_XYZ=$<BOOL:${NEPTUNE_RESIDENT_GEOMETRY_DEFER_XYZ}>)
+ target_compile_definitions(lagi PRIVATE NEPTUNE_RESIDENT_PARTIAL_CERTIFIED=$<BOOL:${NEPTUNE_RESIDENT_PARTIAL_CERTIFIED}>)
 # Temporary bring-up aid only. The long-term target is the complete Azel
 # runtime graph, not a Ruins-only binary. While enabled, this trims unreachable
 # code so adapter work can proceed against the first playable scene without
