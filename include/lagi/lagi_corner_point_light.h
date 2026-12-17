@@ -22,7 +22,15 @@ inline std::int32_t round_clamped_point_word(double value)
 
 struct PreparedPointCornerBasis {
     std::int64_t column[3][3]{};
+#if LAGI_NATIVE_POINT_NEON_ROTATE
+    std::int32_t packedRows[3][4]{};
+    bool packedValid=false;
+#endif
 };
+#if LAGI_NATIVE_POINT_NEON_ROTATE
+void native_point_neon_rotate(const std::int32_t rows[3][4],
+    const std::int16_t vector[3],std::int16_t out[3]);
+#endif
 
 inline PreparedPointCornerBasis prepare_point_corner_basis(
     const std::int32_t basis[9], const std::int32_t* view)
@@ -40,6 +48,19 @@ inline PreparedPointCornerBasis prepare_point_corner_basis(
                 prepared.column[axis][row]=modelColumn>>16;
             }
         }
+#if LAGI_NATIVE_POINT_NEON_ROTATE
+    // Prove narrowing once per prepared basis, not once per corner.
+    // Any wider basis keeps the canonical scalar int64 path.
+    prepared.packedValid=true;
+    for(unsigned row=0;row<3;++row)
+        for(unsigned axis=0;axis<3;++axis) {
+            const auto v=prepared.column[axis][row];
+            if(v<std::numeric_limits<std::int32_t>::min() ||
+               v>std::numeric_limits<std::int32_t>::max())
+                prepared.packedValid=false;
+            else prepared.packedRows[row][axis]=static_cast<std::int32_t>(v);
+        }
+#endif
     return prepared;
 }
 
