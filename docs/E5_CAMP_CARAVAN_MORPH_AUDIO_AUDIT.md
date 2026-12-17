@@ -2798,3 +2798,70 @@ subdivision cost and asynchronous frame retirement/deadline headroom;
 use a separate controlled timing investigation if GPU attribution is
 still needed. Keep exact lighting, depth, mesh, blending, FULL and
 Azel authority. Do not implement a Caravan-specific workaround.
+
+### P1.4B.4B.1–3 — opt-in reuse of already-certified partially visible models
+
+- `78f2107`: add `NEPTUNE_RESIDENT_PARTIAL_CERTIFIED` (default OFF);
+  requires deferred resident geometry and its existing transitive
+  prerequisites. No new arena or shader representation.
+- `c47956b`: allow a partially visible static-prefix range to request
+  an **existing** exact certificate. Require at least one visible quad,
+  valid texture indices, no overlapping bindings, the existing model,
+  transform, resource and lifetime gates, and a non-audit transaction.
+  The existing findCertified() validates the complete owner/key, byte
+  length and every quad dependency (including invisible quads) before
+  pinning the allocation in the active epoch. A miss, disabled proof,
+  incompatible resource, fully hidden model or periodic byte-audit
+  frame retains canonical behavior. Never acquire/upload/certify a
+  range containing unwritten invisible canonical slots on this path.
+  Do not change visibility, authored ordering, exact Gouraud shade
+  payload, ground bias, mesh, blend, depth, or source transforms.
+  Existing forced fallback and per-run local index/paired-stream
+  proofs remain; deferred canonical writes are restored as before.
+- `8834547`: distinguish range admissions from actual resident draw
+  runs and quads. Add a default-OFF source guard. Startup receipt:
+  [NativeResidentCandidate] partialCertified=1.
+  [NativePartialResidency] reports candidates, hits, misses,
+  resourceRejected, hidden, draws and quads on the same publication
+  as NativeOrderedResidency / NativeOrderedPerf.
+  candidates = hits + misses + resourceRejected; draws and quads
+  are subsets of actual resident draws/quads, not extra draws.
+  A certificate admission alone does not establish an actual resident
+  draw or a speedup. Audit frames use the original full-visibility gate.
+
+This is a deliberately conservative first expansion: it does not
+construct new resident bytes for a model that has never received
+a complete exact certificate. Full certification and audit behavior
+are retained. All-hidden static ranges may take a longer visibility
+walk when enabled; extra dependency comparisons can offset savings.
+The old fallback share is by run count and is not a speedup estimate.
+The existing ordered CPU draw mean is only 0.927 ms for the 73
+Caravan-sized samples; test total preparation and deadline behavior,
+not just the resident percentage. The existing log has no per-reason
+P1.4B.4A records; do not claim visibility is the dominant rejection
+reason yet. This candidate is an opt-in experiment based on the
+source audit, not a hardware-confirmed optimization.
+
+Validation: confirmed remote commits/diffs and existing proof/fallback
+control flow by inspection; reproduced the 73-sample baseline counts
+from the attached 86ab1ea log locally. No VitaSDK integration compile
+or host test of the changed renderer in this environment, and no
+device validation. Keep 86ab1ea as the comparison baseline.
+No additional shader or texture reordering changes in this gate.
+
+Next hardware build: existing-cache FULL configure with all accepted
+86ab1ea flags unchanged, enable NEPTUNE_RESIDENT_PARTIAL_CERTIFIED=ON
+and preserve NEPTUNE_RESIDENT_GEOMETRY_DEFER_XYZ=ON and its dependency
+chain. GPU timing and detailed traces OFF. No --clean-first. Match
+the previous clocks/save/camera holds. Verify all previous receipts
+plus NativeResidentCandidate. Capture wide Caravan, open-sky flames,
+flames plus complex background, movement/rotation, Camp night/day,
+field flight and normal combat. Check visibility transitions,
+shadows, texture/shading correctness, and no proof/certificate/bind
+faults. Compare per-publication residency and timing, and sustained
+30 Hz with the baseline. Partial hit rate, actual resident draw share,
+preflight/payload cost and total ScenePerf are independent measurements.
+If misses dominate or net frame cost rises, switch the flag OFF and
+keep P1.4B.4A instrumentation. Further P1.4B.4C–F work remains
+conditional on this evidence; do not assume more residency will fix
+presentation timing or shader load.
