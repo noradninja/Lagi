@@ -76,7 +76,7 @@ inline bool evaluate_native_identity_corner(const std::int32_t position[3],
     out={};
     out.active=true;
 #if LAGI_NATIVE_POINT_NEON_ROTATE
-    if(basis.packedValid)
+    if(g_nativePointNeonRotateReady && basis.packedValid)
         native_point_neon_rotate(basis.packedRows,vector,out.vector);
     else
 #endif
