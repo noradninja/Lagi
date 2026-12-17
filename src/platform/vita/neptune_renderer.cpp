@@ -181,6 +181,12 @@ static bool g_gpuPassSample=false;
 static unsigned g_gpuPassWorldWaitUs=0;
 static std::uint64_t g_gpuPassFinalStartUs=0;
 
+#if LAGI_NATIVE_NEON_SHADE_GRID
+namespace lagi {
+bool native_neon_shade_grid(const float corner[4][3],
+    float r[9],float g[9],float b[9]);
+}
+#endif
 namespace lagi::platform::renderer {
 
 extern "C" {
@@ -14707,15 +14713,23 @@ bool submit_vdp1_model(
                 shadeState.cornerBits!=shadeBits;
             float gridR[9], gridG[9], gridB[9];
             if (updateShade || g_fieldProbeActive) {
-                fillMidpointGrid3x3(
-                    shade.corner[0][0], shade.corner[1][0],
-                    shade.corner[2][0], shade.corner[3][0], gridR);
-                fillMidpointGrid3x3(
-                    shade.corner[0][1], shade.corner[1][1],
-                    shade.corner[2][1], shade.corner[3][1], gridG);
-                fillMidpointGrid3x3(
-                    shade.corner[0][2], shade.corner[1][2],
-                    shade.corner[2][2], shade.corner[3][2], gridB);
+#if LAGI_NATIVE_NEON_SHADE_GRID
+                // Native FULL only. Unusual inputs and diagnostic views
+                // retain the original scalar per-channel operation order.
+                if(!(sceneStaticPositions && g_viewMode==7 && !g_fieldProbeActive &&
+                    lagi::native_neon_shade_grid(shade.corner,gridR,gridG,gridB)))
+#endif
+                {
+                    fillMidpointGrid3x3(
+                        shade.corner[0][0], shade.corner[1][0],
+                        shade.corner[2][0], shade.corner[3][0], gridR);
+                    fillMidpointGrid3x3(
+                        shade.corner[0][1], shade.corner[1][1],
+                        shade.corner[2][1], shade.corner[3][1], gridG);
+                    fillMidpointGrid3x3(
+                        shade.corner[0][2], shade.corner[1][2],
+                        shade.corner[2][2], shade.corner[3][2], gridB);
+                }
             }
 
             float gridX[9], gridY[9], gridZ[9];
