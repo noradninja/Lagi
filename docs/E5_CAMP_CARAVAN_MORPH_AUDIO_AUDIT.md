@@ -2965,3 +2965,152 @@ and video. Compare point-view hit counts, dynamic slot hits/writes,
 preflight/payload, lighting and total renderer/deadline behavior.
 If costs regress, isolate the independent switches. P1.4B.4D–F
 remain pending; no texture ordering or presentation changes yet.
+
+### P1.4B.4C.1–4 hardware receipt — 89a5774
+
+Owner reports build/identity, FULL 960x544, clocks 500/222/222,
+startup, all tested visual cases, day/night Camp, WORLD and morph
+PASS; 28 PASS, 4 FAIL, 5 N/T, 10 pending before log review.
+Shop, field and battle regressions N/T. Four remaining performance
+FAILs: small fire/tents, NPC/fire, walking/rotation and transition
+between sky/complex background. Large foreground flame holds 30.
+The capture repeatedly shows ~20 FPS when the seated animated NPC
+enters view and ~30 when it leaves; wireframe/flat control 30,
+Gouraud diagnostic and FULL ~20. Diagnostic paths differ in more
+than lighting, and camera visibility changes other geometry. This
+is a strong correlation, not proof of the individual NPC cost.
+User did not fill exact tested HEAD/date or FPS range fields;
+reported identity check PASS and log receipts confirm all four
+C.1–4 switches were enabled.
+
+Recounted lagi(20261217-225059).log:
+- 72 NativeFrameCornerCache samples: 221780 requests, 137710 hits,
+  84070 misses. 72 NativePointViewReuse: 2861 hits, 81209 misses,
+  zero bypasses (3.40% of primary misses). Additional lookup has
+  weak reuse opportunity; keep code, switch OFF next build.
+- 91 NativeDynamicSubdiv: 44032 candidates, 3485 hits, 40547
+  writes (7.91% exact reuse). Keep code, switch OFF next build.
+- 91 NativeOrderedPerf/Residency/PartialResidency samples:
+  284 partial candidates, 254 hits, 30 misses, zero resource
+  rejects, 3748 hidden ranges, 3274 partial draws, 4257 quads.
+  Retain partial certified and hidden fast reject provisionally.
+- 49 resident model windows; no recorded bind/proof/certificate/
+  epoch fault in those records. All primary/partial/dynamic
+  counter relationships reconciled in prior review.
+- Prior review of lit Caravan-sized frames: low/high lighting
+  work averages 1615/4239 requests, 3.27/8.19 ms lighting,
+  24.80/33.86 ms render. Not controlled same-camera A/B;
+  task ~4.14 ms in both groups. Do not add inclusive renderer
+  substage timings as if independent.
+- Net gain from C.1–4 not established. Retain billboard basis
+  and hidden rejection provisionally; persistent full-light
+  cache stays OFF. No change to default flags.
+
+### P1.4B.4C.5–9 — model attribution and exact arithmetic experiments
+
+22e3409: four independent, default-OFF build switches.
+ffc9acd: sampled NativeModelWorkGroup/NativeModelWorkRange.
+Use existing append sample (publication divisible by 120), FULL
+mode 1/2, valid prepared visibility and exact physical range
+replay. Count actual primary corner requests/cache hits per
+polygon from existing counters. Match the publication to the
+ordered run plan, not adjacent log entries. Classes 0 static,
+1 dynamic nonbillboard suffix, 2 billboard, 3 unranged. Report
+group totals, plus union of top 8 ranges by requests and by run
+starts with producer order, model pointer/generation, bundle,
+cell/object/table and physical extent. A run start is attributed
+to its first quad; quads attributed individually, crossRuns is a
+publication-wide count repeated in group lines. Planned runs/quads
+are not measured per-model GPU time. No actor identity assumed
+from model pointer or order; skeletal parts can occupy multiple
+ranges. No clocks in corner loop, GPU serialization or visibility
+policy change. Extra sampled processing/logging is not free.
+NativeModelWorkInvalid indicates bad mapping; discard that sample.
+Sum of group requests/hits should equal the actual lighting
+traversal totals; misses=requests-hits. Sum of plannedQuads and
+runStarts should equal same publication's ordered plan if present.
+Bounded range reports need not sum to group totals.
+
+4acc76b: native_point_exact_quotient for already checked
+positive nonzero divisor and dividend <= 2^24. For n<d return
+zero. Float division only estimates integer quotient, correct by
+one and prove q*d <= n < (q+1)*d using exact integer products.
+Fallback to signed division for any failed proof or unsupported
+domain. No change to distance, integer sqrt, signed overflow,
+rounding, narrowing, color or final RGB555. C7 candidate does
+not replace native division with approximate reciprocal.
+a39f101: host test covers candidate and full signed domains,
+boundary and near-integer cases. Isolated x86-64 test using
+exact extracted quotient function and byte-identical test source
+passed 3,032,771 comparisons (g++ -O3 -fno-fast-math
+-ffp-contract=off, assertions enabled). Full renderer not compiled.
+
+579bc0a, 70096e0, a800c80: native widening NEON basis rotation.
+Prepare signed 32-bit packed rows once per exact basis only if
+all nine int64 columns fit int32; otherwise original scalar
+rotation. Widened signed 32x16 MAC sums fit int64; shift and
+narrow preserve low signed output bits. SIMD lanes are basis
+axes, not four independent point corners. Full batched lighting
+evaluation remains an investigation, not implemented. Exact
+view-space double transform, broad-phase, sqrt/divide semantics
+remain scalar. Candidate benefit unknown; call/packing cost
+may exceed savings.
+
+dda59c1, e44dd3, 722bd4f: guard and vectorize RGB midpoint
+shade-grid generation for native FULL canonical model updates.
+Identical add-then-half and center operation order, no new
+quantization, no fused operations. Scalar fallback for other
+views or unusual inputs. Only shade interpolation, not XYZ,
+texture UV, authored Gouraud accumulation or draw order.
+Isolate native_point_neon.cpp with -mfpu=neon, -O3,
+-fno-fast-math and -ffp-contract=off; no ISA changes to the
+rest of Neptune. Both point candidates require existing frame
+corner cache and identity evaluator.
+
+345f7bf, 7b5d7a6, 10dd88a, 564184f: startup SIMD probe,
+512 deterministic trials including signed extremes, random
+RGB555 shade values, signed zero and rejected subnormal.
+Compare widened rotation and exact midpoint float representations
+against scalar references, enable each only if it passes.
+NativeNeonProbe rotate=1 shadeGrid=1 trials=512 expected.
+Final exact NEON translation unit (Git blob
+2716a60710d70cef4ace1500488c29a4a7d26b0d) cross-compiled
+successfully with clang++ armv7-none-eabi/cortex-a9/NEON.
+No ARM execution or full VitaSDK integration compile here;
+startup probe has not yet run. Float grid equivalence assumes
+normal round-to-nearest mode as in existing renderer; bounded
+normal/zero inputs avoid subnormal intermediates. No shader changes.
+
+### Next hardware gate — C.5–9
+
+Retain FULL, 500/222/222, same save/camera, existing accepted
+configuration, primary frame cache ON, persistent primary cache OFF,
+partial certified ON, billboard basis ON, hidden fast reject ON,
+detailed timing/traces OFF. Use existing build cache.
+Explicitly disable LAGI_NATIVE_POINT_VIEW_REUSE and
+LAGI_NATIVE_DYNAMIC_SUBDIV_REUSE.
+Build A: LAGI_NATIVE_MODEL_WORK_AUDIT=ON; exact quotient,
+NEON rotation and NEON shade grid OFF.
+Build B: same settings, enable LAGI_NATIVE_POINT_EXACT_QUOTIENT,
+LAGI_NATIVE_POINT_NEON_ROTATE and LAGI_NATIVE_NEON_SHADE_GRID.
+Independently switch off any regression or negative candidate.
+Both builds startup NativePreparationCandidates:
+billboardBasis=1 pointView=0 hiddenFastReject=1 dynamicSubdiv=0.
+NativeLightingCandidates:
+A modelWork=1 exactQuotient=0 neonRotate=0 neonShadeGrid=0;
+B modelWork=1 exactQuotient=1 neonRotate=1 neonShadeGrid=1
+plus successful NativeNeonProbe. No change to default options.
+
+Capture repeated NPC visible/offscreen transitions, same static
+holds with tents/small fire, flame-only sky control, close NPC
+without flames, walking/rotation and grayscale/FULL controls.
+Compare matched non-audit steady frame timing, lighting and
+submission; attribute workload via sample records. Do not
+interpret per-range request counts as timing. Need 30 FPS and
+unchanged exact lighting, animation, geometry, UV, shading,
+occlusion and blend/order. Camp/morph/shop/field/battle regression
+checks remain required. If the audit reveals heavy static
+rather than dynamic costs, redirect effort accordingly. If
+arithmetic candidates fail to help, investigate a better
+batched evaluator or producer/model grouping rather than
+assuming SGX fill rate or lowering resolution. P1.4B.4D–F pending.
