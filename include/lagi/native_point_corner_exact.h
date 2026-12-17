@@ -75,13 +75,18 @@ inline bool evaluate_native_identity_corner(const std::int32_t position[3],
             static_cast<std::uint64_t>(std::int64_t(delta[i])*factor)>>16);
     out={};
     out.active=true;
+#if LAGI_NATIVE_POINT_NEON_ROTATE
+    if(basis.packedValid)
+        native_point_neon_rotate(basis.packedRows,vector,out.vector);
+    else
+#endif
     for(unsigned axis=0;axis<3;++axis) {
         std::int64_t rotated=0;
         for(unsigned row=0;row<3;++row)
             rotated+=basis.column[axis][row]*vector[row];
         out.vector[axis]=static_cast<std::int16_t>(rotated>>16);
-        out.color[axis]=color[axis];
     }
+    for(unsigned axis=0;axis<3;++axis)out.color[axis]=color[axis];
     return true;
 }
 
