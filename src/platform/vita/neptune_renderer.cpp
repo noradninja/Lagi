@@ -113,6 +113,9 @@ unsigned char* getVdp1Pointer(unsigned int EA);
 #include <utility>
 #include <vector>
 
+#ifndef NEPTUNE_RESIDENT_PARTIAL_CERTIFIED
+#define NEPTUNE_RESIDENT_PARTIAL_CERTIFIED 0
+#endif
 #ifndef LAGI_NEPTUNE_OPTIMIZED
 #define LAGI_NEPTUNE_OPTIMIZED 0
 #endif
@@ -14150,7 +14153,8 @@ bool submit_vdp1_model(
                 acquireMiss=0,certified=0;
 #if NEPTUNE_RESIDENT_PARTIAL_CERTIFIED
             unsigned partialCandidates=0,partialHits=0,partialMisses=0,
-                hiddenRanges=0;
+                partialResourceRejected=0,hiddenRanges=0,
+                partialDraws=0,partialQuads=0;
 #endif
             unsigned residentQuads=0,noBinding=0,noGeometry=0,
                 proofBlocked=0,crossRange=0,forced=0,bindFailed=0,
@@ -14245,6 +14249,9 @@ bool submit_vdp1_model(
             neptune::GeometryRepresentationKey key{};
             std::weak_ptr<const void> owner;
             neptune::ResidentGeometryDependencies dependencies;
+#if NEPTUNE_RESIDENT_PARTIAL_CERTIFIED
+            bool partialCertified=false;
+#endif
         };
         static std::vector<ResidentModelBinding> residentBindings;
         static std::vector<int> residentPolygonBinding;
@@ -14377,7 +14384,12 @@ bool submit_vdp1_model(
                 const auto* snapshot=resource.model;
                 if(!resource.key.valid() || !snapshot || snapshot->polygons.size()!=range.count ||
                     (snapshot->polygons.size()==6u && snapshot->vertices.size()==36u)) {
-                    if(sampleOrderedPerf) ++residencySample.resource;
+                    if(sampleOrderedPerf) {
+                        ++residencySample.resource;
+#if NEPTUNE_RESIDENT_PARTIAL_CERTIFIED
+                        if(partial) ++residencySample.partialResourceRejected;
+#endif
+                    }
                     continue;
                 }
                 ResidentModelBinding binding{};
@@ -14464,6 +14476,7 @@ bool submit_vdp1_model(
                         }
                         continue;
                     }
+                    binding.partialCertified=true;
                     if(sampleOrderedPerf) ++residencySample.partialHits;
                 }
 #endif
@@ -15613,8 +15626,15 @@ bool submit_vdp1_model(
 #if NEPTUNE_RESIDENT_GEOMETRY_PREFLIGHT
                     if(sampleOrderedPerf) {
                         const auto quads=run.count/neptune::kSubdivisionIndicesPerQuad;
-                        if(residentDraw) residencySample.residentQuads+=quads;
-                        else {
+                        if(residentDraw) {
+                            residencySample.residentQuads+=quads;
+#if NEPTUNE_RESIDENT_PARTIAL_CERTIFIED
+                            if(residentBindings[static_cast<std::size_t>(bindingIndex)].partialCertified) {
+                                ++residencySample.partialDraws;
+                                residencySample.partialQuads+=quads;
+                            }
+#endif
+                        } else {
                             ++*fallbackReason;
                             residencySample.fallbackQuads+=quads;
                         }
@@ -15713,10 +15733,12 @@ bool submit_vdp1_model(
                     residencySample.noBinding,residencySample.noGeometry,residencySample.proofBlocked,
                     residencySample.crossRange,residencySample.forced,residencySample.bindFailed);
 #if NEPTUNE_RESIDENT_PARTIAL_CERTIFIED
-                logging::writef("[NativePartialResidency] publication=%llu scene=%u candidates=%u hits=%u misses=%u hidden=%u\n",
+                logging::writef("[NativePartialResidency] publication=%llu scene=%u candidates=%u hits=%u misses=%u resourceRejected=%u hidden=%u draws=%u quads=%u\n",
                     static_cast<unsigned long long>(azel_bridge::published_frame_number()),
                     unsigned(g_sceneGameMode),residencySample.partialCandidates,
-                    residencySample.partialHits,residencySample.partialMisses,residencySample.hiddenRanges);
+                    residencySample.partialHits,residencySample.partialMisses,
+                    residencySample.partialResourceRejected,residencySample.hiddenRanges,
+                    residencySample.partialDraws,residencySample.partialQuads);
 #endif
 #endif
                 logging::writef("[NativeOrderedPerf] publication=%llu scene=%u polys=%u visible=%u runs=%u textureChanges=%u payloadUs=%u planUs=%u setupUs=%u drawUs=%u residentDraws=%u fallbackRuns=%u streamChanges=%u\n",
