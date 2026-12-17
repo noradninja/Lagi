@@ -26,6 +26,27 @@ inline bool native_corner_broad_delta(const std::int32_t position[3],
     }
     return true;
 }
+// The positive, bounded quotient is exactly representable as a float
+// integer. The float division is only an estimate; verify the defining
+// integer quotient inequalities, and use the native signed division
+// whenever the estimate is not correctable by one. No reciprocal
+// approximation is permitted to change a native result.
+inline std::int32_t native_point_exact_quotient(std::int32_t dividend,
+    std::int32_t divisor) {
+    // Caller has already checked divide-by-zero and signed overflow.
+    if(dividend<0 || divisor<=0 || dividend>0x01000000)
+        return dividend/divisor;
+    const auto n=static_cast<std::uint32_t>(dividend);
+    const auto d=static_cast<std::uint32_t>(divisor);
+    if(n<d)return 0;
+    auto q=static_cast<std::uint32_t>(float(n)/float(d));
+    auto product=std::uint64_t(q)*d;
+    if(product>n && q) {--q;product-=d;}
+    else if(product+d<=n) {++q;product+=d;}
+    if(product<=n && product+d>n)return static_cast<std::int32_t>(q);
+    return dividend/divisor;
+}
+
 // Exact specialization for the identity rotation of the prepared corner
 // matrix. Preserve the native signed quotient, narrowing and overflow rules.
 inline bool evaluate_native_identity_corner(const std::int32_t position[3],
@@ -43,7 +64,11 @@ inline bool evaluate_native_identity_corner(const std::int32_t position[3],
     if(!divisor || (dividend==std::numeric_limits<std::int32_t>::min() && divisor==-1))
         return false;
     // The broad phase already guarantees distance <= unsigned params[3].
+#if LAGI_NATIVE_POINT_EXACT_QUOTIENT
+    const auto factor=native_point_exact_quotient(dividend,divisor);
+#else
     const auto factor=dividend/divisor;
+#endif
     std::int16_t vector[3];
     for(unsigned i=0;i<3;++i)
         vector[i]=static_cast<std::int16_t>(
