@@ -14133,6 +14133,24 @@ bool submit_vdp1_model(
         visibleQuads.assign(model.polygonCount, 0u);
 
         const std::uint64_t tPayload = sceKernelGetProcessTimeWide();
+        // Use the existing ordered timing cadence to attribute residency
+        // exclusions before payload generation, without GPU serialization.
+        static unsigned nativeOrderedSample=0;
+        const bool sampleOrderedPerf=subdividedTexturedLit &&
+            g_residentVdp1Model==ResidentVdp1Model::LiveTown &&
+            g_viewMode==7 && (g_sceneGameMode==1u || g_sceneGameMode==2u) &&
+            nativeOrderedSample++%60u==0u;
+#if NEPTUNE_RESIDENT_GEOMETRY_PREFLIGHT
+        struct OrderedResidencySample {
+            unsigned ranges=0,invalid=0,noModel=0,billboard=0,dynamic=0,
+                animatedColor=0,localOrigin=0,partialVisibility=0,
+                badTexture=0,overlap=0,resource=0,eligible=0,
+                acquireMiss=0,certified=0;
+            unsigned residentQuads=0,noBinding=0,noGeometry=0,
+                proofBlocked=0,crossRange=0,forced=0,bindFailed=0,
+                fallbackQuads=0;
+        } residencySample;
+#endif
 #if NEPTUNE_SPLIT_SUBDIV_PRIMARY
         const bool primary=splitSubdivisionPrimary();
 #endif
@@ -14256,15 +14274,35 @@ bool submit_vdp1_model(
             const auto& sources=azel_bridge::published_submissions();
             for(const auto& range:g_sceneSubmissionRanges) {
                 ++g_modelResidentCandidates;
+                if(sampleOrderedPerf) ++residencySample.ranges;
                 if(!range.count || range.first>=model.polygonCount ||
                     range.count>model.polygonCount-range.first ||
-                    range.azelOrder>=sources.size())continue;
+                    range.azelOrder>=sources.size()) {
+                    if(sampleOrderedPerf) ++residencySample.invalid;
+                    continue;
+                }
                 const auto& source=sources[range.azelOrder];
                 const auto& state=source.state;
-                if(source.adaptedModelIndex<0 || !state.hasModelMatrix ||
-                    state.billboard || liveTownSubmissionIsDynamic(source) ||
-                    state.animatedColorCount || state.localCoordinatesX!=176 ||
-                    state.localCoordinatesY!=112)continue;
+                if(source.adaptedModelIndex<0 || !state.hasModelMatrix) {
+                    if(sampleOrderedPerf) ++residencySample.noModel;
+                    continue;
+                }
+                if(state.billboard) {
+                    if(sampleOrderedPerf) ++residencySample.billboard;
+                    continue;
+                }
+                if(liveTownSubmissionIsDynamic(source)) {
+                    if(sampleOrderedPerf) ++residencySample.dynamic;
+                    continue;
+                }
+                if(state.animatedColorCount) {
+                    if(sampleOrderedPerf) ++residencySample.animatedColor;
+                    continue;
+                }
+                if(state.localCoordinatesX!=176 || state.localCoordinatesY!=112) {
+                    if(sampleOrderedPerf) ++residencySample.localOrigin;
+                    continue;
+                }
                 const bool staticRange=range.first<g_liveTownStaticPolygonCount &&
                     range.count<=g_liveTownStaticPolygonCount-range.first;
                 // Check pending canonical position work during the existing
@@ -14278,7 +14316,16 @@ bool submit_vdp1_model(
                 for(std::size_t p=range.first;p<range.first+range.count;++p) {
                     if(!g_liveTownGouraudPrep[p].visible ||
                         model.polygonTextureIndices[p]>=bucketCount ||
-                        residentPolygonBinding[p]>=0) { full=false;break; }
+                        residentPolygonBinding[p]>=0) {
+                        if(sampleOrderedPerf) {
+                            if(!g_liveTownGouraudPrep[p].visible)
+                                ++residencySample.partialVisibility;
+                            else if(model.polygonTextureIndices[p]>=bucketCount)
+                                ++residencySample.badTexture;
+                            else ++residencySample.overlap;
+                        }
+                        full=false;break;
+                    }
                     if(checkPositionValidity && (!g_sceneSubdivPositionValid[p]
 #if NEPTUNE_RESIDENT_GEOMETRY_DEFER_XYZ && LAGI_FIELD_SUBDIV_CACHE
                         || pendingUv(p)
@@ -14292,7 +14339,11 @@ bool submit_vdp1_model(
                 const auto resource=azel_bridge::published_geometry_resource(index,source.modelGeneration);
                 const auto* snapshot=resource.model;
                 if(!resource.key.valid() || !snapshot || snapshot->polygons.size()!=range.count ||
-                    (snapshot->polygons.size()==6u && snapshot->vertices.size()==36u))continue;
+                    (snapshot->polygons.size()==6u && snapshot->vertices.size()==36u)) {
+                    if(sampleOrderedPerf) ++residencySample.resource;
+                    continue;
+                }
+                if(sampleOrderedPerf) ++residencySample.eligible;
                 ++g_modelResidentEligible;
                 ResidentModelBinding binding{};
                 binding.first=range.first;binding.count=range.count;
@@ -14335,6 +14386,7 @@ bool submit_vdp1_model(
                             return readDependency(range.first+i,current) && current==expected;
                         });
                     if(allocation) {
+                        if(sampleOrderedPerf) ++residencySample.certified;
                         const auto* resident=reinterpret_cast<const neptune::SubdivisionGeometryVertex*>(
                             base+allocation.offset);
 #if NEPTUNE_RESIDENT_GEOMETRY_DEFER_XYZ
@@ -14637,10 +14689,6 @@ bool submit_vdp1_model(
             g_residentVdp1Model==ResidentVdp1Model::LiveTown) {
             // Distinguish run planning, residual setup and CPU draw time.
             // No sceGxmFinish or additional GPU dependency is introduced.
-            static unsigned nativeOrderedSample=0;
-            const bool sampleOrderedPerf=g_viewMode==7 &&
-                (g_sceneGameMode==1u || g_sceneGameMode==2u) &&
-                nativeOrderedSample++%60u==0u;
             const auto orderedPlanStart=sampleOrderedPerf?sceKernelGetProcessTimeWide():0u;
             struct NativeOrderedRun {
                 unsigned texture,firstIndex,count;
@@ -15112,7 +15160,10 @@ bool submit_vdp1_model(
                     const auto allocation=g_residentModelGeometry.acquire(arena,base,
                         binding.key,binding.owner,canonical,bytes,residentSerial,
                         g_modelGeometryRevisions.proof(binding.first,binding.count),auditResident);
-                    if(!allocation) continue;
+                    if(!allocation) {
+                        if(sampleOrderedPerf) ++residencySample.acquireMiss;
+                        continue;
+                    }
                     binding.geometry=reinterpret_cast<const neptune::SubdivisionGeometryVertex*>(
                         base+allocation.offset);
                     if(!binding.dependencies.empty())
@@ -15438,9 +15489,27 @@ bool submit_vdp1_model(
                 bool residentDraw=false;
                 if(tryResidentModels) {
                     const auto bindingIndex=residentPolygonBinding[runPolygon];
+#if NEPTUNE_RESIDENT_GEOMETRY_PREFLIGHT
+                    // Attribute each fallback to its first failed draw gate.
+                    // Do not re-run the certificate or local-offset proof.
+                    unsigned* fallbackReason=&residencySample.noBinding;
+#endif
                     if(bindingIndex>=0) {
                         const auto& binding=residentBindings[static_cast<std::size_t>(bindingIndex)];
                         std::size_t localIndex=0;
+#if NEPTUNE_RESIDENT_GEOMETRY_PREFLIGHT
+                        if(sampleOrderedPerf) {
+                            fallbackReason=&residencySample.noGeometry;
+                            if(binding.geometry) {
+                                fallbackReason=&residencySample.crossRange;
+#if NEPTUNE_RESIDENT_GEOMETRY_DEFER_XYZ
+                                if(g_residentModelGeometry.certificateFailed() ||
+                                    g_residentModelGeometry.proofFailed())
+                                    fallbackReason=&residencySample.proofBlocked;
+#endif
+                            }
+                        }
+#endif
                         if(binding.geometry
 #if NEPTUNE_RESIDENT_GEOMETRY_DEFER_XYZ
                             && !g_residentModelGeometry.certificateFailed()
@@ -15462,16 +15531,35 @@ bool submit_vdp1_model(
                                 for(auto p=runPolygon;p<runEnd;++p)
                                     if(pendingUv(p)) {forceFallback=true;break;}
 #endif
-                            if(forceFallback) ++g_modelForcedFallbackRuns;
-                            else
+                            if(forceFallback) {
+                                ++g_modelForcedFallbackRuns;
+#if NEPTUNE_RESIDENT_GEOMETRY_PREFLIGHT
+                                if(sampleOrderedPerf) fallbackReason=&residencySample.forced;
+#endif
+                            } else
 #endif
                             if(bindModelStreams(binding.geometry,
                                 g_splitShade+binding.first*neptune::kSubdivisionVerticesPerQuad)) {
                                 indices=g_residentTopology+localIndex;
                                 residentDraw=true;
-                            } else ++g_modelResidentBindFailures;
+                            } else {
+                                ++g_modelResidentBindFailures;
+#if NEPTUNE_RESIDENT_GEOMETRY_PREFLIGHT
+                                if(sampleOrderedPerf) fallbackReason=&residencySample.bindFailed;
+#endif
+                            }
                         }
                     }
+#if NEPTUNE_RESIDENT_GEOMETRY_PREFLIGHT
+                    if(sampleOrderedPerf) {
+                        const auto quads=run.count/neptune::kSubdivisionIndicesPerQuad;
+                        if(residentDraw) residencySample.residentQuads+=quads;
+                        else {
+                            ++*fallbackReason;
+                            residencySample.fallbackQuads+=quads;
+                        }
+                    }
+#endif
                     if(!residentDraw) {
                         ++g_modelResidentFallbackRuns;
 #if NEPTUNE_RESIDENT_GEOMETRY_DEFER_XYZ
@@ -15552,6 +15640,19 @@ bool submit_vdp1_model(
             g_profileGouraudDrawUs=static_cast<unsigned>(
                 sceKernelGetProcessTimeWide()-drawStart);
             if(sampleOrderedPerf) {
+#if NEPTUNE_RESIDENT_GEOMETRY_PREFLIGHT
+                logging::writef("[NativeOrderedResidency] publication=%llu scene=%u active=%u ranges=%u invalid=%u noModel=%u billboard=%u dynamic=%u animatedColor=%u localOrigin=%u visibility=%u badTexture=%u overlap=%u resource=%u eligible=%u acquireMiss=%u certified=%u residentQuads=%u fallbackQuads=%u noBinding=%u noGeometry=%u proofBlocked=%u crossRange=%u forced=%u bindFailed=%u\n",
+                    static_cast<unsigned long long>(azel_bridge::published_frame_number()),
+                    unsigned(g_sceneGameMode),unsigned(tryResidentModels),
+                    residencySample.ranges,residencySample.invalid,residencySample.noModel,
+                    residencySample.billboard,residencySample.dynamic,residencySample.animatedColor,
+                    residencySample.localOrigin,residencySample.partialVisibility,
+                    residencySample.badTexture,residencySample.overlap,residencySample.resource,
+                    residencySample.eligible,residencySample.acquireMiss,residencySample.certified,
+                    residencySample.residentQuads,residencySample.fallbackQuads,
+                    residencySample.noBinding,residencySample.noGeometry,residencySample.proofBlocked,
+                    residencySample.crossRange,residencySample.forced,residencySample.bindFailed);
+#endif
                 logging::writef("[NativeOrderedPerf] publication=%llu scene=%u polys=%u visible=%u runs=%u textureChanges=%u payloadUs=%u planUs=%u setupUs=%u drawUs=%u residentDraws=%u fallbackRuns=%u streamChanges=%u\n",
                     static_cast<unsigned long long>(azel_bridge::published_frame_number()),
                     unsigned(g_sceneGameMode),unsigned(model.polygonCount),visibleCount,
