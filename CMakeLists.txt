@@ -232,6 +232,12 @@ option(LAGI_NATIVE_POINT_IDENTITY_EVAL "Specialize exact primary corner identity
 option(LAGI_NATIVE_POINT_RANGE_REJECT "Conservatively reject entire out-of-range primary light model spans" OFF)
 option(LAGI_NATIVE_RBG_RESOLVE_REUSE "Retain exact native RBG resolve with unchanged full dependencies" OFF)
 option(LAGI_NATIVE_SUBDIV_PREP_OPTIMIZE "Skip redundant native subdivision preparation while preserving visibility and streams" OFF)
+option(LAGI_NATIVE_BILLBOARD_BASIS_REUSE "Reuse exact camera-dependent billboard basis across native submissions" OFF)
+option(LAGI_NATIVE_POINT_VIEW_REUSE "Reuse exact view-space corner positions across primary light slots" OFF)
+option(NEPTUNE_RESIDENT_HIDDEN_FAST_REJECT "Reject fully invisible static ranges before partial residency dependency work" OFF)
+if(LAGI_NATIVE_POINT_VIEW_REUSE AND (NOT LAGI_NATIVE_FRAME_CORNER_CACHE OR NOT LAGI_NATIVE_POINT_IDENTITY_EVAL))
+ message(FATAL_ERROR "Point view reuse requires frame corner cache and identity evaluation")
+endif()
 option(LAGI_NATIVE_SHADOW_TRACE "Audit native town shadow/ground-effect draw and overlap on existing GPU timing samples" OFF)
 option(LAGI_WORLD_SPRITE_TRACE "Profile actual clipped projected textured sprite area on existing GPU timing samples" OFF)
 option(LAGI_BATTLE_VFX_TRACE "Collect non-serialized battle VFX and presentation timing" OFF)
@@ -9001,6 +9007,7 @@ target_compile_definitions(lagi PRIVATE LAGI_FIELD_CRAM_REVERSE_INDEX=$<BOOL:${L
  target_compile_definitions(lagi PRIVATE NEPTUNE_RESIDENT_GEOMETRY_PREFLIGHT=$<BOOL:${NEPTUNE_RESIDENT_GEOMETRY_PREFLIGHT}>)
  target_compile_definitions(lagi PRIVATE NEPTUNE_RESIDENT_GEOMETRY_DEFER_XYZ=$<BOOL:${NEPTUNE_RESIDENT_GEOMETRY_DEFER_XYZ}>)
  target_compile_definitions(lagi PRIVATE NEPTUNE_RESIDENT_PARTIAL_CERTIFIED=$<BOOL:${NEPTUNE_RESIDENT_PARTIAL_CERTIFIED}>)
+ target_compile_definitions(lagi PRIVATE LAGI_NATIVE_BILLBOARD_BASIS_REUSE=$<BOOL:${LAGI_NATIVE_BILLBOARD_BASIS_REUSE}> LAGI_NATIVE_POINT_VIEW_REUSE=$<BOOL:${LAGI_NATIVE_POINT_VIEW_REUSE}> NEPTUNE_RESIDENT_HIDDEN_FAST_REJECT=$<BOOL:${NEPTUNE_RESIDENT_HIDDEN_FAST_REJECT}>)
 # Temporary bring-up aid only. The long-term target is the complete Azel
 # runtime graph, not a Ruins-only binary. While enabled, this trims unreachable
 # code so adapter work can proceed against the first playable scene without
