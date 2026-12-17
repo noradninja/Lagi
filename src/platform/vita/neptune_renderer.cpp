@@ -181,8 +181,10 @@ static bool g_gpuPassSample=false;
 static unsigned g_gpuPassWorldWaitUs=0;
 static std::uint64_t g_gpuPassFinalStartUs=0;
 
-#if LAGI_NATIVE_NEON_SHADE_GRID
+#if LAGI_NATIVE_POINT_NEON_ROTATE || LAGI_NATIVE_NEON_SHADE_GRID
 namespace lagi {
+unsigned native_neon_candidate_probe();
+extern bool g_nativeNeonShadeGridReady;
 bool native_neon_shade_grid(const float corner[4][3],
     float r[9],float g[9],float b[9]);
 }
@@ -3205,6 +3207,11 @@ bool init()
     logging::writef("[NativeRbgResolveCandidate] reuse=%u\n",unsigned(LAGI_NATIVE_RBG_RESOLVE_REUSE));
     logging::writef("[NativeResidentCandidate] partialCertified=%u\n",
         unsigned(NEPTUNE_RESIDENT_PARTIAL_CERTIFIED));
+#if LAGI_NATIVE_POINT_NEON_ROTATE || LAGI_NATIVE_NEON_SHADE_GRID
+    const auto neonProbe=lagi::native_neon_candidate_probe();
+    logging::writef("[NativeNeonProbe] rotate=%u shadeGrid=%u trials=512\n",
+        unsigned((neonProbe&1u)!=0),unsigned((neonProbe&2u)!=0));
+#endif
     logging::writef("[NativeLightingCandidates] modelWork=%u exactQuotient=%u neonRotate=%u neonShadeGrid=%u\n",
         unsigned(LAGI_NATIVE_MODEL_WORK_AUDIT),unsigned(LAGI_NATIVE_POINT_EXACT_QUOTIENT),
         unsigned(LAGI_NATIVE_POINT_NEON_ROTATE),unsigned(LAGI_NATIVE_NEON_SHADE_GRID));
@@ -14716,7 +14723,8 @@ bool submit_vdp1_model(
 #if LAGI_NATIVE_NEON_SHADE_GRID
                 // Native FULL only. Unusual inputs and diagnostic views
                 // retain the original scalar per-channel operation order.
-                if(!(sceneStaticPositions && g_viewMode==7 && !g_fieldProbeActive &&
+                if(!(lagi::g_nativeNeonShadeGridReady && sceneStaticPositions &&
+                    g_viewMode==7 && !g_fieldProbeActive &&
                     lagi::native_neon_shade_grid(shade.corner,gridR,gridG,gridB)))
 #endif
                 {
