@@ -2714,3 +2714,87 @@ camera rotation/sky/ground/transition/fade correctness, firelight, shadows,
 Camp, field and normal combat. New low-rate logs NativeFrameCornerCache,
 NativePointKeyAudit, NativePointRange, NativeRbgResolveReuse and existing
 NativeOrderedPerf. One combined test; no claim of individual speedup.
+
+### P1.4B.2B.5 / P1.4B.3 receipt — 86ab1ea (2026-12-16)
+
+Owner report: 20 PASS, 4 FAIL, 1 N/T, 5 PENDING. FULL, reported
+500 MHz CPU/max clocks (not independently confirmed). Startup receipts
+in `lagi(20261217-013420).log` match intended candidates: frame cache,
+identity eval, range reject, RBG reuse, subdivision prep enabled;
+persistent primary cache and serialized GPU timing disabled. Existing
+save/build/install checklist entries remain pending as recorded.
+Camp day/night, Caravan lighting, fire assembly, shadow, shop and
+RBG visual checks pass. Wide Caravan 20 FPS; large flames/open sky
+30; complex background and rotation 20–30. Field typical 30,
+minimum 20; normal combat N/T. No isolated candidate A/B speedup.
+
+### P1.4B.4A — residency attribution before changing eligibility
+
+Recounted the current log. For 73 NativeOrderedPerf records with
+scene=2 and 1400–1600 polygons (Caravan-sized workload):
+mean 747 visible quads, 553 runs, 549 texture transitions,
+111 resident draws, 442 fallback runs (79.94% of runs), 28 stream
+changes. Mean payload 2.421 ms, plan 0.503 ms, setup 0.151 ms,
+CPU draw 0.927 ms (max 1.599 ms). These are sampled CPU phases,
+not exclusive GPU execution. Do not label the inclusive gourIndex
+interval or total scene submit as 5–7 ms of GXM draws.
+The fallback percentage is a count of runs, not geometry bytes,
+quads, cache misses or a proportional speedup opportunity.
+
+Across 66 scene-mode-2 NeptuneResidentModelWindow records, aggregate
+1,737,166 range candidates, 184,739 eligible, 307,284 combined
+visibility/texture/overlap rejects, 148,532 hits, 366 uploads,
+741,405 resident draws, 2,873,423 fallback runs, zero bind/proof/
+certificate faults, 226,308 deferred XYZ quads and 5,720 restored.
+These windows include other mode-2 workloads; do not interpret them
+as a matched Caravan-only benchmark. Resident hit/upload counters
+have different semantics from eligibility and draw counts.
+
+Source audit at 86ab1ea: resident split XYZ/UV and per-frame shade
+streams already exist. Lighting is not directly in the representation
+key, and shade updates already compare exact corner bits. Preflight
+excludes invalid range, missing adapted model/matrix, billboard,
+dynamic (including corrected shadow and auto-dynamic identities),
+animated color, nonstandard origin, any invisible quad, invalid
+texture, overlapping binding, and invalid/unsupported resource.
+The fully-visible admission rule protects canonical storage: invisible
+slots are skipped during payload prep. Blindly admitting a partially
+visible range could certify stale XYZ/UV bytes. Transformed geometry
+key includes all twelve model matrix words; changing transforms and
+authored local origin are not interchangeable. Animated color can
+affect CPU flattening/admission and must not be assumed geometry-only.
+Ordered runs may cross binding boundaries; local index offset proof,
+paired stream binding, forced reconstruction audits and epoch
+retirement remain mandatory.
+
+`c06be53` adds one NativeOrderedResidency record on the existing
+NativeOrderedPerf cadence (every 60 eligible submissions). It counts
+first-failing range gates; separately counts acquire misses, certificate
+hits, resident/fallback quads and mutually exclusive draw fallback
+reasons (no binding, no geometry, blocked proof, cross range, forced
+audit, bind failure). active=0 means no resident attempt. It does not
+alter visibility, admission, draw order, data dependencies or GPU
+synchronization. No new build flag or clock calls; the diagnostic is
+sampled, not a guaranteed zero-overhead measurement. Remote diff
+reviewed; Vita compile and hardware behavior not yet verified.
+
+Next gate: existing-cache FULL configure/build/install with exactly
+the 86ab1ea candidate flags; verify fresh log/receipts and repeat
+matched distant, close/open-sky, complex-background and rotation
+Caravan holds. Include Camp, field and combat regressions. Match
+NativeOrderedResidency and NativeOrderedPerf by publication.
+When active=1, sum first-failure range counts plus eligible should
+equal ranges, sum fallback reasons should equal fallbackRuns, and
+residentQuads+fallbackQuads should equal visible. Count acquireMiss
+and certified as subsets, not extra range exclusions.
+
+P1.4B.4B–F remain conditional: prioritize exact partial-visibility
+residency or other admission changes only if evidence supports it;
+prove complete immutable XYZ/UV bytes or per-visible-range validity,
+preserve canonical fallback and paired stream index domains. If
+texture fragmentation dominates, investigate same-order binding
+reduction without moving any authored commands. Audit transformation/
+subdivision cost and asynchronous frame retirement/deadline headroom;
+use a separate controlled timing investigation if GPU attribution is
+still needed. Keep exact lighting, depth, mesh, blending, FULL and
+Azel authority. Do not implement a Caravan-specific workaround.
