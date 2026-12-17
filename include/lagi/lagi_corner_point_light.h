@@ -28,6 +28,7 @@ struct PreparedPointCornerBasis {
 #endif
 };
 #if LAGI_NATIVE_POINT_NEON_ROTATE
+extern bool g_nativePointNeonRotateReady;
 void native_point_neon_rotate(const std::int32_t rows[3][4],
     const std::int16_t vector[3],std::int16_t out[3]);
 #endif
