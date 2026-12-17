@@ -784,6 +784,14 @@ struct SceneSubmissionRange {
 static std::vector<SceneSubmissionRange> g_sceneSubmissionRanges;
 static std::vector<SceneSubmissionRange> g_sceneStaticSubmissionRanges;
 static std::optional<std::size_t> g_sceneSubmissionPolygonPrefix;
+#if LAGI_NATIVE_MODEL_WORK_AUDIT
+// Only populated for one sampled lighting traversal per publication.
+// Keep physical slots separate from producer order; no render policy depends on this.
+struct NativeModelWorkSlot {unsigned requests=0,hits=0;};
+static std::vector<NativeModelWorkSlot> g_nativeModelWorkSlots;
+static std::uint64_t g_nativeModelWorkPublication=0;
+static bool g_nativeModelWorkReady=false;
+#endif
 // Diagnostic readback points selected from projected overlaps of the
 // previously identified circle polygons and other VDP1 submissions.
 struct Vdp1CircleAuditPoint {int x=0,y=0;unsigned circle=0,other=0;};
@@ -3191,6 +3199,9 @@ bool init()
     logging::writef("[NativeRbgResolveCandidate] reuse=%u\n",unsigned(LAGI_NATIVE_RBG_RESOLVE_REUSE));
     logging::writef("[NativeResidentCandidate] partialCertified=%u\n",
         unsigned(NEPTUNE_RESIDENT_PARTIAL_CERTIFIED));
+    logging::writef("[NativeLightingCandidates] modelWork=%u exactQuotient=%u neonRotate=%u neonShadeGrid=%u\n",
+        unsigned(LAGI_NATIVE_MODEL_WORK_AUDIT),unsigned(LAGI_NATIVE_POINT_EXACT_QUOTIENT),
+        unsigned(LAGI_NATIVE_POINT_NEON_ROTATE),unsigned(LAGI_NATIVE_NEON_SHADE_GRID));
     logging::writef("[NativePreparationCandidates] billboardBasis=%u pointView=%u hiddenFastReject=%u dynamicSubdiv=%u\n",
         unsigned(LAGI_NATIVE_BILLBOARD_BASIS_REUSE),unsigned(LAGI_NATIVE_POINT_VIEW_REUSE),
         unsigned(NEPTUNE_RESIDENT_HIDDEN_FAST_REJECT),unsigned(LAGI_NATIVE_DYNAMIC_SUBDIV_REUSE));
@@ -15875,6 +15886,107 @@ bool submit_vdp1_model(
 #endif
                     );
             }
+#if LAGI_NATIVE_MODEL_WORK_AUDIT
+            if(g_nativeModelWorkReady && exactRangeReplay &&
+                g_nativeModelWorkPublication==azel_bridge::published_frame_number() &&
+                g_nativeModelWorkSlots.size()==model.polygonCount) {
+                g_nativeModelWorkReady=false;
+                struct Work {
+                    unsigned polys=0,visible=0,requests=0,hits=0,quads=0,runs=0;
+                    void add(const Work& b) {
+                        polys+=b.polys;visible+=b.visible;requests+=b.requests;
+                        hits+=b.hits;quads+=b.quads;runs+=b.runs;
+                    }
+                };
+                const auto& sources=azel_bridge::published_submissions();
+                const auto n=g_sceneSubmissionRanges.size();
+                static std::vector<std::size_t> owner,ranking;
+                static std::vector<Work> counts;
+                static std::vector<unsigned> categories;
+                owner.assign(model.polygonCount,n);
+                counts.assign(n+1,{});
+                categories.assign(n+1,3u);
+                ranking.clear();
+                bool valid=true;
+                for(std::size_t i=0;i<n;++i) {
+                    const auto& range=g_sceneSubmissionRanges[i];
+                    if(range.azelOrder>=sources.size() || range.first>=owner.size() ||
+                        range.count>owner.size()-range.first) {valid=false;break;}
+                    const auto& sub=sources[range.azelOrder];
+                    categories[i]=sub.state.billboard?2u:
+                        (range.first>=g_liveTownStaticPolygonCount?1u:0u);
+                    for(auto p=range.first;p<range.first+range.count;++p) {
+                        if(owner[p]!=n) {valid=false;break;}
+                        owner[p]=i;
+                    }
+                    if(!valid)break;
+                }
+                if(valid) {
+                    for(std::size_t p=0;p<owner.size();++p) {
+                        auto& w=counts[owner[p]];
+                        ++w.polys;
+                        w.visible+=unsigned(g_liveTownGouraudPrep[p].visible);
+                        w.requests+=g_nativeModelWorkSlots[p].requests;
+                        w.hits+=g_nativeModelWorkSlots[p].hits;
+                    }
+                    unsigned cross=0;
+                    for(const auto& run:orderedRuns) {
+                        const auto first=run.firstIndex/24u;
+                        const auto end=first+run.count/24u;
+                        if(first>=owner.size() || end>owner.size()) {valid=false;break;}
+                        const auto startOwner=owner[first];
+                        ++counts[startOwner].runs;
+                        bool crosses=false;
+                        for(auto p=first;p<end;++p) {
+                            ++counts[owner[p]].quads;
+                            crosses|=owner[p]!=startOwner;
+                        }
+                        cross+=unsigned(crosses);
+                    }
+                    if(valid) {
+                        Work groups[4]{};
+                        for(std::size_t i=0;i<counts.size();++i)groups[categories[i]].add(counts[i]);
+                        const auto publication=static_cast<unsigned long long>(g_nativeModelWorkPublication);
+                        for(unsigned k=0;k<4;++k) {
+                            const auto& w=groups[k];
+                            logging::writef("[NativeModelWorkGroup] publication=%llu scene=%u class=%u polys=%u visible=%u requests=%u hits=%u misses=%u plannedQuads=%u runStarts=%u crossRuns=%u\n",
+                                publication,unsigned(g_sceneGameMode),k,w.polys,w.visible,w.requests,w.hits,w.requests-w.hits,w.quads,w.runs,cross);
+                        }
+                        // Top eight by actual requests and top eight by planned run starts.
+                        // Log each range once; skeletal parts are not assumed to share actor identity.
+                        static std::vector<std::uint8_t> emitted;
+                        emitted.assign(n,0u);
+                        for(unsigned rankMode=0;rankMode<2;++rankMode) {
+                            ranking.clear();
+                            for(std::size_t i=0;i<n;++i)
+                                if(counts[i].requests || counts[i].runs)ranking.push_back(i);
+                            std::sort(ranking.begin(),ranking.end(),[&](std::size_t a,std::size_t b){
+                                const auto x=rankMode?counts[a].runs:counts[a].requests;
+                                const auto y=rankMode?counts[b].runs:counts[b].requests;
+                                return x!=y?x>y:a<b;
+                            });
+                            unsigned reported=0;
+                            for(auto i:ranking) {
+                                if(reported++>=8u)break;
+                                if(emitted[i])continue;
+                                emitted[i]=1u;
+                                const auto& range=g_sceneSubmissionRanges[i];
+                                const auto& sub=sources[range.azelOrder];
+                                const auto& w=counts[i];
+                                logging::writef("[NativeModelWorkRange] publication=%llu scene=%u class=%u order=%u model=%08X generation=%llu bundle=%d cell=%u object=%08X table=%08X first=%u polys=%u visible=%u requests=%u hits=%u misses=%u plannedQuads=%u runStarts=%u\n",
+                                    publication,unsigned(g_sceneGameMode),categories[i],unsigned(range.azelOrder),
+                                    unsigned(reinterpret_cast<std::uintptr_t>(sub.model)),
+                                    static_cast<unsigned long long>(sub.modelGeneration),int(sub.bundleIndex),
+                                    unsigned(sub.cellIndex),unsigned(sub.objectIndex),unsigned(sub.modelTableOffset),
+                                    unsigned(range.first),w.polys,w.visible,w.requests,w.hits,w.requests-w.hits,w.quads,w.runs);
+                            }
+                        }
+                    }
+                }
+                if(!valid)logging::writef("[NativeModelWorkInvalid] publication=%llu\n",
+                    static_cast<unsigned long long>(g_nativeModelWorkPublication));
+            }
+#endif
             static int lastCliffView=-1;
             if(garilCliffObjects && lastCliffView!=g_viewMode) {
                 lastCliffView=g_viewMode;
@@ -19996,6 +20108,9 @@ void end_frame()
 
 static void updateLiveTownAzelLighting()
 {
+#if LAGI_NATIVE_MODEL_WORK_AUDIT
+    g_nativeModelWorkReady=false;
+#endif
     g_profilePrimaryCornerTests = 0u;
     g_profilePrimaryCornerReuses = 0u;
     g_profileTransientMaxPerPolygon = 0u;
@@ -20071,6 +20186,16 @@ static void updateLiveTownAzelLighting()
         g_liveTownGouraudPrep.size() ==
             g_sceneCpuMesh.polygonRecords.size();
 
+#if LAGI_NATIVE_MODEL_WORK_AUDIT
+    const bool sampleModelWork=usePreparedVisibility && g_profileAppendSample &&
+        g_viewMode==7 && (g_sceneGameMode==1u || g_sceneGameMode==2u) &&
+        g_sceneSubmissionPolygonPrefix.has_value();
+    if(sampleModelWork) {
+        g_nativeModelWorkSlots.assign(g_sceneCpuMesh.polygonRecords.size(),{});
+        g_nativeModelWorkPublication=azel_bridge::published_frame_number();
+        g_nativeModelWorkReady=true;
+    }
+#endif
     float cameraForward[3] = {
         g_townCameraTarget[0] - g_townCameraPosition[0],
         g_townCameraTarget[1] - g_townCameraPosition[1],
@@ -20195,6 +20320,10 @@ static void updateLiveTownAzelLighting()
         const std::uint32_t lightIndex = g_liveTownPolygonLightIndices[p];
         const auto& light = g_liveTownLightStates[lightIndex];
         const unsigned mode = (record.lightingControl >> 8) & 3u;
+#if LAGI_NATIVE_MODEL_WORK_AUDIT
+        const unsigned requestsBefore=g_profilePrimaryCornerTests;
+        const unsigned hitsBeforePolygon=g_profilePrimaryCornerReuses;
+#endif
         auto& out = g_sceneCpuMesh.gouraud555[p];
         out = {};
         if (light.transientLaserLightCount) {
@@ -20521,6 +20650,11 @@ static void updateLiveTownAzelLighting()
                     (static_cast<float>(gouraud5) - 16.0f) / 31.0f;
             }
         }
+#if LAGI_NATIVE_MODEL_WORK_AUDIT
+        if(sampleModelWork) g_nativeModelWorkSlots[p]={
+            g_profilePrimaryCornerTests-requestsBefore,
+            g_profilePrimaryCornerReuses-hitsBeforePolygon};
+#endif
     }
 #if LAGI_NATIVE_POINT_RANGE_REJECT
     static unsigned rangeSample=0;
