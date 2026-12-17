@@ -116,6 +116,15 @@ unsigned char* getVdp1Pointer(unsigned int EA);
 #ifndef NEPTUNE_RESIDENT_PARTIAL_CERTIFIED
 #define NEPTUNE_RESIDENT_PARTIAL_CERTIFIED 0
 #endif
+#ifndef LAGI_NATIVE_BILLBOARD_BASIS_REUSE
+#define LAGI_NATIVE_BILLBOARD_BASIS_REUSE 0
+#endif
+#ifndef LAGI_NATIVE_POINT_VIEW_REUSE
+#define LAGI_NATIVE_POINT_VIEW_REUSE 0
+#endif
+#ifndef NEPTUNE_RESIDENT_HIDDEN_FAST_REJECT
+#define NEPTUNE_RESIDENT_HIDDEN_FAST_REJECT 0
+#endif
 #ifndef LAGI_NEPTUNE_OPTIMIZED
 #define LAGI_NEPTUNE_OPTIMIZED 0
 #endif
@@ -3176,6 +3185,9 @@ bool init()
     logging::writef("[NativeRbgResolveCandidate] reuse=%u\n",unsigned(LAGI_NATIVE_RBG_RESOLVE_REUSE));
     logging::writef("[NativeResidentCandidate] partialCertified=%u\n",
         unsigned(NEPTUNE_RESIDENT_PARTIAL_CERTIFIED));
+    logging::writef("[NativePreparationCandidates] billboardBasis=%u pointView=%u hiddenFastReject=%u\n",
+        unsigned(LAGI_NATIVE_BILLBOARD_BASIS_REUSE),unsigned(LAGI_NATIVE_POINT_VIEW_REUSE),
+        unsigned(NEPTUNE_RESIDENT_HIDDEN_FAST_REJECT));
     logging::writef("[NativeTownPerfCandidates] primaryCache=%u subdivPrep=%u\n",
         unsigned(LAGI_NATIVE_PRIMARY_CORNER_CACHE),unsigned(LAGI_NATIVE_SUBDIV_PREP_OPTIMIZE));
     logging::writef(
@@ -8682,6 +8694,27 @@ static void appendSceneModel(
 
     float billboardX[3]{}, billboardY[3]{}, billboardZ[3]{};
     if (state.billboard) {
+#if LAGI_NATIVE_BILLBOARD_BASIS_REUSE
+        // Exact camera operands, independent of actor identity, matrix,
+        // local origin, material and lighting. Copy float representations
+        // rather than compare approximate camera directions.
+        struct BillboardBasisCache {
+            std::array<float,9> camera{}, axes{};
+            bool valid=false;
+        };
+        static BillboardBasisCache cached;
+        const std::array<float,9> camera={
+            g_townCameraPosition[0],g_townCameraPosition[1],g_townCameraPosition[2],
+            g_townCameraTarget[0],g_townCameraTarget[1],g_townCameraTarget[2],
+            g_townCameraUp[0],g_townCameraUp[1],g_townCameraUp[2]};
+        const bool hit=cached.valid &&
+            std::memcmp(camera.data(),cached.camera.data(),sizeof(camera))==0;
+        if(hit) {
+            std::copy_n(cached.axes.data(),3,billboardX);
+            std::copy_n(cached.axes.data()+3,3,billboardY);
+            std::copy_n(cached.axes.data()+6,3,billboardZ);
+        } else {
+#endif
         billboardZ[0] = g_townCameraTarget[0] - g_townCameraPosition[0];
         billboardZ[1] = g_townCameraTarget[1] - g_townCameraPosition[1];
         billboardZ[2] = g_townCameraTarget[2] - g_townCameraPosition[2];
@@ -8708,6 +8741,14 @@ static void appendSceneModel(
         billboardY[0] = billboardZ[1]*billboardX[2] - billboardZ[2]*billboardX[1];
         billboardY[1] = billboardZ[2]*billboardX[0] - billboardZ[0]*billboardX[2];
         billboardY[2] = billboardZ[0]*billboardX[1] - billboardZ[1]*billboardX[0];
+#if LAGI_NATIVE_BILLBOARD_BASIS_REUSE
+            cached.camera=camera;
+            std::copy_n(billboardX,3,cached.axes.data());
+            std::copy_n(billboardY,3,cached.axes.data()+3);
+            std::copy_n(billboardZ,3,cached.axes.data()+6);
+            cached.valid=true;
+        }
+#endif
     }
 
     auto& vertices = g_sceneCpuMesh.vertices;
