@@ -235,6 +235,7 @@ option(LAGI_NATIVE_SUBDIV_PREP_OPTIMIZE "Skip redundant native subdivision prepa
 option(LAGI_NATIVE_BILLBOARD_BASIS_REUSE "Reuse exact camera-dependent billboard basis across native submissions" OFF)
 option(LAGI_NATIVE_POINT_VIEW_REUSE "Reuse exact view-space corner positions across primary light slots" OFF)
 option(NEPTUNE_RESIDENT_HIDDEN_FAST_REJECT "Reject fully invisible static ranges before partial residency dependency work" OFF)
+option(LAGI_NATIVE_DYNAMIC_SUBDIV_REUSE "Retain exact dynamic subdivision XYZ in unchanged canonical slots" OFF)
 if(LAGI_NATIVE_POINT_VIEW_REUSE AND (NOT LAGI_NATIVE_FRAME_CORNER_CACHE OR NOT LAGI_NATIVE_POINT_IDENTITY_EVAL))
  message(FATAL_ERROR "Point view reuse requires frame corner cache and identity evaluation")
 endif()
@@ -9008,6 +9009,7 @@ target_compile_definitions(lagi PRIVATE LAGI_FIELD_CRAM_REVERSE_INDEX=$<BOOL:${L
  target_compile_definitions(lagi PRIVATE NEPTUNE_RESIDENT_GEOMETRY_DEFER_XYZ=$<BOOL:${NEPTUNE_RESIDENT_GEOMETRY_DEFER_XYZ}>)
  target_compile_definitions(lagi PRIVATE NEPTUNE_RESIDENT_PARTIAL_CERTIFIED=$<BOOL:${NEPTUNE_RESIDENT_PARTIAL_CERTIFIED}>)
  target_compile_definitions(lagi PRIVATE LAGI_NATIVE_BILLBOARD_BASIS_REUSE=$<BOOL:${LAGI_NATIVE_BILLBOARD_BASIS_REUSE}> LAGI_NATIVE_POINT_VIEW_REUSE=$<BOOL:${LAGI_NATIVE_POINT_VIEW_REUSE}> NEPTUNE_RESIDENT_HIDDEN_FAST_REJECT=$<BOOL:${NEPTUNE_RESIDENT_HIDDEN_FAST_REJECT}>)
+ target_compile_definitions(lagi PRIVATE LAGI_NATIVE_DYNAMIC_SUBDIV_REUSE=$<BOOL:${LAGI_NATIVE_DYNAMIC_SUBDIV_REUSE}>)
 # Temporary bring-up aid only. The long-term target is the complete Azel
 # runtime graph, not a Ruins-only binary. While enabled, this trims unreachable
 # code so adapter work can proceed against the first playable scene without
