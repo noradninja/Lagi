@@ -14372,6 +14372,22 @@ bool submit_vdp1_model(
                 // bypass the fully-visible gate. On byte-audit frames the
                 // original canonical policy remains authoritative.
                 const bool partialAllowed=staticRange && !auditResident;
+#if NEPTUNE_RESIDENT_HIDDEN_FAST_REJECT
+                // Visibility has already been computed. All-hidden ranges
+                // cannot contribute a draw; avoid visiting texture, binding
+                // and canonical-validity arrays for each hidden quad.
+                if(partialAllowed && !g_liveTownGouraudPrep[range.first].visible &&
+                    std::none_of(g_liveTownGouraudPrep.begin()+range.first+1,
+                        g_liveTownGouraudPrep.begin()+range.first+range.count,
+                        [](const auto& prep){return prep.visible;})) {
+                    ++g_modelResidentVisibilityRejected;
+                    if(sampleOrderedPerf) {
+                        ++residencySample.partialVisibility;
+                        ++residencySample.hiddenRanges;
+                    }
+                    continue;
+                }
+#endif
                 bool partial=false,anyVisible=false;
 #endif
                 for(std::size_t p=range.first;p<range.first+range.count;++p) {
@@ -20453,10 +20469,16 @@ static void updateLiveTownAzelLighting()
 #endif
 #if LAGI_NATIVE_FRAME_CORNER_CACHE
     static unsigned frameCacheSample=0;
-    if(g_profilePrimaryCornerTests && frameCacheSample++%60u==0u)
+    if(g_profilePrimaryCornerTests && frameCacheSample++%60u==0u) {
         logging::writef("[NativeFrameCornerCache] publication=%llu scene=%u tests=%u hits=%u misses=%u\n",
             static_cast<unsigned long long>(azel_bridge::published_frame_number()),
             unsigned(g_sceneGameMode),g_profilePrimaryCornerTests,primaryCache.hits,primaryCache.misses);
+#if LAGI_NATIVE_POINT_VIEW_REUSE && LAGI_NATIVE_POINT_IDENTITY_EVAL
+        logging::writef("[NativePointViewReuse] publication=%llu scene=%u hits=%u misses=%u bypass=%u\n",
+            static_cast<unsigned long long>(azel_bridge::published_frame_number()),
+            unsigned(g_sceneGameMode),primaryCache.viewHits,primaryCache.viewMisses,primaryCache.viewBypasses);
+#endif
+    }
 #elif LAGI_NATIVE_PRIMARY_CORNER_CACHE
     static unsigned primaryCacheSample=0;
     if(g_profilePrimaryCornerTests && primaryCacheSample++%60u==0u)
