@@ -9021,6 +9021,15 @@ target_compile_definitions(lagi PRIVATE LAGI_FIELD_CRAM_REVERSE_INDEX=$<BOOL:${L
  target_compile_definitions(lagi PRIVATE LAGI_NATIVE_BILLBOARD_BASIS_REUSE=$<BOOL:${LAGI_NATIVE_BILLBOARD_BASIS_REUSE}> LAGI_NATIVE_POINT_VIEW_REUSE=$<BOOL:${LAGI_NATIVE_POINT_VIEW_REUSE}> NEPTUNE_RESIDENT_HIDDEN_FAST_REJECT=$<BOOL:${NEPTUNE_RESIDENT_HIDDEN_FAST_REJECT}>)
  target_compile_definitions(lagi PRIVATE LAGI_NATIVE_DYNAMIC_SUBDIV_REUSE=$<BOOL:${LAGI_NATIVE_DYNAMIC_SUBDIV_REUSE}>)
  target_compile_definitions(lagi PRIVATE LAGI_NATIVE_MODEL_WORK_AUDIT=$<BOOL:${LAGI_NATIVE_MODEL_WORK_AUDIT}> LAGI_NATIVE_POINT_EXACT_QUOTIENT=$<BOOL:${LAGI_NATIVE_POINT_EXACT_QUOTIENT}> LAGI_NATIVE_POINT_NEON_ROTATE=$<BOOL:${LAGI_NATIVE_POINT_NEON_ROTATE}> LAGI_NATIVE_NEON_SHADE_GRID=$<BOOL:${LAGI_NATIVE_NEON_SHADE_GRID}>)
+if((LAGI_NATIVE_POINT_EXACT_QUOTIENT OR LAGI_NATIVE_POINT_NEON_ROTATE) AND
+   (NOT LAGI_NATIVE_FRAME_CORNER_CACHE OR NOT LAGI_NATIVE_POINT_IDENTITY_EVAL))
+ message(FATAL_ERROR "Native point arithmetic candidates require frame corner cache and identity evaluation")
+endif()
+if(LAGI_NATIVE_POINT_NEON_ROTATE OR LAGI_NATIVE_NEON_SHADE_GRID)
+ target_sources(lagi PRIVATE src/platform/vita/native_point_neon.cpp)
+ set_source_files_properties(src/platform/vita/native_point_neon.cpp
+  PROPERTIES COMPILE_OPTIONS "-O3;-mfpu=neon;-fno-fast-math;-ffp-contract=off")
+endif()
 # Temporary bring-up aid only. The long-term target is the complete Azel
 # runtime graph, not a Ruins-only binary. While enabled, this trims unreachable
 # code so adapter work can proceed against the first playable scene without
