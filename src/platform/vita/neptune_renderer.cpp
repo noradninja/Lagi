@@ -3171,6 +3171,8 @@ bool init()
         unsigned(LAGI_NATIVE_FRAME_CORNER_CACHE),unsigned(LAGI_NATIVE_POINT_IDENTITY_EVAL),
         unsigned(LAGI_NATIVE_POINT_RANGE_REJECT));
     logging::writef("[NativeRbgResolveCandidate] reuse=%u\n",unsigned(LAGI_NATIVE_RBG_RESOLVE_REUSE));
+    logging::writef("[NativeResidentCandidate] partialCertified=%u\n",
+        unsigned(NEPTUNE_RESIDENT_PARTIAL_CERTIFIED));
     logging::writef("[NativeTownPerfCandidates] primaryCache=%u subdivPrep=%u\n",
         unsigned(LAGI_NATIVE_PRIMARY_CORNER_CACHE),unsigned(LAGI_NATIVE_SUBDIV_PREP_OPTIMIZE));
     logging::writef(
@@ -14146,6 +14148,10 @@ bool submit_vdp1_model(
                 animatedColor=0,localOrigin=0,partialVisibility=0,
                 badTexture=0,overlap=0,resource=0,eligible=0,
                 acquireMiss=0,certified=0;
+#if NEPTUNE_RESIDENT_PARTIAL_CERTIFIED
+            unsigned partialCandidates=0,partialHits=0,partialMisses=0,
+                hiddenRanges=0;
+#endif
             unsigned residentQuads=0,noBinding=0,noGeometry=0,
                 proofBlocked=0,crossRange=0,forced=0,bindFailed=0,
                 fallbackQuads=0;
@@ -14313,12 +14319,27 @@ bool submit_vdp1_model(
                     (g_liveTownStaticRebuilt && !retainedRange);
                 const bool checkPositionValidity=staticRange && !needsCertificate;
                 bool full=true;
+#if NEPTUNE_RESIDENT_PARTIAL_CERTIFIED
+                // Only an already-certified immutable static range may
+                // bypass the fully-visible gate. On byte-audit frames the
+                // original canonical policy remains authoritative.
+                const bool partialAllowed=staticRange && !auditResident;
+                bool partial=false,anyVisible=false;
+#endif
                 for(std::size_t p=range.first;p<range.first+range.count;++p) {
-                    if(!g_liveTownGouraudPrep[p].visible ||
+                    const bool visible=g_liveTownGouraudPrep[p].visible;
+#if NEPTUNE_RESIDENT_PARTIAL_CERTIFIED
+                    anyVisible=anyVisible||visible;
+                    if(!visible && partialAllowed) partial=true;
+                    const bool rejectVisibility=!visible&&!partialAllowed;
+#else
+                    const bool rejectVisibility=!visible;
+#endif
+                    if(rejectVisibility ||
                         model.polygonTextureIndices[p]>=bucketCount ||
                         residentPolygonBinding[p]>=0) {
                         if(sampleOrderedPerf) {
-                            if(!g_liveTownGouraudPrep[p].visible)
+                            if(rejectVisibility)
                                 ++residencySample.partialVisibility;
                             else if(model.polygonTextureIndices[p]>=bucketCount)
                                 ++residencySample.badTexture;
@@ -14334,6 +14355,22 @@ bool submit_vdp1_model(
                         needsCertificate=true;
                 }
                 if(!full) { ++g_modelResidentVisibilityRejected;continue; }
+#if NEPTUNE_RESIDENT_PARTIAL_CERTIFIED
+                if(partial && !anyVisible) {
+                    ++g_modelResidentVisibilityRejected;
+                    if(sampleOrderedPerf) {
+                        ++residencySample.partialVisibility;
+                        ++residencySample.hiddenRanges;
+                    }
+                    continue;
+                }
+                if(partial) {
+                    // Even a valid canonical slot cannot stand in for an
+                    // exact resident certificate on this path.
+                    needsCertificate=true;
+                    if(sampleOrderedPerf) ++residencySample.partialCandidates;
+                }
+#endif
                 const auto index=static_cast<std::uint32_t>(source.adaptedModelIndex);
                 ++g_modelResidentOwnerLookups;
                 const auto resource=azel_bridge::published_geometry_resource(index,source.modelGeneration);
@@ -14343,8 +14380,6 @@ bool submit_vdp1_model(
                     if(sampleOrderedPerf) ++residencySample.resource;
                     continue;
                 }
-                if(sampleOrderedPerf) ++residencySample.eligible;
-                ++g_modelResidentEligible;
                 ResidentModelBinding binding{};
                 binding.first=range.first;binding.count=range.count;
                 binding.key.source=resource.key;
@@ -14397,6 +14432,11 @@ bool submit_vdp1_model(
                         binding.auditGeometry=resident;
 #endif
                     } else {
+#if NEPTUNE_RESIDENT_PARTIAL_CERTIFIED
+                        // Invisible canonical slots were not generated.
+                        // Never acquire, upload, or certify such a range.
+                        if(!partial) {
+#endif
                         // Only misses need a certificate candidate after canonical generation.
                         binding.dependencies.reserve(range.count);
                         for(std::size_t i=0;i<range.count;++i) {
@@ -14407,8 +14447,28 @@ bool submit_vdp1_model(
                             }
                             binding.dependencies.push_back(dep);
                         }
+#if NEPTUNE_RESIDENT_PARTIAL_CERTIFIED
+                        }
+#endif
                     }
                 }
+#if NEPTUNE_RESIDENT_PARTIAL_CERTIFIED
+                if(partial) {
+                    // A failed or disabled proof is a normal canonical
+                    // fallback, not permission to use uninitialized XYZ/UV.
+                    if(!binding.geometry) {
+                        ++g_modelResidentVisibilityRejected;
+                        if(sampleOrderedPerf) {
+                            ++residencySample.partialVisibility;
+                            ++residencySample.partialMisses;
+                        }
+                        continue;
+                    }
+                    if(sampleOrderedPerf) ++residencySample.partialHits;
+                }
+#endif
+                if(sampleOrderedPerf) ++residencySample.eligible;
+                ++g_modelResidentEligible;
                 const auto bindingIndex=static_cast<int>(residentBindings.size());
                 residentBindings.push_back(std::move(binding));
                 for(std::size_t p=range.first;p<range.first+range.count;++p)
@@ -15652,6 +15712,12 @@ bool submit_vdp1_model(
                     residencySample.residentQuads,residencySample.fallbackQuads,
                     residencySample.noBinding,residencySample.noGeometry,residencySample.proofBlocked,
                     residencySample.crossRange,residencySample.forced,residencySample.bindFailed);
+#if NEPTUNE_RESIDENT_PARTIAL_CERTIFIED
+                logging::writef("[NativePartialResidency] publication=%llu scene=%u candidates=%u hits=%u misses=%u hidden=%u\n",
+                    static_cast<unsigned long long>(azel_bridge::published_frame_number()),
+                    unsigned(g_sceneGameMode),residencySample.partialCandidates,
+                    residencySample.partialHits,residencySample.partialMisses,residencySample.hiddenRanges);
+#endif
 #endif
                 logging::writef("[NativeOrderedPerf] publication=%llu scene=%u polys=%u visible=%u runs=%u textureChanges=%u payloadUs=%u planUs=%u setupUs=%u drawUs=%u residentDraws=%u fallbackRuns=%u streamChanges=%u\n",
                     static_cast<unsigned long long>(azel_bridge::published_frame_number()),
