@@ -125,6 +125,9 @@ unsigned char* getVdp1Pointer(unsigned int EA);
 #ifndef NEPTUNE_RESIDENT_HIDDEN_FAST_REJECT
 #define NEPTUNE_RESIDENT_HIDDEN_FAST_REJECT 0
 #endif
+#ifndef LAGI_NATIVE_DYNAMIC_SUBDIV_REUSE
+#define LAGI_NATIVE_DYNAMIC_SUBDIV_REUSE 0
+#endif
 #ifndef LAGI_NEPTUNE_OPTIMIZED
 #define LAGI_NEPTUNE_OPTIMIZED 0
 #endif
@@ -585,6 +588,9 @@ static std::vector<std::uint32_t> g_liveTownPolygonLightIndices;
 static std::vector<std::uint8_t> g_sceneSubdivPositionValid;
 #if LAGI_FIELD_SUBDIV_CACHE
 static std::vector<lagi::FieldSubdivPositionSlot> g_fieldSubdivPositionSlots;
+#if LAGI_NATIVE_DYNAMIC_SUBDIV_REUSE && NEPTUNE_SPLIT_SUBDIV_PRIMARY
+static std::vector<lagi::FieldSubdivPositionSlot> g_nativeDynamicSubdivSlots;
+#endif
 static lagi::FieldSubdivUvCache g_fieldSubdivUvCache;
 #endif
 #if LAGI_FIELD_SUBDIV_CACHE && LAGI_FIELD_CACHE_TRACE
@@ -3185,9 +3191,9 @@ bool init()
     logging::writef("[NativeRbgResolveCandidate] reuse=%u\n",unsigned(LAGI_NATIVE_RBG_RESOLVE_REUSE));
     logging::writef("[NativeResidentCandidate] partialCertified=%u\n",
         unsigned(NEPTUNE_RESIDENT_PARTIAL_CERTIFIED));
-    logging::writef("[NativePreparationCandidates] billboardBasis=%u pointView=%u hiddenFastReject=%u\n",
+    logging::writef("[NativePreparationCandidates] billboardBasis=%u pointView=%u hiddenFastReject=%u dynamicSubdiv=%u\n",
         unsigned(LAGI_NATIVE_BILLBOARD_BASIS_REUSE),unsigned(LAGI_NATIVE_POINT_VIEW_REUSE),
-        unsigned(NEPTUNE_RESIDENT_HIDDEN_FAST_REJECT));
+        unsigned(NEPTUNE_RESIDENT_HIDDEN_FAST_REJECT),unsigned(LAGI_NATIVE_DYNAMIC_SUBDIV_REUSE));
     logging::writef("[NativeTownPerfCandidates] primaryCache=%u subdivPrep=%u\n",
         unsigned(LAGI_NATIVE_PRIMARY_CORNER_CACHE),unsigned(LAGI_NATIVE_SUBDIV_PREP_OPTIMIZE));
     logging::writef(
@@ -3416,6 +3422,9 @@ void shutdown()
     g_sceneSubdivShadeStates.clear();
 #if LAGI_FIELD_SUBDIV_CACHE
     g_fieldSubdivPositionSlots.clear();
+#if LAGI_NATIVE_DYNAMIC_SUBDIV_REUSE && NEPTUNE_SPLIT_SUBDIV_PRIMARY
+    g_nativeDynamicSubdivSlots.clear();
+#endif
 #endif
     freeVdp1Textures(true);
     freeMovieResources();
@@ -7132,6 +7141,9 @@ static void releaseResidentVdp1Model(bool preserveTextures = false)
     g_sceneSubdivShadeStates.clear();
 #if LAGI_FIELD_SUBDIV_CACHE
     g_fieldSubdivPositionSlots.clear();
+#if LAGI_NATIVE_DYNAMIC_SUBDIV_REUSE && NEPTUNE_SPLIT_SUBDIV_PRIMARY
+    g_nativeDynamicSubdivSlots.clear();
+#endif
 #endif
 
     p = g_vdp1SubdivWireVertices;
@@ -7408,7 +7420,12 @@ bool prepare_vdp1_model(
                 g_liveTownRetainedSubdivPolygons = 0;
             g_sceneSubdivPositionValid.resize(g_liveTownRetainedSubdivPolygons);
 #if LAGI_FIELD_SUBDIV_CACHE
-            if(!reuseGeometry)g_fieldSubdivPositionSlots.clear();
+            if(!reuseGeometry) {
+                g_fieldSubdivPositionSlots.clear();
+#if LAGI_NATIVE_DYNAMIC_SUBDIV_REUSE && NEPTUNE_SPLIT_SUBDIV_PRIMARY
+                g_nativeDynamicSubdivSlots.clear();
+#endif
+            }
 #endif
             prepareSubdivShadeStorage(reuseGeometry);
             if (reuseGeometry) {
@@ -9654,6 +9671,9 @@ static bool buildNativeSceneFrame()
 #endif
 #if LAGI_FIELD_SUBDIV_CACHE
         g_fieldSubdivPositionSlots.clear();
+#if LAGI_NATIVE_DYNAMIC_SUBDIV_REUSE && NEPTUNE_SPLIT_SUBDIV_PRIMARY
+        g_nativeDynamicSubdivSlots.clear();
+#endif
         g_liveTownPreparedUvPolygons = 0;
 #endif
 #if LAGI_FIELD_PLACEMENT_CACHE
@@ -14253,6 +14273,22 @@ bool submit_vdp1_model(
             g_viewMode==7 && !g_fieldProbeActive;
         if(fieldSlotReuse)g_fieldSubdivPositionSlots.resize(model.polygonCount);
         else g_fieldSubdivPositionSlots.clear();
+#if LAGI_NATIVE_DYNAMIC_SUBDIV_REUSE && NEPTUNE_SPLIT_SUBDIV_PRIMARY
+        // Only the canonical split stream in FULL native rendering is
+        // eligible. Reset on any static/dynamic boundary change so a
+        // former static slot can never carry an old dynamic certificate.
+        const bool dynamicSlotReuse=sceneStaticPositions && primary &&
+            useSplitStreams && g_splitMirrorsReady && g_viewMode==7 &&
+            !g_fieldProbeActive &&
+            g_residentVdp1Model==ResidentVdp1Model::LiveTown;
+        static std::size_t dynamicSlotPrefix=0;
+        if(!dynamicSlotReuse || dynamicSlotPrefix!=g_liveTownStaticPolygonCount)
+            g_nativeDynamicSubdivSlots.clear();
+        dynamicSlotPrefix=g_liveTownStaticPolygonCount;
+        if(dynamicSlotReuse)g_nativeDynamicSubdivSlots.resize(
+            model.polygonCount>dynamicSlotPrefix?model.polygonCount-dynamicSlotPrefix:0);
+        unsigned dynamicCandidates=0,dynamicHits=0,dynamicWrites=0;
+#endif
 #endif
         // GPU-only vertical-position experiment. Never modify Azel's
         // authoritative CPU model or the production FULL view.
@@ -14614,6 +14650,19 @@ bool submit_vdp1_model(
                     }
                 } else slot.invalidate();
             }
+#if LAGI_NATIVE_DYNAMIC_SUBDIV_REUSE && NEPTUNE_SPLIT_SUBDIV_PRIMARY
+            lagi::FieldSubdivPositionSlot* dynamicSlot=nullptr;
+            std::array<float,12> dynamicCorners{};
+            if(dynamicSlotReuse && p>=dynamicSlotPrefix) {
+                dynamicSlot=&g_nativeDynamicSubdivSlots[p-dynamicSlotPrefix];
+                dynamicCorners={a.x,a.y,a.z,b.x,b.y,b.z,c.x,c.y,c.z,d.x,d.y,d.z};
+                ++dynamicCandidates;
+                if(dynamicSlot->matches(dynamicCorners)) {
+                    updatePosition=false;
+                    ++dynamicHits;
+                } else dynamicSlot->invalidate();
+            }
+#endif
 #endif
 
 #if NEPTUNE_RESIDENT_GEOMETRY_DEFER_XYZ
@@ -14752,6 +14801,14 @@ bool submit_vdp1_model(
             }
 #if NEPTUNE_RESIDENT_GEOMETRY_PROOFS
             if(g_splitMirrorsReady && updatePosition) g_modelGeometryRevisions.wrote(p);
+#endif
+#if LAGI_FIELD_SUBDIV_CACHE && LAGI_NATIVE_DYNAMIC_SUBDIV_REUSE && NEPTUNE_SPLIT_SUBDIV_PRIMARY
+            // Publish a tag only after writing actual canonical XYZ.
+            // Deferral, diagnostics and legacy paths never establish it.
+            if(dynamicSlot && updatePosition) {
+                dynamicSlot->remember(dynamicCorners);
+                ++dynamicWrites;
+            }
 #endif
             if (updateShade) {
                 shadeState.cornerBits=shadeBits;
@@ -15797,6 +15854,11 @@ bool submit_vdp1_model(
                     residencySample.partialResourceRejected,residencySample.hiddenRanges,
                     residencySample.partialDraws,residencySample.partialQuads);
 #endif
+#endif
+#if LAGI_FIELD_SUBDIV_CACHE && LAGI_NATIVE_DYNAMIC_SUBDIV_REUSE && NEPTUNE_SPLIT_SUBDIV_PRIMARY
+                logging::writef("[NativeDynamicSubdiv] publication=%llu scene=%u candidates=%u hits=%u writes=%u\n",
+                    static_cast<unsigned long long>(azel_bridge::published_frame_number()),
+                    unsigned(g_sceneGameMode),dynamicCandidates,dynamicHits,dynamicWrites);
 #endif
                 logging::writef("[NativeOrderedPerf] publication=%llu scene=%u polys=%u visible=%u runs=%u textureChanges=%u payloadUs=%u planUs=%u setupUs=%u drawUs=%u residentDraws=%u fallbackRuns=%u streamChanges=%u\n",
                     static_cast<unsigned long long>(azel_bridge::published_frame_number()),
