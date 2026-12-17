@@ -2865,3 +2865,103 @@ If misses dominate or net frame cost rises, switch the flag OFF and
 keep P1.4B.4A instrumentation. Further P1.4B.4C–F work remains
 conditional on this evidence; do not assume more residency will fix
 presentation timing or shader load.
+
+### P1.4B.4A–B hardware receipt — 0b55233 (2026-12-17)
+
+PS Vita FULL, CPU/GPU/bus 500/222/222 MHz. Owner audit 24 PASS,
+3 FAIL, 3 N/T, 7 pending diagnostic review. Build, installation,
+startup receipts, retained-color probe, visibility transitions,
+firelight, shadows, ground effects, RBG, Camp day/night, WORLD, morph
+and shop passed. Field and combat N/T. Wide Caravan 24–28 FPS,
+walking/rotation 20–26, sky-to-geometry rotation 24–30, foreground
+flames/open sky and tested flame/complex-background holds 30.
+FPS minimum/typical entries transposed in places; interpret as ranges.
+Owner identifies two remaining slow views: small fire with tents
+behind, and fire between Edge and NPC. Flame coverage alone is not
+a sufficient explanation. Matched controlled A/B performance gain
+not established; retain partial residency behind its opt-in flag.
+
+Fresh log lagi(20261217-214527).log independently re-counted:
+160 each NativeOrderedPerf/Residency/PartialResidency records;
+all mode-2 samples combined: 547 partial candidates, 318 hits,
+229 misses, 4328 resulting draws, 5386 quads, 7487 fully hidden
+ranges. 84 NativePointKeyAudit records, all 19075 active state
+observations share the sampled first view, zero of 18966 adjacent
+paired slots have identical full input keys; range changes in every
+pair. Slot equality is not object identity. Two range-rejected spans
+skip 256 corners; do not assume bounds rejection is the main win.
+83 NeptuneResidentModelWindow records: zero bind, epoch, proof and
+certificate faults. Aggregate includes Camp and transitions, not
+a matched Caravan-only dataset. Timing/traces OFF; GPU pass cost
+and net causal gain remain unresolved.
+
+### P1.4B.4C.1–4 — independently gated exact preparation candidates
+
+- 277705c, 78ea7d2: LAGI_NATIVE_BILLBOARD_BASIS_REUSE (OFF by
+  default). Camera position/target/up are the only inputs to the
+  existing billboard basis normalization and cross products.
+  Reuse the three computed axes on exact equality of all nine
+  camera float representations. Actor matrix, transformed corners,
+  projection offsets, lighting and materials still use existing paths.
+- 5e21bce, 7e5a6b6: LAGI_NATIVE_POINT_VIEW_REUSE (OFF).
+  On a primary-cache miss only, share exact rounded view-space
+  position across slots with all 12 captured view words equal to
+  the traversal's first view; others bypass. 4096 direct-mapped
+  entries keyed by all three world float bits, frame stamped;
+  frame wrap clears stamps. No sharing of light params, basis,
+  final vector or color across slots. No fixed-point arithmetic
+  changes. Requires frame corner cache and identity evaluation.
+  NativePointViewReuse hits+misses+bypass should equal the matching
+  NativeFrameCornerCache misses. Same view does not establish
+  shared world positions; actual reuse and net cost remain unknown.
+- cbf2d19, fa509de: LAGI_NATIVE_DYNAMIC_SUBDIV_REUSE (OFF).
+  Reuse existing exact 12-corner position tag type for dynamic
+  suffix slots in canonical FULL split-stream native rendering.
+  No new GPU allocations or persistent actor identity assumptions.
+  Reset on storage replacement, scene change, release/shutdown,
+  inactive/legacy diagnostic paths and static-prefix boundary changes.
+  A tag is published only after actual canonical XYZ writes; a
+  mismatch invalidates it. Shade/UV, visibility, command order and
+  geometry revision stamping for actual writes remain independent.
+  A deferred write cannot establish a tag. NativeDynamicSubdiv
+  reports candidates, exact hits and writes on existing ordered
+  sampling cadence. This does not eliminate CPU actor transformation
+  or admit deforming actors/billboards to immutable model residency.
+- 7e5a6b6: NEPTUNE_RESIDENT_HIDDEN_FAST_REJECT (OFF). For partial
+  eligibility on non-audit static ranges starting invisible,
+  test remaining prepared visibility only; if all hidden, skip
+  canonical position-validity/texture/overlap walks and resource
+  lookup. Mixed ranges retain original validation. All-hidden ranges
+  may now be attributed to visibility before other disqualifiers.
+  No effect on visible geometry.
+- 1000f38: extend host frame-corner test for same world/different
+  slot, independent params/basis/color, mismatched views, resets
+  and counter accounting. bf06a72: enforce option dependencies.
+
+Verification: source and remote diff inspection only; added host
+test has not been executed in this environment and VitaSDK is
+unavailable. These are opt-in performance candidates, not proven
+speedups. Additional cache traffic can offset arithmetic savings.
+No new GPU wait, shader precision change or scene-specific policy.
+Static geometry/shade separation and exact field placement cache
+already exist; do not duplicate them. Cross-frame full-light cache
+remains OFF.
+
+Next single hardware gate, preserve all 0b55233 flags/clock/save
+and enable:
+  -DLAGI_NATIVE_BILLBOARD_BASIS_REUSE=ON
+  -DLAGI_NATIVE_POINT_VIEW_REUSE=ON
+  -DLAGI_NATIVE_DYNAMIC_SUBDIV_REUSE=ON
+  -DNEPTUNE_RESIDENT_HIDDEN_FAST_REJECT=ON
+Startup NativePreparationCandidates should be
+billboardBasis=1 pointView=1 hiddenFastReject=1 dynamicSubdiv=1.
+Keep partial certified ON for this combined comparison, prior
+persistent corner cache OFF, FULL and traces/timing OFF.
+Check both specific slow Caravan angles, walking, sky flame,
+visibility transitions, moving characters/billboards, exact
+light and shade, shadows, shop, day/night Camp, field flight,
+laser/point lights, normal combat and morph. Collect fresh log
+and video. Compare point-view hit counts, dynamic slot hits/writes,
+preflight/payload, lighting and total renderer/deadline behavior.
+If costs regress, isolate the independent switches. P1.4B.4D–F
+remain pending; no texture ordering or presentation changes yet.
