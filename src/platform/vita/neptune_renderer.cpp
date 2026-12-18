@@ -159,6 +159,12 @@ unsigned char* getVdp1Pointer(unsigned int EA);
 #ifndef LAGI_NATIVE_OCCLUSION_AUDIT
 #define LAGI_NATIVE_OCCLUSION_AUDIT 0
 #endif
+#ifndef LAGI_NATIVE_OCCLUSION_FAST_AUDIT
+#define LAGI_NATIVE_OCCLUSION_FAST_AUDIT 0
+#endif
+#ifndef LAGI_NATIVE_OCCLUSION_WINDING
+#define LAGI_NATIVE_OCCLUSION_WINDING 0
+#endif
 #if LAGI_NATIVE_OCCLUSION_AUDIT
 #include "neptune/occlusion_audit_grid.h"
 #endif
@@ -3220,6 +3226,8 @@ bool init()
 #endif
     logging::writef("[NativeOcclusionCandidate] audit=%u applied=0 grid=120x68\n",
         unsigned(LAGI_NATIVE_OCCLUSION_AUDIT));
+    logging::writef("[NativeOcclusionFastCandidate] fast=%u winding=%d certified=0\n",
+        unsigned(LAGI_NATIVE_OCCLUSION_FAST_AUDIT),int(LAGI_NATIVE_OCCLUSION_WINDING));
     logging::writef("[NativeLightingCandidates] modelWork=%u exactQuotient=%u neonRotate=%u neonShadeGrid=%u\n",
         unsigned(LAGI_NATIVE_MODEL_WORK_AUDIT),unsigned(LAGI_NATIVE_POINT_EXACT_QUOTIENT),
         unsigned(LAGI_NATIVE_POINT_NEON_ROTATE),unsigned(LAGI_NATIVE_NEON_SHADE_GRID));
@@ -10954,6 +10962,11 @@ static bool g_liveTownGouraudPrepValid = false;
 static std::vector<std::uint8_t> g_nativeOcclusionMask;
 static std::uint64_t g_nativeOcclusionPublication=0;
 static bool g_nativeOcclusionReady=false;
+#if LAGI_NATIVE_OCCLUSION_FAST_AUDIT
+using OcclusionClipCorners=std::array<std::array<float,4>,4>;
+static std::vector<OcclusionClipCorners> g_nativeOcclusionClipCorners;
+static bool g_nativeOcclusionCaptureClip=false;
+#endif
 #endif
 
 static int viewerRenderWidth()
@@ -11047,6 +11060,10 @@ static void prepareLiveTownGouraudVisibility(const ViewerMat4& wvp)
         g_sceneCpuMesh.polygonRecords.size();
 
     g_liveTownGouraudPrep.assign(polygonCount, GouraudQuadPrep{});
+#if LAGI_NATIVE_OCCLUSION_AUDIT && LAGI_NATIVE_OCCLUSION_FAST_AUDIT
+    if(g_nativeOcclusionCaptureClip)
+        g_nativeOcclusionClipCorners.resize(polygonCount);
+#endif
     g_liveTownGouraudPrepVertices = g_sceneCpuMesh.vertices.data();
     g_liveTownGouraudPrepPolygonCount = polygonCount;
     g_liveTownGouraudPrepValid =
@@ -11095,6 +11112,10 @@ static void prepareLiveTownGouraudVisibility(const ViewerMat4& wvp)
                 v.z * wvp.m[11] + wvp.m[15];
 #endif
 
+#if LAGI_NATIVE_OCCLUSION_AUDIT && LAGI_NATIVE_OCCLUSION_FAST_AUDIT
+            if(g_nativeOcclusionCaptureClip)
+                g_nativeOcclusionClipCorners[p][corner]={clipX,clipY,clipZ,clipW};
+#endif
             std::uint8_t outcode = 0u;
             if (clipX < -clipW) outcode |= 1u << 0;
             if (clipX >  clipW) outcode |= 1u << 1;
@@ -18273,14 +18294,22 @@ static void renderBasicWingViewer()
             ? buildAuthenticRoomWvp()
             : buildViewerWvp(roomMode);
 
+#if LAGI_NATIVE_OCCLUSION_AUDIT
+    const bool sampleOcclusion=nativeSceneMode && roomAuthenticLitMode &&
+        !nativeMenuFrame && g_profileAppendSample && g_viewMode==7 &&
+        (g_sceneGameMode==1u || g_sceneGameMode==2u);
+#if LAGI_NATIVE_OCCLUSION_FAST_AUDIT
+    g_nativeOcclusionCaptureClip=sampleOcclusion;
+#endif
+#endif
     if (roomAuthenticCameraMode)
         prepareLiveTownGouraudVisibility(wvp);
 #if LAGI_NATIVE_OCCLUSION_AUDIT
     g_nativeOcclusionReady=false;
-    if(nativeSceneMode && roomAuthenticLitMode && !nativeMenuFrame &&
-        g_profileAppendSample && g_viewMode==7 &&
-        (g_sceneGameMode==1u || g_sceneGameMode==2u))
-        auditNativeOcclusion(wvp);
+    if(sampleOcclusion) auditNativeOcclusion(wvp);
+#if LAGI_NATIVE_OCCLUSION_FAST_AUDIT
+    g_nativeOcclusionCaptureClip=false;
+#endif
 #endif
 
     // Compare native field VDP1 production against its actual GXM
