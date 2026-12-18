@@ -48,8 +48,13 @@ public:
         tiles_.fill(std::numeric_limits<float>::infinity());
         tested_=0;exhausted_=false;
     }
+    // Retain complete depth/coverage, but start a new query budget.
+    void restartQueries() {tested_=0;exhausted_=false;}
     unsigned tested() const {return tested_;}
     bool exhausted() const {return exhausted_;}
+    bool sameCoverage(const OcclusionAuditGrid& other) const {
+        return depth_==other.depth_ && tiles_==other.tiles_;
+    }
     unsigned coveredCells() const {
         unsigned n=0;for(auto z:depth_)n+=std::isfinite(z);return n;
     }
@@ -84,7 +89,7 @@ public:
     // A cell is covered only if its entire expanded rectangle fits in a
     // single convex occluder. No center-sample or mixed partial coverage.
     // Use the farthest vertex depth of the entire grid, rounded outward.
-    bool rasterize(const OcclusionQuad& q,int sign) {
+    bool rasterize(const OcclusionQuad& q,int sign,bool tiled=false) {
         if(!sign || winding(q)!=sign)return false;
         constexpr unsigned boundary[]={0,2,8,6};
         double lx=q[0].x,hx=lx,ly=q[0].y,hy=ly,z=0;
@@ -95,6 +100,55 @@ public:
         const float far=std::nextafter(float(z+depthGuard),
             std::numeric_limits<float>::infinity());
         bool wrote=false;
+        if(tiled) {
+            // For each edge, its signed value is affine over cell origins.
+            // The extrema over a block are attained at opposite corners.
+            // Use the same expanded-cell rule as the reference; uncertain
+            // blocks fall through to that exact cell test. Extra slack
+            // keeps near-edge rounding from being promoted to coverage.
+            const int x0=lower(lx,width),x1=upper(hx,width);
+            const int y0=lower(ly,height),y1=upper(hy,height);
+            for(int by=y0;by<y1;by+=tileSize)
+                for(int bx=x0;bx<x1;bx+=tileSize) {
+                    const int ex=std::min(bx+tileSize,x1)-1;
+                    const int ey=std::min(by+tileSize,y1)-1;
+                    bool full=true,outside=false;
+                    for(unsigned i=0;i<4;++i) {
+                        const auto& a=q[boundary[i]];
+                        const auto& b=q[boundary[(i+1)%4]];
+                        const double dx=sign*(b.x-a.x),dy=sign*(b.y-a.y);
+                        const double ox=dy>0?1+guard:-guard;
+                        const double oy=dx>0?-guard:1+guard;
+                        const double lo=sign*edge(a,b,(dy>0?ex:bx)+ox,
+                            (dx>0?by:ey)+oy);
+                        const double hi=sign*edge(a,b,(dy>0?bx:ex)+ox,
+                            (dx>0?ey:by)+oy);
+                        constexpr double slack=1.e-3;
+                        if(hi<1.e-7-slack){outside=true;break;}
+                        full&=lo>1.e-7+slack;
+                    }
+                    if(!spend())return wrote;
+                    if(outside)continue;
+                    for(int y=by;y<=ey;++y)for(int x=bx;x<=ex;++x) {
+                        bool inside=full;
+                        if(!full) {
+                            if(!spend())return wrote;
+                            inside=true;
+                            for(unsigned i=0;i<4&&inside;++i) {
+                                const auto& a=q[boundary[i]];
+                                const auto& b=q[boundary[(i+1)%4]];
+                                const double dx=sign*(b.x-a.x),dy=sign*(b.y-a.y);
+                                inside=sign*edge(a,b,dy>0?x+1+guard:x-guard,
+                                    dx>0?y-guard:y+1+guard)>1.e-7;
+                            }
+                        }
+                        if(inside) {
+                            auto& d=depth_[y*width+x];d=std::min(d,far);wrote=true;
+                        }
+                    }
+                }
+            return wrote;
+        }
         for(int y=lower(ly,height);y<upper(hy,height);++y)
             for(int x=lower(lx,width);x<upper(hx,width);++x) {
                 if(!spend())return wrote;
