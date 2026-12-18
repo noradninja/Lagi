@@ -11224,7 +11224,41 @@ static void auditNativeOcclusion(const ViewerMat4& wvp)
         skip("visibility-accounting");return;
     }
     static neptune::OcclusionAuditGrid grids[2];
-    for(auto& grid:grids)grid.clear();
+    const auto enabled=[](unsigned k) {
+        return LAGI_NATIVE_OCCLUSION_WINDING==0 ||
+            LAGI_NATIVE_OCCLUSION_WINDING==(k?1:-1);
+    };
+    bool cacheHit=false;
+#if LAGI_NATIVE_OCCLUSION_FAST_AUDIT
+    // The grid depends on exact projected source geometry and eligible
+    // membership, not on NPC animation, light colors or task addresses.
+    // Compare complete keys, never a hash or approximate camera equality.
+    static std::vector<std::uint32_t> key,retainedKey;
+    static bool retainedValid=false;
+    static unsigned retainedOccluders[2]{},retainedProjection=0,retainedNonConvex=0;
+    key.clear();
+    const auto word=[&](float f) {
+        std::uint32_t bits;std::memcpy(&bits,&f,sizeof(bits));key.push_back(bits);
+    };
+    for(float f:wvp.m)word(f);
+    key.push_back(unsigned(g_sceneGameMode));
+    key.push_back(unsigned(viewerRenderWidth()));
+    key.push_back(unsigned(viewerRenderHeight()));
+    key.push_back(unsigned(g_liveTownStaticPolygonCount));
+    for(std::size_t p=0;p<count;++p)if(eligible[p]==2u) {
+        key.push_back(unsigned(p));
+        const auto* v=g_sceneCpuMesh.vertices.data()+p*6u;
+        for(unsigned c:{0u,1u,2u,5u}) {word(v[c].x);word(v[c].y);word(v[c].z);}
+    }
+    cacheHit=retainedValid && key==retainedKey;
+    if(cacheHit) {
+        for(unsigned k=0;k<2;++k) {
+            grids[k].restartQueries();occluders[k]=retainedOccluders[k];
+        }
+        rejectProjection=retainedProjection;nonConvex=retainedNonConvex;
+    }
+#endif
+    if(!cacheHit)for(auto& grid:grids)grid.clear();
     g_nativeOcclusionMask.assign(count,0u);
     const auto project=[&](std::size_t p,neptune::OcclusionQuad& q) {
         const auto* v=g_sceneCpuMesh.vertices.data()+p*6u;
@@ -11252,16 +11286,28 @@ static void auditNativeOcclusion(const ViewerMat4& wvp)
     // Keep both winding hypotheses separate. GXM viewport/cull convention
     // and GPU depth/subpixel precision have not been certified. This also
     // models final opaque coverage, NOT command-order-safe early removal.
-    for(std::size_t p=0;p<count;++p)if(eligible[p]==2u) {
+    if(!cacheHit)for(std::size_t p=0;p<count;++p)if(eligible[p]==2u) {
         neptune::OcclusionQuad q;
         if(!project(p,q)){++rejectProjection;continue;}
         const auto sign=neptune::OcclusionAuditGrid::winding(q);
         if(!sign){++nonConvex;continue;}
         const unsigned k=sign>0?1u:0u;
-        if(!grids[k].exhausted() && grids[k].rasterize(q,sign))
+        if(enabled(k) && !grids[k].exhausted() &&
+            grids[k].rasterize(q,sign,LAGI_NATIVE_OCCLUSION_FAST_AUDIT!=0))
             ++occluders[k];
     }
-    for(auto& grid:grids)grid.buildHierarchy();
+    if(!cacheHit)for(unsigned k=0;k<2;++k)if(enabled(k))grids[k].buildHierarchy();
+#if LAGI_NATIVE_OCCLUSION_FAST_AUDIT
+    if(!cacheHit) {
+        retainedValid=true;
+        for(unsigned k=0;k<2;++k) {
+            if(enabled(k) && grids[k].exhausted())retainedValid=false;
+            retainedOccluders[k]=occluders[k];
+        }
+        retainedProjection=rejectProjection;retainedNonConvex=nonConvex;
+        if(retainedValid)retainedKey=key;
+    }
+#endif
     const auto rasterEnd=sceKernelGetProcessTimeWide();
     unsigned queried=0,rejectTargetProjection=0,hidden[2]{};
     neptune::OcclusionAuditGrid::TileMap hiddenMaps[2]{};
@@ -11269,11 +11315,89 @@ static void auditNativeOcclusion(const ViewerMat4& wvp)
         map.fill('.');
         map.back()='\0';
     }
+    unsigned rangeTests=0,rangeHits=0,rangeQuads=0,referenceTargets=0;
+#if LAGI_NATIVE_OCCLUSION_FAST_AUDIT
+    static std::vector<neptune::OcclusionQuad> targets;
+    static std::vector<std::uint8_t> validTargets,rangeMasks;
+    targets.resize(count);validTargets.assign(count,0u);rangeMasks.assign(count,0u);
+    const auto sharedProject=[&](std::size_t p,neptune::OcclusionQuad& q) {
+        if(p>=g_nativeOcclusionClipCorners.size())return false;
+        const auto& c=g_nativeOcclusionClipCorners[p];
+        // Homogeneous interpolation is linear before perspective divide.
+        // This is an audit estimate, not an exact GPU rounding proof.
+        // Reject near-plane or far-plane uncertainty and let reference
+        // projection handle these cases. Never use this to change rendering.
+        float clip[4][9];
+        for(unsigned k=0;k<4;++k)
+            fillMidpointGrid3x3(c[0][k],c[1][k],c[2][k],c[3][k],clip[k]);
+        for(unsigned i=0;i<9;++i) {
+            const float w=clip[3][i],z=clip[2][i];
+            if(!std::isfinite(w)||w<=0.001f||!std::isfinite(z)||
+                z<=w*0.0001f||z>=w*0.9999f)return false;
+            const float inv=1.f/w;
+            const float x=clip[0][i]*inv,y=clip[1][i]*inv;
+            if(!std::isfinite(x)||!std::isfinite(y))return false;
+            q[i]={(double(x)*0.5+0.5)*neptune::OcclusionAuditGrid::width,
+                (0.5-double(y)*0.5)*neptune::OcclusionAuditGrid::height,
+                double(z*inv)};
+        }
+        return true;
+    };
     for(std::size_t p=0;p<count;++p)if(eligible[p]) {
+        auto& q=targets[p];
+        if(!sharedProject(p,q)) {
+            ++referenceTargets;
+            if(!project(p,q)){++rejectTargetProjection;continue;}
+        }
+        validTargets[p]=1u;
+    }
+    // Query an enclosing rectangle for a submission's eligible targets.
+    // If it fails, query individual polygons. This cannot remove actual
+    // geometry and does not assume that a submission is a whole actor.
+    for(const auto& range:g_sceneSubmissionRanges) {
+        double lx=1.e6,ly=1.e6,hx=-1.e6,hy=-1.e6,z=1.;
+        unsigned n=0;
+        bool bounded=true;
+        for(auto p=range.first;p<range.first+range.count;++p)if(eligible[p]) {
+            if(!validTargets[p]){bounded=false;break;}
+            ++n;
+            for(const auto& v:targets[p]) {
+                lx=std::min(lx,v.x);ly=std::min(ly,v.y);
+                hx=std::max(hx,v.x);hy=std::max(hy,v.y);
+                z=std::min(z,v.z);
+            }
+        }
+        if(!bounded||n<4)continue;
+        neptune::OcclusionQuad bounds{};
+        for(unsigned i=0;i<9;++i)
+            bounds[i]={i%2?hx:lx,i%3?hy:ly,z};
+        for(unsigned k=0;k<2;++k)if(enabled(k)) {
+            ++rangeTests;
+            if(!grids[k].hidden(bounds))continue;
+            ++rangeHits;rangeQuads+=n;
+            for(auto p=range.first;p<range.first+range.count;++p)
+                if(validTargets[p])rangeMasks[p]|=std::uint8_t(1u<<k);
+        }
+    }
+#endif
+    for(std::size_t p=0;p<count;++p)if(eligible[p]) {
+#if LAGI_NATIVE_OCCLUSION_FAST_AUDIT
+        if(!validTargets[p])continue;
+        const auto& q=targets[p];
+#else
         neptune::OcclusionQuad q;
         if(!project(p,q)){++rejectTargetProjection;continue;}
+#endif
         ++queried;
-        for(unsigned k=0;k<2;++k)if(grids[k].hidden(q)) {
+        for(unsigned k=0;k<2;++k)if(enabled(k) &&
+#if LAGI_NATIVE_OCCLUSION_FAST_AUDIT
+            ((rangeMasks[p]&(1u<<k)) ||
+#endif
+             grids[k].hidden(q)
+#if LAGI_NATIVE_OCCLUSION_FAST_AUDIT
+            )
+#endif
+            ) {
             g_nativeOcclusionMask[p]|=std::uint8_t(1u<<k);
             ++hidden[k];
             neptune::OcclusionAuditGrid::markHiddenTiles(q,hiddenMaps[k]);
@@ -11282,11 +11406,15 @@ static void auditNativeOcclusion(const ViewerMat4& wvp)
     g_nativeOcclusionPublication=azel_bridge::published_frame_number();
     g_nativeOcclusionReady=true;
     const auto elapsed=sceKernelGetProcessTimeWide()-started;
+    logging::writef("[NativeOcclusionFastPerf] publication=%llu scene=%u cacheHit=%u rangeTests=%u rangeHits=%u rangeQuads=%u referenceTargets=%u fast=%u winding=%d applied=0\n",
+        static_cast<unsigned long long>(g_nativeOcclusionPublication),unsigned(g_sceneGameMode),
+        unsigned(cacheHit),rangeTests,rangeHits,rangeQuads,referenceTargets,
+        unsigned(LAGI_NATIVE_OCCLUSION_FAST_AUDIT),int(LAGI_NATIVE_OCCLUSION_WINDING));
     logging::writef("[NativeOcclusionEligibility] publication=%llu scene=%u visible=%u eligible=%u unranged=%u source=%u order=%u texture=%u opacity=%u pmod=%u targetProjection=%u\n",
         static_cast<unsigned long long>(g_nativeOcclusionPublication),unsigned(g_sceneGameMode),
         g_profileGouraudVisibleQuads,ordinary,unrangedVisible,rejectSource,rejectOrder,
         rejectTexture,rejectOpacity,rejectPmod,rejectTargetProjection);
-    for(unsigned k=0;k<2;++k) {
+    for(unsigned k=0;k<2;++k)if(enabled(k)) {
         logging::writef("[NativeOcclusionAudit] publication=%llu scene=%u winding=%d grid=120x68 visible=%u eligible=%u staticCandidates=%u rejectMaterial=%u rejectOrder=%u rejectSource=%u rejectProjection=%u nonConvex=%u occluders=%u coveredCells=%u coveredTiles=%u queried=%u hidden=%u tested=%u exhausted=%u buildUs=%u queryUs=%u totalUs=%u applied=0\n",
             static_cast<unsigned long long>(g_nativeOcclusionPublication),
             unsigned(g_sceneGameMode),k?1:-1,g_profileGouraudVisibleQuads,
@@ -16113,6 +16241,8 @@ bool submit_vdp1_model(
                 g_nativeModelWorkSlots.size()==model.polygonCount) {
                 g_nativeOcclusionReady=false;
                 for(unsigned k=0;k<2;++k) {
+                    if(LAGI_NATIVE_OCCLUSION_WINDING!=0 &&
+                        LAGI_NATIVE_OCCLUSION_WINDING!=(k?1:-1))continue;
                     const auto bit=std::uint8_t(1u<<k);
                     unsigned staticQuads=0,dynamicQuads=0,requests=0,hits=0,
                         plannedQuads=0,removedRuns=0,touchedRuns=0;
