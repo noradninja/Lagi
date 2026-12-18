@@ -11406,6 +11406,47 @@ static void auditNativeOcclusion(const ViewerMat4& wvp)
     g_nativeOcclusionPublication=azel_bridge::published_frame_number();
     g_nativeOcclusionReady=true;
     const auto elapsed=sceKernelGetProcessTimeWide()-started;
+#if LAGI_NATIVE_OCCLUSION_FAST_AUDIT
+    // Same publication reference, not a comparison between camera captures.
+    // Keep its extra cost separate; never promote the fast estimate to a
+    // GPU certificate, even when every sampled decision agrees.
+    static unsigned referenceCadence=0;
+    if(referenceCadence++%8u==0u) {
+        const auto verifyStart=sceKernelGetProcessTimeWide();
+        static neptune::OcclusionAuditGrid reference[2];
+        for(auto& grid:reference)grid.clear();
+        for(std::size_t p=0;p<count;++p)if(eligible[p]==2u) {
+            neptune::OcclusionQuad q;
+            if(!project(p,q))continue;
+            const int sign=neptune::OcclusionAuditGrid::winding(q);
+            if(!sign)continue;
+            const unsigned k=sign>0?1u:0u;
+            if(enabled(k)&&!reference[k].exhausted())
+                reference[k].rasterize(q,sign);
+        }
+        for(unsigned k=0;k<2;++k)if(enabled(k))reference[k].buildHierarchy();
+        unsigned referenceHidden[2]{},fastOnly[2]{},referenceOnly[2]{};
+        for(std::size_t p=0;p<count;++p)if(eligible[p]) {
+            neptune::OcclusionQuad q;
+            const bool projected=project(p,q);
+            for(unsigned k=0;k<2;++k)if(enabled(k)) {
+                const bool old=projected && reference[k].hidden(q);
+                const bool fast=(g_nativeOcclusionMask[p]&(1u<<k))!=0;
+                referenceHidden[k]+=unsigned(old);
+                fastOnly[k]+=unsigned(fast&&!old);
+                referenceOnly[k]+=unsigned(old&&!fast);
+            }
+        }
+        const auto verifyUs=sceKernelGetProcessTimeWide()-verifyStart;
+        for(unsigned k=0;k<2;++k)if(enabled(k))
+            logging::writef("[NativeOcclusionReference] publication=%llu scene=%u winding=%d coverageEqual=%u referenceHidden=%u fastHidden=%u fastOnly=%u referenceOnly=%u referenceExhausted=%u fastExhausted=%u referenceUs=%u applied=0\n",
+                static_cast<unsigned long long>(g_nativeOcclusionPublication),
+                unsigned(g_sceneGameMode),k?1:-1,
+                unsigned(reference[k].sameCoverage(grids[k])),referenceHidden[k],
+                hidden[k],fastOnly[k],referenceOnly[k],unsigned(reference[k].exhausted()),
+                unsigned(grids[k].exhausted()),unsigned(verifyUs));
+    }
+#endif
     logging::writef("[NativeOcclusionFastPerf] publication=%llu scene=%u cacheHit=%u rangeTests=%u rangeHits=%u rangeQuads=%u referenceTargets=%u fast=%u winding=%d applied=0\n",
         static_cast<unsigned long long>(g_nativeOcclusionPublication),unsigned(g_sceneGameMode),
         unsigned(cacheHit),rangeTests,rangeHits,rangeQuads,referenceTargets,
@@ -14264,6 +14305,14 @@ bool submit_vdp1_model(
                   : SCE_GXM_DEPTH_FUNC_LESS_EQUAL;
     sceGxmSetFrontDepthFunc(g_probeContext, depthFunc);
     sceGxmSetBackDepthFunc(g_probeContext, depthFunc);
+#if LAGI_NATIVE_OCCLUSION_AUDIT
+    if(g_nativeOcclusionReady &&
+        g_nativeOcclusionPublication==azel_bridge::published_frame_number())
+        logging::writef("[NativeOcclusionRasterState] publication=%llu cull=%u reverse=%u depth=%u viewport=%dx%d subdiv=%u certified=0\n",
+            static_cast<unsigned long long>(g_nativeOcclusionPublication),
+            unsigned(cullMode),unsigned(drawState.reverseCullWinding),unsigned(depthFunc),
+            viewerRenderWidth(),viewerRenderHeight(),unsigned(subdividedTexturedLit));
+#endif
     sceGxmSetFrontDepthWriteEnable(
         g_probeContext, SCE_GXM_DEPTH_WRITE_ENABLED);
     sceGxmSetBackDepthWriteEnable(
