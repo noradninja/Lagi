@@ -22,6 +22,17 @@ int main() {
     assert(grid.rasterize(wall,1));grid.buildHierarchy();
     assert(grid.coveredCells()>0 && grid.coveredTiles()>0);
     assert(grid.hidden(far));
+    const auto coverage=grid.coverageMap();
+    assert(coverage.back()=='\0');
+    assert(std::count(coverage.begin(),coverage.end(),'F')==grid.coveredTiles());
+    assert(std::count(coverage.begin(),coverage.end(),'p')>0);
+    assert(std::count(coverage.begin(),coverage.end(),'.')>0);
+    OcclusionAuditGrid::TileMap targets{};
+    targets.fill('.');targets.back()='\0';
+    OcclusionAuditGrid::markHiddenTiles(far,targets);
+    assert(targets.back()=='\0');
+    assert(targets[2*OcclusionAuditGrid::tilesX+2]=='X');
+    assert(targets[0]=='.');
     assert(!grid.hidden(rect(20,20,100,48,.1)));
     assert(!grid.hidden(rect(20,20,100,48,.2)));
     assert(!grid.hidden(rect(20,20,100,48,.2001)));
