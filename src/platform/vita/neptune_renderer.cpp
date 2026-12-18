@@ -11218,7 +11218,13 @@ static void auditNativeOcclusion(const ViewerMat4& wvp)
             ++occluders[k];
     }
     for(auto& grid:grids)grid.buildHierarchy();
+    const auto rasterEnd=sceKernelGetProcessTimeWide();
     unsigned queried=0,hidden[2]{};
+    neptune::OcclusionAuditGrid::TileMap hiddenMaps[2]{};
+    for(auto& map:hiddenMaps) {
+        map.fill('.');
+        map.back()='\0';
+    }
     for(std::size_t p=0;p<count;++p)if(eligible[p]) {
         neptune::OcclusionQuad q;
         if(!project(p,q))continue;
@@ -11226,19 +11232,25 @@ static void auditNativeOcclusion(const ViewerMat4& wvp)
         for(unsigned k=0;k<2;++k)if(grids[k].hidden(q)) {
             g_nativeOcclusionMask[p]|=std::uint8_t(1u<<k);
             ++hidden[k];
+            neptune::OcclusionAuditGrid::markHiddenTiles(q,hiddenMaps[k]);
         }
     }
     g_nativeOcclusionPublication=azel_bridge::published_frame_number();
     g_nativeOcclusionReady=true;
     const auto elapsed=sceKernelGetProcessTimeWide()-started;
     for(unsigned k=0;k<2;++k) {
-        logging::writef("[NativeOcclusionAudit] publication=%llu scene=%u winding=%d grid=120x68 visible=%u eligible=%u staticCandidates=%u rejectMaterial=%u rejectOrder=%u rejectSource=%u rejectProjection=%u nonConvex=%u occluders=%u coveredCells=%u coveredTiles=%u queried=%u hidden=%u tested=%u exhausted=%u totalUs=%u applied=0\n",
+        logging::writef("[NativeOcclusionAudit] publication=%llu scene=%u winding=%d grid=120x68 visible=%u eligible=%u staticCandidates=%u rejectMaterial=%u rejectOrder=%u rejectSource=%u rejectProjection=%u nonConvex=%u occluders=%u coveredCells=%u coveredTiles=%u queried=%u hidden=%u tested=%u exhausted=%u buildUs=%u queryUs=%u totalUs=%u applied=0\n",
             static_cast<unsigned long long>(g_nativeOcclusionPublication),
             unsigned(g_sceneGameMode),k?1:-1,g_profileGouraudVisibleQuads,
             ordinary,staticCandidates,rejectMaterial,rejectOrder,rejectSource,
             rejectProjection,nonConvex,occluders[k],grids[k].coveredCells(),
             grids[k].coveredTiles(),queried,hidden[k],grids[k].tested(),
-            unsigned(grids[k].exhausted()),unsigned(elapsed));
+            unsigned(grids[k].exhausted()),unsigned(rasterEnd-started),
+            unsigned(elapsed-(rasterEnd-started)),unsigned(elapsed));
+        const auto coverage=grids[k].coverageMap();
+        logging::writef("[NativeOcclusionCoverage] publication=%llu winding=%d tiles=15x9 coverage=%s targets=%s\n",
+            static_cast<unsigned long long>(g_nativeOcclusionPublication),
+            k?1:-1,coverage.data(),hiddenMaps[k].data());
     }
 }
 #endif
@@ -16078,6 +16090,41 @@ bool submit_vdp1_model(
                         unsigned(g_sceneGameMode),k?1:-1,staticQuads,dynamicQuads,
                         requests,hits,requests-hits,plannedQuads,removedRuns,
                         touchedRuns,unsigned(orderedRuns.size()));
+                    // Up to eight sampled ranges by hidden corner workload;
+                    // no inference of skeletal actor identity from model IDs.
+                    struct HiddenRange {
+                        std::size_t index=0;
+                        unsigned quads=0,requests=0;
+                    };
+                    std::array<HiddenRange,8> top{};
+                    for(std::size_t i=0;i<g_sceneSubmissionRanges.size();++i) {
+                        const auto& range=g_sceneSubmissionRanges[i];
+                        if(range.first>model.polygonCount ||
+                            range.count>model.polygonCount-range.first)continue;
+                        HiddenRange h{i,0,0};
+                        for(auto p=range.first;p<range.first+range.count;++p)
+                            if(g_nativeOcclusionMask[p]&bit) {
+                                ++h.quads;
+                                h.requests+=g_nativeModelWorkSlots[p].requests;
+                            }
+                        if(!h.quads)continue;
+                        for(auto& t:top)
+                            if(h.requests>t.requests ||
+                                (h.requests==t.requests && h.quads>t.quads))
+                                std::swap(h,t);
+                    }
+                    const auto& sources=azel_bridge::published_submissions();
+                    for(const auto& h:top)if(h.quads) {
+                        const auto& range=g_sceneSubmissionRanges[h.index];
+                        if(range.azelOrder>=sources.size())continue;
+                        const auto& sub=sources[range.azelOrder];
+                        logging::writef("[NativeOcclusionRange] publication=%llu winding=%d order=%u model=%08X generation=%llu first=%u polys=%u hidden=%u requests=%u\n",
+                            static_cast<unsigned long long>(g_nativeOcclusionPublication),
+                            k?1:-1,unsigned(range.azelOrder),
+                            unsigned(reinterpret_cast<std::uintptr_t>(sub.model)),
+                            static_cast<unsigned long long>(sub.modelGeneration),
+                            unsigned(range.first),unsigned(range.count),h.quads,h.requests);
+                    }
                 }
             }
 #endif
