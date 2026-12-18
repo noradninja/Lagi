@@ -156,6 +156,9 @@ unsigned char* getVdp1Pointer(unsigned int EA);
 #define LAGI_RBG_LINE_ROW_COMPOSITE 0
 #endif
 #include "lagi/native_ground_effect.h"
+#ifndef LAGI_NATIVE_OCCLUSION_AUDIT
+#define LAGI_NATIVE_OCCLUSION_AUDIT 0
+#endif
 #if LAGI_NATIVE_OCCLUSION_AUDIT
 #include "neptune/occlusion_audit_grid.h"
 #endif
@@ -11124,13 +11127,19 @@ static void auditNativeOcclusion(const ViewerMat4& wvp)
     g_nativeOcclusionReady=false;
     const auto started=sceKernelGetProcessTimeWide();
     const auto count=g_sceneCpuMesh.polygonRecords.size();
+    const auto skip=[](const char* reason) {
+        logging::writef("[NativeOcclusionSkip] publication=%llu scene=%u reason=%s applied=0\n",
+            static_cast<unsigned long long>(azel_bridge::published_frame_number()),
+            unsigned(g_sceneGameMode),reason);
+    };
     if(!g_liveTownGouraudPrepValid || !g_sceneSubmissionPolygonPrefix ||
         *g_sceneSubmissionPolygonPrefix>count ||
         g_sceneCpuMesh.polygonTextureIndices.size()!=count ||
         count>neptune::kSubdivisionMaxQuads ||
         g_residentVdp1Model!=ResidentVdp1Model::LiveTown ||
-        !g_vdp1TexturedReady || !lagi::native_scene_depth_mode(g_sceneGameMode))
-        return;
+        !g_vdp1TexturedReady || !lagi::native_scene_depth_mode(g_sceneGameMode)) {
+        skip("unproven-native-layout");return;
+    }
     const auto& sources=azel_bridge::published_submissions();
     // Classification is recomputed from this publication. No cached task,
     // texture or scene pointer participates in visibility decisions.
@@ -11138,14 +11147,21 @@ static void auditNativeOcclusion(const ViewerMat4& wvp)
     eligible.assign(count,0u);
     ordered.assign(count,0u);
     for(const auto& range:g_liveTownMeshRanges) {
-        if(range.first>count || range.count>count-range.first)return;
+        if(range.first>count || range.count>count-range.first) {
+            skip("ordered-range");return;
+        }
         std::fill_n(ordered.begin()+range.first,range.count,1u);
     }
     unsigned ordinary=0,staticCandidates=0,rejectMaterial=0,rejectOrder=0,
-        rejectSource=0,rejectProjection=0,occluders[2]{},nonConvex=0;
+        rejectSource=0,rejectProjection=0,occluders[2]{},nonConvex=0,
+        rejectTexture=0,rejectOpacity=0,rejectPmod=0,unrangedVisible=0;
+    for(std::size_t p=*g_sceneSubmissionPolygonPrefix;p<count;++p)
+        unrangedVisible+=unsigned(g_liveTownGouraudPrep[p].visible);
     for(const auto& range:g_sceneSubmissionRanges) {
-        if(range.azelOrder>=sources.size() || range.first>count ||
-            range.count>count-range.first)return;
+        if(range.azelOrder>=sources.size() || range.first>*g_sceneSubmissionPolygonPrefix ||
+            range.count>*g_sceneSubmissionPolygonPrefix-range.first) {
+            skip("submission-range");return;
+        }
         const auto& sub=sources[range.azelOrder];
         for(auto p=range.first;p<range.first+range.count;++p) {
             if(!g_liveTownGouraudPrep[p].visible)continue;
@@ -11163,12 +11179,15 @@ static void auditNativeOcclusion(const ViewerMat4& wvp)
                 || (p<g_groundEffectBiasPolygons.size() && g_groundEffectBiasPolygons[p])
 #endif
                 ) {++rejectOrder;continue;}
-            if(ti>=g_vdp1GpuTextures.size()) {++rejectMaterial;continue;}
+            if(ti>=g_vdp1GpuTextures.size()) {++rejectMaterial;++rejectTexture;continue;}
             const auto& t=g_vdp1GpuTextures[ti];
             const auto colorMode=record.cmdPmod&7u;
-            if(!t.data || !t.width || !t.height || !t.opaque || t.mesh ||
-                t.cmdPmod!=record.cmdPmod || (colorMode!=0u && colorMode!=4u)) {
-                ++rejectMaterial;continue;
+            if(!t.data || !t.width || !t.height) {
+                ++rejectMaterial;++rejectTexture;continue;
+            }
+            if(!t.opaque || t.mesh) {++rejectMaterial;++rejectOpacity;continue;}
+            if(t.cmdPmod!=record.cmdPmod || (colorMode!=0u && colorMode!=4u)) {
+                ++rejectMaterial;++rejectPmod;continue;
             }
             eligible[p]=1u;
             ++ordinary;
@@ -11178,6 +11197,10 @@ static void auditNativeOcclusion(const ViewerMat4& wvp)
                 ++staticCandidates;
             }
         }
+    }
+    if(ordinary+rejectMaterial+rejectOrder+rejectSource+unrangedVisible!=
+        g_profileGouraudVisibleQuads) {
+        skip("visibility-accounting");return;
     }
     static neptune::OcclusionAuditGrid grids[2];
     for(auto& grid:grids)grid.clear();
@@ -11219,7 +11242,7 @@ static void auditNativeOcclusion(const ViewerMat4& wvp)
     }
     for(auto& grid:grids)grid.buildHierarchy();
     const auto rasterEnd=sceKernelGetProcessTimeWide();
-    unsigned queried=0,hidden[2]{};
+    unsigned queried=0,rejectTargetProjection=0,hidden[2]{};
     neptune::OcclusionAuditGrid::TileMap hiddenMaps[2]{};
     for(auto& map:hiddenMaps) {
         map.fill('.');
@@ -11227,7 +11250,7 @@ static void auditNativeOcclusion(const ViewerMat4& wvp)
     }
     for(std::size_t p=0;p<count;++p)if(eligible[p]) {
         neptune::OcclusionQuad q;
-        if(!project(p,q))continue;
+        if(!project(p,q)){++rejectTargetProjection;continue;}
         ++queried;
         for(unsigned k=0;k<2;++k)if(grids[k].hidden(q)) {
             g_nativeOcclusionMask[p]|=std::uint8_t(1u<<k);
@@ -11238,6 +11261,10 @@ static void auditNativeOcclusion(const ViewerMat4& wvp)
     g_nativeOcclusionPublication=azel_bridge::published_frame_number();
     g_nativeOcclusionReady=true;
     const auto elapsed=sceKernelGetProcessTimeWide()-started;
+    logging::writef("[NativeOcclusionEligibility] publication=%llu scene=%u visible=%u eligible=%u unranged=%u source=%u order=%u texture=%u opacity=%u pmod=%u targetProjection=%u\n",
+        static_cast<unsigned long long>(g_nativeOcclusionPublication),unsigned(g_sceneGameMode),
+        g_profileGouraudVisibleQuads,ordinary,unrangedVisible,rejectSource,rejectOrder,
+        rejectTexture,rejectOpacity,rejectPmod,rejectTargetProjection);
     for(unsigned k=0;k<2;++k) {
         logging::writef("[NativeOcclusionAudit] publication=%llu scene=%u winding=%d grid=120x68 visible=%u eligible=%u staticCandidates=%u rejectMaterial=%u rejectOrder=%u rejectSource=%u rejectProjection=%u nonConvex=%u occluders=%u coveredCells=%u coveredTiles=%u queried=%u hidden=%u tested=%u exhausted=%u buildUs=%u queryUs=%u totalUs=%u applied=0\n",
             static_cast<unsigned long long>(g_nativeOcclusionPublication),
