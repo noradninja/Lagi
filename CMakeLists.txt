@@ -237,6 +237,10 @@ option(LAGI_NATIVE_POINT_VIEW_REUSE "Reuse exact view-space corner positions acr
 option(NEPTUNE_RESIDENT_HIDDEN_FAST_REJECT "Reject fully invisible static ranges before partial residency dependency work" OFF)
 option(LAGI_NATIVE_DYNAMIC_SUBDIV_REUSE "Retain exact dynamic subdivision XYZ in unchanged canonical slots" OFF)
 option(LAGI_NATIVE_MODEL_WORK_AUDIT "Sample per-submission native lighting and ordered draw workload" OFF)
+option(LAGI_NATIVE_OCCLUSION_AUDIT "Estimate hidden native geometry without modifying rendering" OFF)
+if(LAGI_NATIVE_OCCLUSION_AUDIT AND NOT LAGI_NATIVE_MODEL_WORK_AUDIT)
+ message(FATAL_ERROR "Occlusion audit requires native model work audit")
+endif()
 option(LAGI_NATIVE_POINT_EXACT_QUOTIENT "Use corrected floating quotient candidate for positive bounded native point division" OFF)
 option(LAGI_NATIVE_POINT_NEON_ROTATE "Use exact NEON widening MAC for eligible native point basis rotation" OFF)
 option(LAGI_NATIVE_NEON_SHADE_GRID "Use exact NEON RGB midpoint subdivision grid" OFF)
@@ -9021,6 +9025,7 @@ target_compile_definitions(lagi PRIVATE LAGI_FIELD_CRAM_REVERSE_INDEX=$<BOOL:${L
  target_compile_definitions(lagi PRIVATE LAGI_NATIVE_BILLBOARD_BASIS_REUSE=$<BOOL:${LAGI_NATIVE_BILLBOARD_BASIS_REUSE}> LAGI_NATIVE_POINT_VIEW_REUSE=$<BOOL:${LAGI_NATIVE_POINT_VIEW_REUSE}> NEPTUNE_RESIDENT_HIDDEN_FAST_REJECT=$<BOOL:${NEPTUNE_RESIDENT_HIDDEN_FAST_REJECT}>)
  target_compile_definitions(lagi PRIVATE LAGI_NATIVE_DYNAMIC_SUBDIV_REUSE=$<BOOL:${LAGI_NATIVE_DYNAMIC_SUBDIV_REUSE}>)
  target_compile_definitions(lagi PRIVATE LAGI_NATIVE_MODEL_WORK_AUDIT=$<BOOL:${LAGI_NATIVE_MODEL_WORK_AUDIT}> LAGI_NATIVE_POINT_EXACT_QUOTIENT=$<BOOL:${LAGI_NATIVE_POINT_EXACT_QUOTIENT}> LAGI_NATIVE_POINT_NEON_ROTATE=$<BOOL:${LAGI_NATIVE_POINT_NEON_ROTATE}> LAGI_NATIVE_NEON_SHADE_GRID=$<BOOL:${LAGI_NATIVE_NEON_SHADE_GRID}>)
+ target_compile_definitions(lagi PRIVATE LAGI_NATIVE_OCCLUSION_AUDIT=$<BOOL:${LAGI_NATIVE_OCCLUSION_AUDIT}>)
 if((LAGI_NATIVE_POINT_EXACT_QUOTIENT OR LAGI_NATIVE_POINT_NEON_ROTATE) AND
    (NOT LAGI_NATIVE_FRAME_CORNER_CACHE OR NOT LAGI_NATIVE_POINT_IDENTITY_EVAL))
  message(FATAL_ERROR "Native point arithmetic candidates require frame corner cache and identity evaluation")
