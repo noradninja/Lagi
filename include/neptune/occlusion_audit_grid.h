@@ -123,6 +123,39 @@ public:
             tiles_[ty*tilesX+tx]=far;
         }
     }
+    static constexpr std::size_t tileMapSize=tilesX*tilesY;
+    using TileMap=std::array<char,tileMapSize+1>;
+    // Compact row-major diagnostic map; no GPU readback or new render mode.
+    // '.' uncovered, 'p' partial, 'F' all cells covered.
+    TileMap coverageMap() const {
+        TileMap out{};
+        for(int ty=0;ty<tilesY;++ty)for(int tx=0;tx<tilesX;++tx) {
+            unsigned covered=0,total=0;
+            for(int y=ty*tileSize;y<std::min(height,(ty+1)*tileSize);++y)
+                for(int x=tx*tileSize;x<std::min(width,(tx+1)*tileSize);++x) {
+                    ++total;
+                    covered+=unsigned(std::isfinite(depth_[y*width+x]));
+                }
+            out[ty*tilesX+tx]=!covered?'.':covered==total?'F':'p';
+        }
+        return out;
+    }
+    // Called only for a successful hidden() query. Record its enclosing
+    // tile rectangle, not an exact pixel mask.
+    static void markHiddenTiles(const OcclusionQuad& q,TileMap& out) {
+        double lx=q[0].x,hx=lx,ly=q[0].y,hy=ly;
+        for(const auto& p:q) {
+            if(!valid(p))return;
+            lx=std::min(lx,p.x);hx=std::max(hx,p.x);
+            ly=std::min(ly,p.y);hy=std::max(hy,p.y);
+        }
+        const int x0=lower(lx-guard,width),x1=upper(hx+guard,width);
+        const int y0=lower(ly-guard,height),y1=upper(hy+guard,height);
+        if(x0>=x1||y0>=y1)return;
+        for(int ty=y0/tileSize;ty<=(y1-1)/tileSize;++ty)
+            for(int tx=x0/tileSize;tx<=(x1-1)/tileSize;++tx)
+                out[ty*tilesX+tx]='X';
+    }
     // Enclose all nine vertices and round the candidate rectangle outward.
     // Uncovered cells, ties, invalid depth, or exhausted work budget retain.
     bool hidden(const OcclusionQuad& q) {
