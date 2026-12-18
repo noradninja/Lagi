@@ -3114,3 +3114,158 @@ rather than dynamic costs, redirect effort accordingly. If
 arithmetic candidates fail to help, investigate a better
 batched evaluator or producer/model grouping rather than
 assuming SGX fill rate or lowering resolution. P1.4B.4D–F pending.
+
+### C.5–9 hardware A/B receipt and occlusion direction — d86a7ab
+
+A_lagi.log startup confirms model-work audit ON, exact quotient,
+NEON rotation, NEON shade grid OFF. B_lagi.log confirms all three
+arithmetic candidates ON and NativeNeonProbe rotate=1 shadeGrid=1
+trials=512. Both retain frame-local corner cache, billboard basis,
+partial certified and hidden fast reject, with point-view reuse and
+dynamic subdivision reuse OFF. Previous review of Caravan-sized
+samples with >4000 primary requests: A/B average light 7.38/7.96 ms,
+payload 3.68/4.51 ms, submission 5.87/6.67 ms, render 31.90/33.89 ms,
+tasks 4.11/4.11 ms. Not matched same-camera A/B. No convincing
+speedup; preserve the three arithmetic candidates but use A
+configuration for the next diagnostic gate.
+
+Owner's B video/wireframe observations: slow views contain multiple
+layers of tents, several animated NPCs and fire; reversing camera
+reveals a second overlapping geometry configuration. Wireframe
+does not fill interior depth and by itself is not proof of absent
+occlusion rejection. Source confirms the current native Gouraud
+visibility predicate only checks positive clip W and shared six-plane
+outcode. Depth testing and backface culling are later GPU work.
+NativeModelWorkGroup A publications 7440 vs 3840: 1489/1498 total
+quads, 331/1183 frustum survivors, 232/810 dynamic nonbillboard
+survivors, 1296/4680 primary requests, 519/1764 misses and 253/868
+planned run starts. B publication 3600: 808/810 dynamic quads
+survive. These are counts, not evidence of pixel visibility or
+individual NPC timing. Prior NPC-only interpretation is incomplete.
+
+### P1.4B.4O — first diagnostic hardware gate
+
+0abbead: portable OcclusionAuditGrid at 120x68, 8x8-cell tile
+hierarchy, 15x9 tiles. Model actual nine midpoint vertices and
+eight subdivision triangles, not only world bounding boxes.
+Reject nonfinite, near/far clipped, degenerate/folded or
+inconsistently oriented occluders. Rasterize only a convex projected
+quad with consistent subdivision triangle winding and grid points
+within its projected boundary. Require the entire expanded cell
+to fit within one quad; no partial-cell union or center-sample
+coverage. Use farthest of nine vertex normalized depths with
+outward rounding, take minimum across covered occluders, and
+store maximum over each tile (uncovered = infinity).
+Query outward-expanded bounding rectangle and nearest vertex depth;
+strict depth separation required, with 0.25-cell and 1e-4 NDC
+depth guards. Use tile max when sufficient, otherwise check cells.
+Per-winding cap 2M cell/tile tests per sample; exhausted results
+must not be interpreted as complete. These are deliberately
+conservative heuristic estimates, NOT certified GPU raster
+equivalence. Actual GPU clipping/rounding and command order still
+need validation. Two winding hypotheses must NEVER be combined.
+
+621ee46: LAGI_NATIVE_OCCLUSION_AUDIT default OFF, requires
+LAGI_NATIVE_MODEL_WORK_AUDIT. 10f147c and f7877fb: sample only
+native lit FULL mode, scene 1/2, no menus, existing append cadence
+(publication divisible by 120). Require current native layout,
+exact mapped submission prefix and depth scene. Classify using
+current resolved GPU texture dimensions/opacity metadata, command
+PMOD equality, replace or Gouraud color mode (low bits 0/4),
+ordinary nonmesh/non-half-transparent commands, centered local
+origin, valid model matrix. Exclude authored ordered ranges,
+billboards, native shadow submissions, ground bias, unclassified
+tail and any unproven texture. Only static non-dynamic non-animated-
+color sources establish coverage; both static and dynamic ordinary
+opaque targets queried. This is an initial restrictive subset,
+not all renderable or all actually occluded geometry. Report
+eligibility rejection classes and validate visible accounting.
+Projection uses existing float midpoint order then double clip
+arithmetic. Two independent grids for positive/negative screen-space
+winding until real GXM convention and precision proven. All static
+occluders contribute independent of order, so this estimates final
+opaque coverage, not command-order-safe early removal.
+
+Separate mask g_nativeOcclusionMask is never used by lighting,
+visibility, subdivision, GPU submission, material or task logic.
+No culling applied; no change to visible image intended. Work
+attribution joins exact publication and model work sample after
+successful ordered replay: candidate static/dynamic quads, actual
+primary requests/hits/misses and planned hidden quads. Count full
+and touched planned runs; partial runs are not assumed removable,
+and no draw reordering is proposed. No GPU readback or added wait.
+
+f62d6e7/bf275f5: offline diagnostic coverage/target maps, 15x9
+row-major ASCII per winding; coverage '.' uncovered, 'p' partial,
+'F' fully covered; target 'X' marks candidate bounding tile, not
+pixel coverage. Eight highest hidden-corner-work submission
+ranges per winding, with model identity and order. Report combined
+build/query CPU time (both grids; repeated in the two records,
+not additive). Timing excludes output formatting and post-draw
+work attribution. Sample frames intentionally cost more; do not
+use them as steady FPS comparison. On-device overlay/view mode
+remains pending; no new rendering view introduced yet.
+
+d402e13/360f0ad: isolated host test passed using g++ C++17,
+-O2 -fno-fast-math -ffp-contract=off -Wall -Wextra -Werror,
+also with ASan/UBSan. Verified local files match committed blobs:
+grid f1abe8893308076ab50168b189eb9349d56618e1,
+topology a733c45127ebd848f44ca81a8c9359ea3fd0f58a,
+test 92a530e62cd333781d402d06c19b719fb607ba58.
+Covers coverage gaps, overlapping occluders, depth ties/guard,
+nearer candidate, invalid and folded geometry, both windings,
+far-depth bound, tile map encoding, reset and fail-open budget.
+Not a full VitaSDK build, not on-device GPU equivalence, and
+does not demonstrate positive performance payoff. No active
+occlusion culling or actor-level early rejection yet.
+
+### O.1–5 next hardware gate
+
+Preserve d86a7ab Build A configuration, FULL 960x544 and
+500/222/222 clocks, existing cache and save. Explicitly set
+LAGI_NATIVE_POINT_EXACT_QUOTIENT=OFF,
+LAGI_NATIVE_POINT_NEON_ROTATE=OFF,
+LAGI_NATIVE_NEON_SHADE_GRID=OFF,
+LAGI_NATIVE_POINT_VIEW_REUSE=OFF,
+LAGI_NATIVE_DYNAMIC_SUBDIV_REUSE=OFF,
+LAGI_NATIVE_MODEL_WORK_AUDIT=ON,
+LAGI_NATIVE_OCCLUSION_AUDIT=ON.
+Retain frame corner cache and identity evaluation, persistent
+primary corner cache OFF, partial residency/billboard/hidden
+fast rejection ON; GPU timing and expensive traces OFF.
+Expected NativeOcclusionCandidate audit=1 applied=0 grid=120x68.
+NativeLightingCandidates modelWork=1 exactQuotient=0 neonRotate=0
+neonShadeGrid=0. NativePreparationCandidates billboardBasis=1
+pointView=0 hiddenFastReject=1 dynamicSubdiv=0.
+
+Capture matched 20–30s stationary holds of both overlapping
+Caravan angles, fire/NPC view, opposite tent view, open-sky flame,
+NPC offscreen and ordinary walking. Also Camp day/night and
+visibility edge/turn-back controls. Full visual behavior should
+remain identical; this is a diagnostic, not 30 FPS acceptance.
+Capture wireframe as reference, but audit records only FULL mode.
+Keep fresh log and video. Match publication AND winding.
+NativeOcclusionEligibility: visible=eligible+unranged+source+
+order+texture+opacity+pmod; queried=eligible-targetProjection.
+NativeOcclusionAudit hidden<=queried; coveredCells<=8160,
+coveredTiles<=135; staticCandidates<=eligible. Discard exhausted
+or invalid samples; NativeOcclusionSkip explains unsupported
+layout/accounting. NativeOcclusionWork: staticHidden+dynamicHidden
+=hidden; requests=hits+misses; fullRuns<=touchedRuns<=totalRuns;
+plannedHidden<=hidden. All records applied=0. Inspect target maps
+and top ranges against expected camera geometry. Compare estimated
+avoidable work to total audit time, not hit rate alone. Audit cost
+may exceed recovered work; no speedup promised.
+
+O.4 on-device overlay and O.6 actual rejection are gated on this
+evidence. Before enabling any rejection: establish GXM winding,
+shader/texture opacity and priority/depth semantics, clipping and
+subpixel coverage/depth precision; validate against unchanged
+image and preserved blend/mesh/VDP1 order. Later opaque geometry
+does not automatically make earlier geometry safe to remove:
+interleaved translucent draws can depend on its depth. Initial
+active path should use only order-safe proven occluders and retain
+uncertain geometry; do not reuse diagnostic mask as production
+visibility. O.7 model-level early bounds, O.8 tuning/acceptance
+and P1.4B.4D–F remain pending. No scene-specific object IDs or
+special-case tents/NPCs, no game/task edits or resolution change.
