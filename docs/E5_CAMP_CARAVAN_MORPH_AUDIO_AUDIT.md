@@ -3269,3 +3269,157 @@ uncertain geometry; do not reuse diagnostic mask as production
 visibility. O.7 model-level early bounds, O.8 tuning/acceptance
 and P1.4B.4D–F remain pending. No scene-specific object IDs or
 special-case tents/NPCs, no game/task edits or resolution change.
+
+### P1.4B.4O.1–5 hardware receipt — 9647125
+
+Log lagi(20261218-011848).log confirms audit=1 applied=0,
+Build A arithmetic switches, previous preparation configuration.
+66 publications / 132 independent winding evaluations reconciled;
+no exhausted samples. Video retains visual behavior in sampled
+views; overlapping Caravan views remain ~20 FPS, sky/flames and
+Camp controls ~30. No active occlusion validation performed.
+
+Previous review of 39 Caravan-sized publications:
+negative/positive winding averages 30/109 candidate quads,
+25/91 dynamic quads; reduction of frustum survivors 3.75/13.50%,
+primary requests 3.79/13.68%, primary misses 3.70/13.32%,
+full planned runs 3.65/14.20%. Winding hypotheses are not
+interchangeable or additive. Positive-winding publication 2040:
+314/857 potentially hidden, 297 dynamic, 1256/3420 requests,
+453 primary misses, 259/635 full planned runs. Publication 2760:
+216/1161, 167 dynamic, 864/4592 requests, 280 misses, 163/847 runs.
+Publication 6240: 298/1131, 285 dynamic, 1192/4480 requests,
+474 misses, 237/844 runs. Final opaque estimates, not certified
+order-safe savings. Nine lower-workload Caravan samples had no
+candidate rejection in either winding hypothesis.
+
+Original dual-grid diagnostic CPU cost: median all 6.36 ms,
+median Caravan 12.07 ms, mean high-workload Caravan 14.16 ms
+(build 6.59 ms / query 7.57 ms), max 15.82 ms. This is too
+expensive to enable per frame. Target <=1.5 ms moving-camera
+and <=0.5 ms stationary is a design goal, not yet achieved.
+Do not confuse audit sampling with per-frame optimization.
+
+### P1.4B.4O.5A–F — optimized sampled diagnostic
+
+5c37685: block classification, 8x8 regions bounded to each
+projected occluder rectangle. Use extrema of the same original
+expanded-cell signed edge expression over cell origins to
+accept a full block or reject an empty block. Numerical slack
+1e-3 in edge units; ambiguous blocks execute original per-cell
+test. Depth values and hierarchy unchanged. Budget counts block
+tests plus ambiguous cell tests (not identical to reference
+cell-count semantics). Retain depth/hierarchy only with complete
+raster build, reset query budget separately. sameCoverage
+compares all depth and tile entries, not just coverage counts.
+This is block classification instead of incremental edge stepping.
+
+e846bc7: LAGI_NATIVE_OCCLUSION_FAST_AUDIT default OFF, requires
+audit ON. LAGI_NATIVE_OCCLUSION_WINDING cache string 0 (both,
+default), -1 or 1. A selected winding is still a hypothesis,
+not a certificate. Both original reference and optimized audit
+available. No activation flag or production visibility change.
+
+dab3daa: store the four exact existing float clip-coordinate
+vectors only during sampled Gouraud preparation. Existing clip
+test and renderer remain unchanged. No repeated capture on
+unsampled frames.
+
+30aadf4: fast audit target estimates interpolate the stored
+homogeneous clip values with the existing midpoint operation
+order and one FP32 reciprocal per point. Reference nine-vertex
+world midpoint projection remains for all occluders and as a
+fallback for uncertain near/far or nonfinite target projection.
+Clip-space interpolation of rounded floats is not bit-identical
+to projection of rounded world-space midpoint vertices.
+The 0.25-cell / 1e-4 depth guards do not constitute GPU proof.
+This is an estimation candidate only, not production culling.
+No approximation admitted into rendered positions or lighting.
+Retained coverage key compares complete bit representations of
+all 16 WVP floats, scene mode, viewport dimensions, static prefix,
+every admitted static polygon slot and its 12 world XYZ floats.
+Classification recomputed at every sample. Exact membership
+and geometry match required; opaque coverage depends on admitted
+geometry rather than light color. Any changed key rebuilds.
+No pointer or hash-only identity, no temporal reprojection.
+Do not retain incomplete raster build. On cache hit restart
+query budget, preserve raster counters and depth/hierarchy.
+
+Submission-range bounding query: aggregate all eligible valid
+projected targets, enclosing rectangle and minimum depth; at
+least four targets, fallback to per-quad queries if it fails.
+This tests submission ranges, not complete skeletal actors,
+does not avoid target projection or world transforms yet.
+No active rejection even if every eligible target in a range
+would be occluded. rangeTests/rangeHits/rangeQuads counts sum
+over enabled winding hypotheses; referenceTargets counts
+fallback projection attempts, not necessarily successes.
+
+8605c42: on every eighth fast sample, recompute independent
+original scalar rasterization and original nine-world-vertex
+target projection for the same publication and winding.
+NativeOcclusionReference reports full coverage equality,
+fastOnly/referenceOnly decision differences, budgets and
+referenceUs separately from fast totalUs. Discard exhausted
+comparisons. Agreement with CPU reference is not GXM proof.
+NativeOcclusionRasterState records requested base cull/depth/
+viewport/subdivision state at draw submission (not readback or
+a GPU coverage test). GXM winding/depth/subpixel equivalence
+remains uncertified; both hypotheses retained by default.
+Ordered material runs still have individual depth/write/cull
+rules. No assumption that logged base state is every run state.
+
+0d528d7: isolated host tests passed with exact committed grid
+blob 7ac1ed1fb3e7a4c1237cb1f2f2528d11b74d5b39, test blob
+aaca24eb97196d818062137ed4e39f03158e8721 and unchanged topology.
+g++ C++17 -O2 -fno-fast-math -ffp-contract=off
+-Wall -Wextra -Werror; separate ASan/UBSan run passed.
+512 deterministic randomized scenes, 2048 rotated/overlapping
+occluders, both windings, 6144 target queries. Exact depth and
+hierarchy equality against scalar grid, query decisions equal,
+restartQueries retains coverage. Original gap/depth/invalid/
+budget tests remain. No full VitaSDK compile, ARM execution,
+integration test, GPU raster equivalence, actual performance
+measurement or active culling acceptance performed.
+
+### O.5A–F hardware gate
+
+From previous 9647125 existing build cache keep model work
+and occlusion audit ON, FULL, clocks 500/222/222, Build A
+arithmetic, previous preparation switches and traces OFF.
+Set LAGI_NATIVE_OCCLUSION_FAST_AUDIT=ON and
+LAGI_NATIVE_OCCLUSION_WINDING=0. Keep both winding hypotheses
+for same-publication validation. Expected:
+[NativeOcclusionCandidate] audit=1 applied=0 grid=120x68
+[NativeOcclusionFastCandidate] fast=1 winding=0 certified=0
+[NativeLightingCandidates] modelWork=1 exactQuotient=0 neonRotate=0 neonShadeGrid=0
+
+Capture both slow overlapping Caravan angles with stationary
+20–30s holds, then slow rotation/walking, NPC offscreen and
+sky flame control, day/night Camp and transition. Verify no
+visual changes. Sample timing excludes additional reference
+run, logging, post-draw attribution and clip capture (capture
+included in gourPrep); do not report fast totalUs as entire
+frame cost. Compare cacheHit=0 rebuilds and cacheHit=1 holds
+separately; use NativeOcclusionFastPerf, NativeOcclusionAudit,
+NativeOcclusionReference, NativeOcclusionRasterState, prior
+coverage/work/range diagnostics. Check all original accounting,
+applied=0, coverageEqual=1 and fastOnly=referenceOnly=0 for
+unexhausted same-frame reference records; inspect differences
+rather than discard them. Reference cadence 1 in 8 successful
+fast samples; repeat holds long enough to collect comparisons.
+A stationary gameplay camera may still change WVP bit patterns;
+do not assume retention is successful without cacheHit evidence.
+Single-hypothesis builds -1 or 1 may measure cost later but must
+not imply certified winding. Do not select only the larger
+candidate count as the actual front-facing convention.
+
+O.5A actual device raster convention probe remains pending.
+O.5B target preparation implemented as diagnostic candidate;
+O.5C block raster implemented; O.5D exact sampled retention
+implemented; O.5E submission-level aggregate query implemented;
+O.5F comparative instrumentation/host grid validation complete,
+hardware cost pending. Need device-backed winding/depth/
+coverage and VDP1 order safety before O.6. No on-screen overlay,
+earlier actor transform rejection, NEON tuning or active
+occlusion culling implemented at this gate.
