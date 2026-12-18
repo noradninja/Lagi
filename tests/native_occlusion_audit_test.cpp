@@ -71,5 +71,45 @@ int main() {
     assert(grid.tested()==OcclusionAuditGrid::budget);
     grid.buildHierarchy();assert(!grid.hidden(far));
     grid.clear();grid.buildHierarchy();assert(!grid.exhausted());assert(!grid.hidden(far));
+    // Block classification must retain exact reference coverage/depth,
+    // not merely the number of covered cells. Exercise both windings,
+    // slanted shapes, edge cases, clipping and overlapping surfaces.
+    OcclusionAuditGrid reference,fast;
+    std::uint32_t seed=0x53ab1279u;
+    const auto random=[&]() {
+        seed^=seed<<13;seed^=seed>>17;seed^=seed<<5;
+        return double(seed&0xffffu)/65535.;
+    };
+    for(unsigned trial=0;trial<512;++trial) {
+        reference.clear();fast.clear();
+        for(unsigned j=0;j<4;++j) {
+            const double cx=random()*160.-20.,cy=random()*100.-16.;
+            const double w=1.+random()*120.,h=1.+random()*68.;
+            const double angle=random()*6.283185307179586;
+            const double cosA=std::cos(angle),sinA=std::sin(angle);
+            auto q=rect(-w/2.,-h/2.,w/2.,h/2.,.05+random()*.7);
+            for(auto& p:q) {
+                const double x=p.x,y=p.y;
+                p.x=cx+x*cosA-y*sinA;
+                p.y=cy+x*sinA+y*cosA;
+                p.z+=random()*.1;
+            }
+            if((trial+j)&1u)for(unsigned y=0;y<3;++y)std::swap(q[y*3],q[y*3+2]);
+            const int sign=OcclusionAuditGrid::winding(q);
+            assert(sign!=0);
+            assert(reference.rasterize(q,sign)==fast.rasterize(q,sign,true));
+        }
+        reference.buildHierarchy();fast.buildHierarchy();
+        assert(reference.sameCoverage(fast));
+        assert(!reference.exhausted() && !fast.exhausted());
+        for(unsigned j=0;j<12;++j) {
+            const double x=random()*120.,y=random()*68.;
+            const auto q=rect(x,y,x+random()*20.,y+random()*16.,random());
+            assert(reference.hidden(q)==fast.hidden(q));
+        }
+        fast.restartQueries();
+        assert(fast.tested()==0 && !fast.exhausted());
+        assert(reference.sameCoverage(fast));
+    }
     std::puts("native occlusion audit grid PASS");
 }
