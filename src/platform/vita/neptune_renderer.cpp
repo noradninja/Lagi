@@ -156,6 +156,9 @@ unsigned char* getVdp1Pointer(unsigned int EA);
 #define LAGI_RBG_LINE_ROW_COMPOSITE 0
 #endif
 #include "lagi/native_ground_effect.h"
+#if LAGI_NATIVE_OCCLUSION_AUDIT
+#include "neptune/occlusion_audit_grid.h"
+#endif
 #if LAGI_NATIVE_ORDERED_RANGE_INDEX
 #include "lagi/native_ordered_range_index.h"
 #endif
@@ -3212,6 +3215,8 @@ bool init()
     logging::writef("[NativeNeonProbe] rotate=%u shadeGrid=%u trials=512\n",
         unsigned((neonProbe&1u)!=0),unsigned((neonProbe&2u)!=0));
 #endif
+    logging::writef("[NativeOcclusionCandidate] audit=%u applied=0 grid=120x68\n",
+        unsigned(LAGI_NATIVE_OCCLUSION_AUDIT));
     logging::writef("[NativeLightingCandidates] modelWork=%u exactQuotient=%u neonRotate=%u neonShadeGrid=%u\n",
         unsigned(LAGI_NATIVE_MODEL_WORK_AUDIT),unsigned(LAGI_NATIVE_POINT_EXACT_QUOTIENT),
         unsigned(LAGI_NATIVE_POINT_NEON_ROTATE),unsigned(LAGI_NATIVE_NEON_SHADE_GRID));
@@ -10940,6 +10945,13 @@ static std::vector<GouraudQuadPrep> g_liveTownGouraudPrep;
 static const azel::DebugColorVertex* g_liveTownGouraudPrepVertices = nullptr;
 static std::size_t g_liveTownGouraudPrepPolygonCount = 0;
 static bool g_liveTownGouraudPrepValid = false;
+#if LAGI_NATIVE_OCCLUSION_AUDIT
+// Mask is intentionally separate from Gouraud visibility. Only audit
+// counters may consume it; the renderer still lights and draws every quad.
+static std::vector<std::uint8_t> g_nativeOcclusionMask;
+static std::uint64_t g_nativeOcclusionPublication=0;
+static bool g_nativeOcclusionReady=false;
+#endif
 
 static int viewerRenderWidth()
 {
@@ -11105,6 +11117,131 @@ static void prepareLiveTownGouraudVisibility(const ViewerMat4& wvp)
     g_profileGouraudPrepUs = static_cast<unsigned int>(
         sceKernelGetProcessTimeWide() - prepStartUs);
 }
+
+#if LAGI_NATIVE_OCCLUSION_AUDIT
+static void auditNativeOcclusion(const ViewerMat4& wvp)
+{
+    g_nativeOcclusionReady=false;
+    const auto started=sceKernelGetProcessTimeWide();
+    const auto count=g_sceneCpuMesh.polygonRecords.size();
+    if(!g_liveTownGouraudPrepValid || !g_sceneSubmissionPolygonPrefix ||
+        *g_sceneSubmissionPolygonPrefix>count ||
+        g_sceneCpuMesh.polygonTextureIndices.size()!=count ||
+        count>neptune::kSubdivisionMaxQuads ||
+        g_residentVdp1Model!=ResidentVdp1Model::LiveTown ||
+        !g_vdp1TexturedReady || !lagi::native_scene_depth_mode(g_sceneGameMode))
+        return;
+    const auto& sources=azel_bridge::published_submissions();
+    // Classification is recomputed from this publication. No cached task,
+    // texture or scene pointer participates in visibility decisions.
+    static std::vector<std::uint8_t> eligible,ordered;
+    eligible.assign(count,0u);
+    ordered.assign(count,0u);
+    for(const auto& range:g_liveTownMeshRanges) {
+        if(range.first>count || range.count>count-range.first)return;
+        std::fill_n(ordered.begin()+range.first,range.count,1u);
+    }
+    unsigned ordinary=0,staticCandidates=0,rejectMaterial=0,rejectOrder=0,
+        rejectSource=0,rejectProjection=0,occluders[2]{},nonConvex=0;
+    for(const auto& range:g_sceneSubmissionRanges) {
+        if(range.azelOrder>=sources.size() || range.first>count ||
+            range.count>count-range.first)return;
+        const auto& sub=sources[range.azelOrder];
+        for(auto p=range.first;p<range.first+range.count;++p) {
+            if(!g_liveTownGouraudPrep[p].visible)continue;
+            // Deliberately exclude billboards, shadows, unusual local
+            // origins and unproven command/texture classes. These are not
+            // safe opaque occluders merely because they write depth.
+            if(!sub.state.hasModelMatrix || sub.state.billboard ||
+                sub.nativeTownShadow || sub.state.localCoordinatesX!=176 ||
+                sub.state.localCoordinatesY!=112) {++rejectSource;continue;}
+            const auto& record=g_sceneCpuMesh.polygonRecords[p];
+            const auto ti=g_sceneCpuMesh.polygonTextureIndices[p];
+            if(ordered[p] || (record.cmdPmod&0x0100u) ||
+                lagi::vdp1_half_transparent(record.cmdPmod)
+#if LAGI_GROUND_EFFECT_DEPTH_BIAS
+                || (p<g_groundEffectBiasPolygons.size() && g_groundEffectBiasPolygons[p])
+#endif
+                ) {++rejectOrder;continue;}
+            if(ti>=g_vdp1GpuTextures.size()) {++rejectMaterial;continue;}
+            const auto& t=g_vdp1GpuTextures[ti];
+            const auto colorMode=record.cmdPmod&7u;
+            if(!t.data || !t.width || !t.height || !t.opaque || t.mesh ||
+                t.cmdPmod!=record.cmdPmod || (colorMode!=0u && colorMode!=4u)) {
+                ++rejectMaterial;continue;
+            }
+            eligible[p]=1u;
+            ++ordinary;
+            if(p<g_liveTownStaticPolygonCount && !sub.state.dynamic &&
+                !sub.state.animatedColorCount) {
+                eligible[p]=2u;
+                ++staticCandidates;
+            }
+        }
+    }
+    static neptune::OcclusionAuditGrid grids[2];
+    for(auto& grid:grids)grid.clear();
+    g_nativeOcclusionMask.assign(count,0u);
+    const auto project=[&](std::size_t p,neptune::OcclusionQuad& q) {
+        const auto* v=g_sceneCpuMesh.vertices.data()+p*6u;
+        float x[9],y[9],z[9];
+        // Match the existing FULL subdivision topology and midpoint order,
+        // not an unsplit quad or a loose world bounding box.
+        fillMidpointGrid3x3(v[0].x,v[1].x,v[2].x,v[5].x,x);
+        fillMidpointGrid3x3(v[0].y,v[1].y,v[2].y,v[5].y,y);
+        fillMidpointGrid3x3(v[0].z,v[1].z,v[2].z,v[5].z,z);
+        for(unsigned i=0;i<9;++i) {
+            const auto clip=[&](unsigned k) {
+                return double(x[i])*wvp.m[k]+double(y[i])*wvp.m[k+4]+
+                    double(z[i])*wvp.m[k+8]+wvp.m[k+12];
+            };
+            const auto w=clip(3),cz=clip(2);
+            if(!std::isfinite(w)||w<=0.00001||!std::isfinite(cz)||
+                cz<0||cz>w)return false;
+            const auto nx=clip(0)/w,ny=clip(1)/w;
+            if(!std::isfinite(nx)||!std::isfinite(ny))return false;
+            q[i]={(nx*0.5+0.5)*neptune::OcclusionAuditGrid::width,
+                (0.5-ny*0.5)*neptune::OcclusionAuditGrid::height,cz/w};
+        }
+        return true;
+    };
+    // Keep both winding hypotheses separate. GXM viewport/cull convention
+    // and GPU depth/subpixel precision have not been certified. This also
+    // models final opaque coverage, NOT command-order-safe early removal.
+    for(std::size_t p=0;p<count;++p)if(eligible[p]==2u) {
+        neptune::OcclusionQuad q;
+        if(!project(p,q)){++rejectProjection;continue;}
+        const auto sign=neptune::OcclusionAuditGrid::winding(q);
+        if(!sign){++nonConvex;continue;}
+        const unsigned k=sign>0?1u:0u;
+        if(!grids[k].exhausted() && grids[k].rasterize(q,sign))
+            ++occluders[k];
+    }
+    for(auto& grid:grids)grid.buildHierarchy();
+    unsigned queried=0,hidden[2]{};
+    for(std::size_t p=0;p<count;++p)if(eligible[p]) {
+        neptune::OcclusionQuad q;
+        if(!project(p,q))continue;
+        ++queried;
+        for(unsigned k=0;k<2;++k)if(grids[k].hidden(q)) {
+            g_nativeOcclusionMask[p]|=std::uint8_t(1u<<k);
+            ++hidden[k];
+        }
+    }
+    g_nativeOcclusionPublication=azel_bridge::published_frame_number();
+    g_nativeOcclusionReady=true;
+    const auto elapsed=sceKernelGetProcessTimeWide()-started;
+    for(unsigned k=0;k<2;++k) {
+        logging::writef("[NativeOcclusionAudit] publication=%llu scene=%u winding=%d grid=120x68 visible=%u eligible=%u staticCandidates=%u rejectMaterial=%u rejectOrder=%u rejectSource=%u rejectProjection=%u nonConvex=%u occluders=%u coveredCells=%u coveredTiles=%u queried=%u hidden=%u tested=%u exhausted=%u totalUs=%u applied=0\n",
+            static_cast<unsigned long long>(g_nativeOcclusionPublication),
+            unsigned(g_sceneGameMode),k?1:-1,g_profileGouraudVisibleQuads,
+            ordinary,staticCandidates,rejectMaterial,rejectOrder,rejectSource,
+            rejectProjection,nonConvex,occluders[k],grids[k].coveredCells(),
+            grids[k].coveredTiles(),queried,hidden[k],grids[k].tested(),
+            unsigned(grids[k].exhausted()),unsigned(elapsed));
+    }
+}
+#endif
 
 // The GPU subdivision path needs only homogeneous clip visibility. Recover
 // screen payload lazily for the nonsubdivided Gouraud fallback, preserving
@@ -15908,6 +16045,42 @@ bool submit_vdp1_model(
 #endif
                     );
             }
+#if LAGI_NATIVE_OCCLUSION_AUDIT
+            if(g_nativeOcclusionReady && exactRangeReplay && g_nativeModelWorkReady &&
+                g_nativeOcclusionPublication==azel_bridge::published_frame_number() &&
+                g_nativeModelWorkPublication==g_nativeOcclusionPublication &&
+                g_nativeOcclusionMask.size()==model.polygonCount &&
+                g_nativeModelWorkSlots.size()==model.polygonCount) {
+                g_nativeOcclusionReady=false;
+                for(unsigned k=0;k<2;++k) {
+                    const auto bit=std::uint8_t(1u<<k);
+                    unsigned staticQuads=0,dynamicQuads=0,requests=0,hits=0,
+                        plannedQuads=0,removedRuns=0,touchedRuns=0;
+                    for(std::size_t p=0;p<model.polygonCount;++p)
+                        if(g_nativeOcclusionMask[p]&bit) {
+                            if(p<g_liveTownStaticPolygonCount)++staticQuads;
+                            else ++dynamicQuads;
+                            requests+=g_nativeModelWorkSlots[p].requests;
+                            hits+=g_nativeModelWorkSlots[p].hits;
+                        }
+                    for(const auto& run:orderedRuns) {
+                        const auto first=run.firstIndex/24u;
+                        const auto count=run.count/24u;
+                        unsigned hidden=0;
+                        for(auto p=first;p<first+count;++p)
+                            hidden+=unsigned((g_nativeOcclusionMask[p]&bit)!=0u);
+                        plannedQuads+=hidden;
+                        touchedRuns+=unsigned(hidden!=0);
+                        removedRuns+=unsigned(hidden==count);
+                    }
+                    logging::writef("[NativeOcclusionWork] publication=%llu scene=%u winding=%d staticHidden=%u dynamicHidden=%u requests=%u hits=%u misses=%u plannedHidden=%u fullRuns=%u touchedRuns=%u totalRuns=%u applied=0\n",
+                        static_cast<unsigned long long>(g_nativeOcclusionPublication),
+                        unsigned(g_sceneGameMode),k?1:-1,staticQuads,dynamicQuads,
+                        requests,hits,requests-hits,plannedQuads,removedRuns,
+                        touchedRuns,unsigned(orderedRuns.size()));
+                }
+            }
+#endif
 #if LAGI_NATIVE_MODEL_WORK_AUDIT
             if(g_nativeModelWorkReady && exactRangeReplay &&
                 g_nativeModelWorkPublication==azel_bridge::published_frame_number() &&
@@ -18028,6 +18201,13 @@ static void renderBasicWingViewer()
 
     if (roomAuthenticCameraMode)
         prepareLiveTownGouraudVisibility(wvp);
+#if LAGI_NATIVE_OCCLUSION_AUDIT
+    g_nativeOcclusionReady=false;
+    if(nativeSceneMode && roomAuthenticLitMode && !nativeMenuFrame &&
+        g_profileAppendSample && g_viewMode==7 &&
+        (g_sceneGameMode==1u || g_sceneGameMode==2u))
+        auditNativeOcclusion(wvp);
+#endif
 
     // Compare native field VDP1 production against its actual GXM
     // visibility result. A3 and A5 use the same submission interface,
