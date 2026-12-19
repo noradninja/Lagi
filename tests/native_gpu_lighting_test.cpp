@@ -1,0 +1,77 @@
+#include <cassert>
+#include <cstdio>
+#include <vector>
+#include "lagi/native_gpu_lighting.h"
+
+using namespace lagi::gpu_light;
+struct Quad {float corner[4][3]{};};
+struct Light {
+    std::int32_t additionalPointParams[5]{0,0,0,1048576,0};
+    std::int32_t additionalPointView[12]{65536,0,0,0,0,65536,0,0,0,0,65536,0};
+    int vector[3]{-32,32,0};
+    std::uint16_t color[3]{1,2,3};
+    lagi::AdditionalModelLight additionalLight{};
+    bool nativePrimaryPointPerCorner=false;
+};
+struct Normal {
+    short normal[3]{4096,0,0};
+    bool hasColor=true;
+    std::uint16_t color[3]{0xff00,0,256};
+};
+int main(){
+    static_assert(capacity*3<=65535);
+    std::vector<Vertex> stream(capacity*3);
+    std::vector<std::uint32_t> pixels(width*height);
+    for(bool triangle:{false,true})for(unsigned i=0;i<capacity;++i){
+        const auto v=control(i%controls);
+        place(stream.data(),i,v,triangle);
+        const auto& a=stream[i*(triangle?3:1)];
+        const auto x=unsigned((a.target[0]+1)*width/2);
+        const auto y=unsigned((1-a.target[1])*height/2);
+        assert(y*width+x==offset(i) && x+1<width && y+1<height);
+        if(triangle) {
+            assert(stream[i*3+1].target[0]-a.target[0]==4.f/width);
+            assert(a.target[1]-stream[i*3+2].target[1]==4.f/height);
+        }
+    }
+    for(unsigned i=0;i<controls;++i) {
+        auto v=control(i);
+        std::int32_t pos[3]{},params[5]{int(v.delta[0]),0,0,int(v.target[2]),int(v.target[3])};
+        lagi::PreparedPointCornerBasis b{};
+        for(int k=0;k<3;++k)b.column[k][k]=int(v.column[k][k]);
+        const std::uint16_t color[3]={768,512,256};
+        const std::int16_t normal[3]={4096,0,0};
+        lagi::AdditionalModelLight out{};
+        int accum[3]{int(v.base[0]),int(v.base[1]),int(v.base[2])};
+        if(i==1){accum[0]+=256;accum[1]+=512;accum[2]+=768;}
+        if(lagi::evaluate_native_identity_corner(pos,params,color,b,out))
+            lagi::accumulate_additional_model_light(out,normal,accum);
+        for(unsigned k=0;k<3;++k)assert(std::clamp(accum[k]>>8,0,31)==expected[i][k]);
+    }
+    Light l;Normal n;
+    l.additionalLight.color[0]=12;
+    float xyz[3]{1,0,0};
+    short base[3]{256,512,768};
+    Vertex v{};
+    lagi::PreparedPointCornerBasis basis{};
+    basis.column[2][1]=-12345;
+    assert(make(v,l,n,2,base,xyz,basis));
+    assert(v.delta[0]==-65536 && v.delta[3]==3 && v.base[0]==0 && v.base[2]==1024);
+    assert(v.column[2][3]==12 && v.column[2][1]==-12345 && v.direction[1]==32);
+    l.nativePrimaryPointPerCorner=true;
+    assert(make(v,l,n,1,base,xyz,basis) && v.base[0]==256 && v.direction[1]==0);
+    l.additionalPointParams[3]=16777217;
+    assert(!make(v,l,n,1,base,xyz,basis));
+    Quad cpu{},gpu{};
+    const unsigned first=capacity-4;
+    for(unsigned q=0;q<32;++q){
+        for(auto& corner:cpu.corner)for(auto& c:corner)c=shade(q);
+        for(unsigned c=0;c<4;++c)pixels[offset(first+c)]=0xff000000u+(8*q+4)*0x10101;
+        assert(compareQuad(pixels.data(),first,cpu,gpu).exact());
+    }
+    pixels[offset(first)]=0;
+    pixels[offset(first+2)]=0xff000000;
+    auto r=compareQuad(pixels.data(),first,cpu,gpu);
+    assert(!r.exact() && r.missing==1 && r.corners==1 && r.channels==3 && r.peak==31);
+    std::puts("GPU lighting ABI, controls, clipping and RGB555 readback PASS");
+}

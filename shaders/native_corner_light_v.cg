@@ -1,0 +1,41 @@
+// One independent original Saturn corner. CPU supplies the rounded view
+// delta, the prepared basis and the depth/material seed. No CPU shade input.
+float3 signedWord(float3 v)
+{
+    return v - floor((v + 32768.0f) / 65536.0f) * 65536.0f;
+}
+void main(
+    float4 aTarget,    // xy clip position, range, near threshold
+    float4 aDelta,     // point delta, directional red
+    float4 aNormal,    // original normal, directional green
+    float4 aDirection, // directional vector, directional blue
+    float3 aBase,
+    float4 aColumn0,   // prepared columns, point RGB in w
+    float4 aColumn1,
+    float4 aColumn2,
+    float4 out vPosition : POSITION,
+    float4 out vColor : COLOR)
+{
+    vPosition = float4(aTarget.xy, 0.5f, 1.0f);
+    float3 rgb = float3(aDelta.w, aNormal.w, aDirection.w);
+    float direct = max(0.0f, floor(dot(aNormal.xyz, aDirection.xyz) / 65536.0f));
+    float3 accum = aBase + direct * rgb;
+    float squared = dot(aDelta.xyz, aDelta.xyz);
+    float dist = floor(squared / 65536.0f);
+    bool inner = dist < aTarget.w;
+    float divisor = inner ? floor(sqrt(dist)) : dist;
+    float dividend = inner ? 1048576.0f : aTarget.z;
+    float factor = floor(dividend / max(1.0f, divisor));
+    if (squared > aTarget.z * 65536.0f || divisor < 1.0f)
+        factor = 0.0f;
+    float3 point = signedWord(floor(aDelta.xyz * (factor / 65536.0f)));
+    float3 rotated = float3(dot(aColumn0.xyz, point),
+                            dot(aColumn1.xyz, point),
+                            dot(aColumn2.xyz, point));
+    rotated = signedWord(floor(rotated / 65536.0f));
+    float intensity = max(0.0f, floor(dot(aNormal.xyz, rotated) / 65536.0f));
+    accum += intensity * float3(aColumn0.w, aColumn1.w, aColumn2.w);
+    float3 code = clamp(floor(accum / 256.0f), 0.0f, 31.0f);
+    // Eight byte levels per code leave three bits of readback tolerance.
+    vColor = float4((code * 8.0f + 4.0f) / 255.0f, 1.0f);
+}
