@@ -76,6 +76,9 @@ static void runNativeRasterProbe(SceGxmRenderTarget* rt,NeptuneVdp1ColorBank& ba
     sceGxmSetBackDepthFunc(ctx,SCE_GXM_DEPTH_FUNC_LESS_EQUAL);
     freeMovieMappedBlock(iu,indexMemory);
     freeMovieMappedBlock(vu,vertexMemory);
+#if LAGI_NATIVE_COARSE_AUDIT
+    g_coarsePositiveProbe=result.ok() && result.survivor(4)==1 && unsigned(kMultisampleMode)==0;
+#endif
     const auto* p=result.plus;
     logging::writef("[NativeRasterProbe] result=%s stage=%s rc=%08x none=%u,%u cw=%u,%u ccw=%u,%u cwSign=%d ccwSign=%d depthErrors=%u edgeErrors=%u guardErrors=%u badColor=%u msaa=%u certified=0 applied=0\n",
         result.ok()?"PASS":"FAIL",stage,unsigned(rc),p[0],p[1],p[2],p[3],p[4],p[5],

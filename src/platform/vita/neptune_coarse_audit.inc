@@ -1,0 +1,160 @@
+// Sampled before Gouraud visibility. All indices are physical quad slots.
+// Final opaque coverage is a diagnostic upper bound, never a draw predicate.
+struct CoarseSample {
+    bool ready=false,hit=false;
+    std::uint64_t publication=0;
+    std::vector<std::uint8_t> mask;
+    unsigned sources=0,selected=0,written=0,cells=0,models=0,mixed=0,
+        clipped=0,queries=0,hidden=0,buildUs=0,queryUs=0;
+};
+static CoarseSample g_coarse;
+static bool g_coarsePositiveProbe=false;
+
+static void sampleCoarseModels(const ViewerMat4& wvp) {
+    using namespace neptune::coarse;
+    const auto start=sceKernelGetProcessTimeWide();
+    auto& a=g_coarse;
+    a.ready=false;
+    const auto count=g_sceneCpuMesh.polygonRecords.size();
+    if(!g_coarsePositiveProbe || viewerRenderWidth()!=960 || viewerRenderHeight()!=544 ||
+       !g_sceneSubmissionPolygonPrefix || *g_sceneSubmissionPolygonPrefix>count ||
+       !count || count>neptune::kSubdivisionMaxQuads ||
+       g_sceneCpuMesh.vertices.size()!=6*count ||
+       g_sceneCpuMesh.polygonTextureIndices.size()!=count ||
+       g_residentVdp1Model!=ResidentVdp1Model::LiveTown || !g_vdp1TexturedReady ||
+       !lagi::native_scene_depth_mode(g_sceneGameMode))return;
+    a.publication=azel_bridge::published_frame_number();
+    a.mask.assign(count,0);
+    a.models=a.mixed=a.clipped=a.queries=a.hidden=a.sources=0;
+    const auto& subs=azel_bridge::published_submissions();
+    static std::vector<std::uint8_t> blocked;
+    blocked.assign(count,0);
+    for(const auto& r:g_liveTownMeshRanges) {
+        if(r.first>count || r.count>count-r.first)return;
+        std::fill_n(blocked.begin()+r.first,r.count,1);
+    }
+    const auto opaque=[](std::size_t p) {
+        if(blocked[p])return false;
+#if LAGI_GROUND_EFFECT_DEPTH_BIAS
+        if(p<g_groundEffectBiasPolygons.size() && g_groundEffectBiasPolygons[p])return false;
+#endif
+        const auto pm=g_sceneCpuMesh.polygonRecords[p].cmdPmod;
+        const auto ti=g_sceneCpuMesh.polygonTextureIndices[p];
+        if((pm&0x100u)||lagi::vdp1_half_transparent(pm)||((pm&7u)!=0 && (pm&7u)!=4)||
+            ti>=g_vdp1GpuTextures.size())return false;
+        const auto& t=g_vdp1GpuTextures[ti];
+        return t.opaque && !t.mesh && t.data && t.width && t.height && t.cmdPmod==pm;
+    };
+    static std::vector<std::size_t> dynamicRanges,statics;
+    static std::vector<std::uint32_t> key,previous;
+    key.clear();statics.clear();dynamicRanges.clear();
+    const auto word=[](float f) {
+        std::uint32_t u;std::memcpy(&u,&f,sizeof(u));key.push_back(u);
+    };
+    for(float value:wvp.m)word(value);
+    key.push_back(unsigned(g_sceneGameMode));
+    const auto prefix=*g_sceneSubmissionPolygonPrefix;
+    for(std::size_t i=0;i<g_sceneSubmissionRanges.size();++i) {
+        const auto& r=g_sceneSubmissionRanges[i];
+        if(r.azelOrder>=subs.size() || r.first>prefix || !r.count || r.count>prefix-r.first)return;
+        const auto& sub=subs[r.azelOrder];
+        const auto& state=sub.state;
+        if(!state.hasModelMatrix || state.billboard || sub.nativeTownShadow ||
+           state.localCoordinatesX!=176 || state.localCoordinatesY!=112 || state.animatedColorCount)continue;
+        if(state.dynamic && r.first>=g_liveTownStaticPolygonCount) {
+            ++a.models;
+            bool complete=true;
+            for(auto p=r.first;p<r.first+r.count;++p)if(!opaque(p)){complete=false;break;}
+            if(complete)dynamicRanges.push_back(i);
+            else ++a.mixed;
+        } else if(!state.dynamic && r.first+r.count<=g_liveTownStaticPolygonCount) {
+            for(auto p=r.first;p<r.first+r.count;++p)if(opaque(p)) {
+                statics.push_back(p);
+                key.push_back(unsigned(p));
+                const auto* v=g_sceneCpuMesh.vertices.data()+6*p;
+                for(unsigned k:{0u,1u,2u,5u}){word(v[k].x);word(v[k].y);word(v[k].z);}
+            }
+        }
+    }
+    a.sources=unsigned(statics.size());
+    static Grid grid;
+    static bool valid=false;
+    a.hit=valid && previous==key;
+    if(a.hit)grid.restartQueries();
+    else {
+        valid=false;
+        grid.clear();
+        Selection best;
+        // Rank by projected area capped by the clipped bounding rectangle.
+        // Only the shortlist pays for the exact nine-point raster test.
+        for(auto p:statics) {
+            const auto* v=g_sceneCpuMesh.vertices.data()+6*p;
+            double x[4],y[4],lx=Grid::width,ly=Grid::height,hx=0,hy=0;
+            bool ok=true;
+            for(int j=0;j<4;++j) {
+                const auto& b=v[j==3?5:j];
+                const auto dot=[&](int k){return b.x*wvp.m[k]+b.y*wvp.m[k+4]+b.z*wvp.m[k+8]+wvp.m[k+12];};
+                const float w=dot(3),z=dot(2);
+                if(!(w>1.e-5f && z>=0 && z<=w)){ok=false;break;}
+                x[j]=(.5+.5*dot(0)/w)*Grid::width;
+                y[j]=(.5-.5*dot(1)/w)*Grid::height;
+                lx=std::min(lx,x[j]);hx=std::max(hx,x[j]);
+                ly=std::min(ly,y[j]);hy=std::max(hy,y[j]);
+            }
+            if(!ok)continue;
+            const double dx=std::min(hx,double(Grid::width))-std::max(lx,0.);
+            const double dy=std::min(hy,double(Grid::height))-std::max(ly,0.);
+            if(dx<=1 || dy<=1)continue;
+            const double area=.5*((x[2]-x[0])*(y[3]-y[1])-(y[2]-y[0])*(x[3]-x[1]));
+            best.offer(std::min(area,dx*dy),p);
+        }
+        a.selected=best.size;a.written=0;
+        for(unsigned j=0;j<best.size;++j) {
+            neptune::OcclusionQuad q{};
+            if(projectNativeAuditQuad(wvp,best.items[j].polygon,q) &&
+                Grid::winding(q)==1 && grid.rasterize(q,1,true))++a.written;
+        }
+        if(grid.exhausted())return;
+        grid.buildHierarchy();
+        a.cells=grid.coveredCells();
+        previous=key;valid=true;
+    }
+    const auto built=sceKernelGetProcessTimeWide();
+    for(auto i:dynamicRanges) {
+        const auto& r=g_sceneSubmissionRanges[i];
+        Box box;
+        for(auto p=r.first;p<r.first+r.count;++p) {
+            const auto* v=g_sceneCpuMesh.vertices.data()+6*p;
+            for(unsigned k:{0u,1u,2u,5u})box.add(v[k].x,v[k].y,v[k].z);
+        }
+        neptune::OcclusionQuad bounds{};
+        if(!box.project(wvp.m,bounds)){++a.clipped;continue;}
+        ++a.queries;
+        if(!grid.hidden(bounds))continue;
+        ++a.hidden;
+        std::fill_n(a.mask.begin()+r.first,r.count,1);
+    }
+    a.buildUs=unsigned(built-start);
+    a.queryUs=unsigned(sceKernelGetProcessTimeWide()-built);
+    a.ready=!grid.exhausted();
+}
+static void reportCoarseModels(bool stateMatches,unsigned runs) {
+    const auto& a=g_coarse;
+    if(!stateMatches || !a.ready || a.publication!=g_nativeOcclusionPublication ||
+       a.mask.size()!=g_nativeOcclusionMask.size()) {
+        logging::writef("[NativeCoarseSkip] publication=%llu probe=%u state=%u applied=0\n",
+            static_cast<unsigned long long>(g_nativeOcclusionPublication),
+            unsigned(g_coarsePositiveProbe),unsigned(stateMatches));
+        return;
+    }
+    unsigned quads=0,requests=0,misses=0,extra=0;
+    for(std::size_t p=0;p<a.mask.size();++p)if(a.mask[p] && g_liveTownGouraudPrep[p].visible) {
+        ++quads;
+        extra+=unsigned(!(g_nativeOcclusionMask[p]&2u));
+        const auto& s=g_nativeModelWorkSlots[p];
+        requests+=s.requests;misses+=s.requests-s.hits;
+    }
+    logging::writef("[NativeCoarse] publication=%llu cacheHit=%u sources=%u selected=%u written=%u cells=%u models=%u mixed=%u clipped=%u tests=%u hiddenModels=%u quads=%u requests=%u misses=%u fullRuns=%u coarseOnly=%u buildUs=%u queryUs=%u applied=0\n",
+        static_cast<unsigned long long>(a.publication),unsigned(a.hit),a.sources,a.selected,a.written,
+        a.cells,a.models,a.mixed,a.clipped,a.queries,a.hidden,quads,requests,misses,runs,extra,a.buildUs,a.queryUs);
+}

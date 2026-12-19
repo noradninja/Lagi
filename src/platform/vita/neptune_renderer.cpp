@@ -167,6 +167,9 @@ unsigned char* getVdp1Pointer(unsigned int EA);
 #endif
 #if LAGI_NATIVE_OCCLUSION_AUDIT
 #include "neptune/occlusion_audit_grid.h"
+#if LAGI_NATIVE_COARSE_AUDIT
+#include "neptune/coarse_occlusion.h"
+#endif
 #endif
 #if LAGI_NATIVE_ORDERED_RANGE_INDEX
 #include "lagi/native_ordered_range_index.h"
@@ -11143,6 +11146,35 @@ static void prepareLiveTownGouraudVisibility(const ViewerMat4& wvp)
 }
 
 #if LAGI_NATIVE_OCCLUSION_AUDIT
+static bool projectNativeAuditQuad(const ViewerMat4& wvp,std::size_t p,neptune::OcclusionQuad& q)
+{
+    const auto* v=g_sceneCpuMesh.vertices.data()+p*6u;
+    float x[9],y[9],z[9];
+    // Match the existing FULL subdivision topology and midpoint order,
+    // not an unsplit quad or a loose world bounding box.
+    fillMidpointGrid3x3(v[0].x,v[1].x,v[2].x,v[5].x,x);
+    fillMidpointGrid3x3(v[0].y,v[1].y,v[2].y,v[5].y,y);
+    fillMidpointGrid3x3(v[0].z,v[1].z,v[2].z,v[5].z,z);
+    for(unsigned i=0;i<9;++i) {
+        const auto clip=[&](unsigned k) {
+            return double(x[i])*wvp.m[k]+double(y[i])*wvp.m[k+4]+
+                double(z[i])*wvp.m[k+8]+wvp.m[k+12];
+        };
+        const auto w=clip(3),cz=clip(2);
+        if(!std::isfinite(w)||w<=0.00001||!std::isfinite(cz)||
+            cz<0||cz>w)return false;
+        const auto nx=clip(0)/w,ny=clip(1)/w;
+        if(!std::isfinite(nx)||!std::isfinite(ny))return false;
+        q[i]={(nx*0.5+0.5)*neptune::OcclusionAuditGrid::width,
+            (0.5-ny*0.5)*neptune::OcclusionAuditGrid::height,cz/w};
+    }
+    return true;
+}
+
+#if LAGI_NATIVE_COARSE_AUDIT
+#include "neptune_coarse_audit.inc"
+#endif
+
 static void auditNativeOcclusion(const ViewerMat4& wvp)
 {
     g_nativeOcclusionReady=false;
@@ -11261,27 +11293,7 @@ static void auditNativeOcclusion(const ViewerMat4& wvp)
     if(!cacheHit)for(auto& grid:grids)grid.clear();
     g_nativeOcclusionMask.assign(count,0u);
     const auto project=[&](std::size_t p,neptune::OcclusionQuad& q) {
-        const auto* v=g_sceneCpuMesh.vertices.data()+p*6u;
-        float x[9],y[9],z[9];
-        // Match the existing FULL subdivision topology and midpoint order,
-        // not an unsplit quad or a loose world bounding box.
-        fillMidpointGrid3x3(v[0].x,v[1].x,v[2].x,v[5].x,x);
-        fillMidpointGrid3x3(v[0].y,v[1].y,v[2].y,v[5].y,y);
-        fillMidpointGrid3x3(v[0].z,v[1].z,v[2].z,v[5].z,z);
-        for(unsigned i=0;i<9;++i) {
-            const auto clip=[&](unsigned k) {
-                return double(x[i])*wvp.m[k]+double(y[i])*wvp.m[k+4]+
-                    double(z[i])*wvp.m[k+8]+wvp.m[k+12];
-            };
-            const auto w=clip(3),cz=clip(2);
-            if(!std::isfinite(w)||w<=0.00001||!std::isfinite(cz)||
-                cz<0||cz>w)return false;
-            const auto nx=clip(0)/w,ny=clip(1)/w;
-            if(!std::isfinite(nx)||!std::isfinite(ny))return false;
-            q[i]={(nx*0.5+0.5)*neptune::OcclusionAuditGrid::width,
-                (0.5-ny*0.5)*neptune::OcclusionAuditGrid::height,cz/w};
-        }
-        return true;
+        return projectNativeAuditQuad(wvp,p,q);
     };
     // Keep both winding hypotheses separate. GXM viewport/cull convention
     // and GPU depth/subpixel precision have not been certified. This also
@@ -16289,6 +16301,20 @@ bool submit_vdp1_model(
                 g_nativeOcclusionMask.size()==model.polygonCount &&
                 g_nativeModelWorkSlots.size()==model.polygonCount) {
                 g_nativeOcclusionReady=false;
+#if LAGI_NATIVE_COARSE_AUDIT
+                unsigned coarseRuns=0;
+                if(g_coarse.ready && g_coarse.mask.size()==model.polygonCount) {
+                    for(const auto& run:orderedRuns) {
+                        const auto first=run.firstIndex/24u,n=run.count/24u;
+                        if(n && first<model.polygonCount && n<=model.polygonCount-first &&
+                           std::all_of(g_coarse.mask.begin()+first,g_coarse.mask.begin()+first+n,
+                               [](std::uint8_t v){return v!=0;}))++coarseRuns;
+                    }
+                }
+                reportCoarseModels(cullMode==SCE_GXM_CULL_CCW && drawState.reverseCullWinding &&
+                    depthFunc==SCE_GXM_DEPTH_FUNC_LESS_EQUAL && subdividedTexturedLit &&
+                    viewerRenderWidth()==960 && viewerRenderHeight()==544,coarseRuns);
+#endif
                 for(unsigned k=0;k<2;++k) {
                     if(LAGI_NATIVE_OCCLUSION_WINDING!=0 &&
                         LAGI_NATIVE_OCCLUSION_WINDING!=(k?1:-1))continue;
@@ -18478,6 +18504,10 @@ static void renderBasicWingViewer()
         !nativeMenuFrame && g_profileAppendSample && g_viewMode==7 &&
         (g_sceneGameMode==1u || g_sceneGameMode==2u);
 #if LAGI_NATIVE_OCCLUSION_FAST_AUDIT
+#if LAGI_NATIVE_COARSE_AUDIT
+    g_coarse.ready=false;
+    if(sampleOcclusion && roomMode)sampleCoarseModels(wvp);
+#endif
     g_nativeOcclusionCaptureClip=sampleOcclusion;
 #endif
 #endif
