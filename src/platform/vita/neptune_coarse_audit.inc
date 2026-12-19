@@ -1,6 +1,11 @@
 // Sampled before Gouraud visibility. All indices are physical quad slots.
 // Final opaque coverage is a diagnostic upper bound, never a draw predicate.
 struct CoarseSample {
+    struct Command {unsigned p,texture,flags;};
+    std::vector<Command> commands;
+    std::vector<std::uint8_t> writes;
+    bool capture=false,pending=false;
+    unsigned expectedRuns=0,removed=0;
     bool ready=false,hit=false,sourceHit=false;
     std::uint64_t publication=0;
     std::vector<std::uint8_t> mask;
@@ -15,7 +20,7 @@ static void sampleCoarseModels(const ViewerMat4& wvp) {
     using namespace neptune::coarse;
     const auto start=sceKernelGetProcessTimeWide();
     auto& a=g_coarse;
-    a.ready=false;
+    a.ready=a.capture=a.pending=false;
     const auto count=g_sceneCpuMesh.polygonRecords.size();
     if(!g_coarsePositiveProbe || viewerRenderWidth()!=960 || viewerRenderHeight()!=544 ||
        !g_sceneSubmissionPolygonPrefix || *g_sceneSubmissionPolygonPrefix>count ||
@@ -182,6 +187,13 @@ static void sampleCoarseModels(const ViewerMat4& wvp) {
     }
     a.verifyUs=unsigned(sceKernelGetProcessTimeWide()-verify);
     a.ready=!grid.exhausted();
+    // Alternate the two warmed benchmarks to limit sample hitches.
+    static unsigned samples=0;
+    a.capture=a.ready && !a.boundsErrors && (samples++&1u);
+    if(a.capture) {
+        a.writes.assign(count,0);
+        a.commands.clear();a.commands.reserve(count);
+    }
     if(a.boundsErrors)std::fill(a.mask.begin(),a.mask.end(),0);
 }
 // First and last measured passes are the same variant. Both variants
@@ -280,5 +292,8 @@ static void reportCoarseModels(bool stateMatches,unsigned runs) {
     logging::writef("[NativeCoarse] publication=%llu cacheHit=%u localHits=%u localBuilds=%u fallback=%u boundsErrors=%u verifyUs=%u sourceHit=%u sources=%u selected=%u written=%u cells=%u models=%u mixed=%u clipped=%u tests=%u hiddenModels=%u quads=%u requests=%u misses=%u fullRuns=%u coarseOnly=%u buildUs=%u queryUs=%u applied=0\n",
         static_cast<unsigned long long>(a.publication),unsigned(a.hit),a.localHits,a.localBuilds,a.fallback,a.boundsErrors,a.verifyUs,unsigned(a.sourceHit),a.sources,a.selected,a.written,
         a.cells,a.models,a.mixed,a.clipped,a.queries,a.hidden,quads,requests,misses,runs,extra,a.buildUs,a.queryUs);
-    if(!extra && !a.boundsErrors)measureCoarsePrimary(a,requests);
+    if(!extra && !a.boundsErrors) {
+        g_coarse.removed=requests;
+        g_coarse.pending=true;
+    }
 }

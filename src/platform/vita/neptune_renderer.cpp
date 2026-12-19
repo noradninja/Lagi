@@ -11180,6 +11180,7 @@ static bool projectNativeAuditQuad(const ViewerMat4& wvp,std::size_t p,neptune::
 
 #if LAGI_NATIVE_COARSE_AUDIT
 #include "neptune_coarse_audit.inc"
+static void measureCoarsePipeline(const CoarseSample&);
 #endif
 
 static void auditNativeOcclusion(const ViewerMat4& wvp)
@@ -15112,6 +15113,10 @@ bool submit_vdp1_model(
             const bool updateShade=!shadeState.valid ||
                 shadeState.cornerBits!=shadeBits;
             float gridR[9], gridG[9], gridB[9];
+#if LAGI_NATIVE_COARSE_AUDIT
+            if(g_coarse.capture && p<g_coarse.writes.size())
+                g_coarse.writes[p]=std::uint8_t(unsigned(updatePosition)+2u*unsigned(updateShade));
+#endif
             if (updateShade || g_fieldProbeActive) {
 #if LAGI_NATIVE_NEON_SHADE_GRID
                 // Native FULL only. Unusual inputs and diagnostic views
@@ -15453,6 +15458,10 @@ bool submit_vdp1_model(
                     garilCliffPolygon[p]!=garilCliffPolygon[
                         (orderedRuns.back().firstIndex+
                          orderedRuns.back().count-24u)/24u];
+#if LAGI_NATIVE_COARSE_AUDIT
+                if(g_coarse.capture)g_coarse.commands.push_back({unsigned(p),texture,
+                    unsigned(ordered)+2u*unsigned(blended)+4u*unsigned(groundBias)});
+#endif
                 if(!circleRunBoundary && !cliffRunBoundary &&
                    !orderedRuns.empty() &&
                     orderedRuns.back().texture==texture &&
@@ -16318,6 +16327,7 @@ bool submit_vdp1_model(
                                [](std::uint8_t v){return v!=0;}))++coarseRuns;
                     }
                 }
+                g_coarse.expectedRuns=unsigned(orderedRuns.size());
                 reportCoarseModels(cullMode==SCE_GXM_CULL_CCW && drawState.reverseCullWinding &&
                     depthFunc==SCE_GXM_DEPTH_FUNC_LESS_EQUAL && subdividedTexturedLit &&
                     viewerRenderWidth()==960 && viewerRenderHeight()==544,coarseRuns);
@@ -18512,7 +18522,7 @@ static void renderBasicWingViewer()
         (g_sceneGameMode==1u || g_sceneGameMode==2u);
 #if LAGI_NATIVE_OCCLUSION_FAST_AUDIT
 #if LAGI_NATIVE_COARSE_AUDIT
-    g_coarse.ready=false;
+    g_coarse.ready=g_coarse.capture=g_coarse.pending=false;
     if(sampleOcclusion && roomMode)sampleCoarseModels(wvp);
 #endif
     g_nativeOcclusionCaptureClip=sampleOcclusion;
@@ -19285,6 +19295,15 @@ static void renderBasicWingViewer()
     g_profileRenderUs = static_cast<unsigned int>(
         sceKernelGetProcessTimeWide() - renderStartUs);
 
+#if LAGI_NATIVE_COARSE_AUDIT
+    // Finish the live render interval before replaying diagnostic CPU work.
+    if(g_coarse.pending && g_coarse.publication==azel_bridge::published_frame_number()) {
+        g_coarse.pending=false;
+        if(g_coarse.capture)measureCoarsePipeline(g_coarse);
+        else measureCoarsePrimary(g_coarse,g_coarse.removed);
+    }
+    g_coarse.capture=false;
+#endif
     // This trace used to share the 60-frame heartbeat with ScenePerf and was
     // synchronously written inside the measured render interval. Emit it only
     // when Azel changes scene mode, after the render timer has closed.
@@ -21241,6 +21260,10 @@ static void updateLiveTownAzelLighting()
     g_profileTransientCornerHits=metrics.transientHits;
     g_profileTransientCornerReuses=metrics.transientReuses;
 }
+
+#if LAGI_NATIVE_COARSE_AUDIT
+#include "neptune_coarse_pipeline.inc"
+#endif
 
 bool presentation_active()
 {

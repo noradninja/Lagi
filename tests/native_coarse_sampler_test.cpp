@@ -29,7 +29,8 @@ int viewerRenderWidth(){return 960;}
 int viewerRenderHeight(){return 544;}
 struct Range {unsigned first,count,azelOrder;};
 struct Vertex {float x,y,z;};
-struct Local {std::vector<Vertex> vertices;};
+struct Local {std::vector<Vertex> vertices;std::vector<std::uint16_t> positionSources;};
+namespace azel {using DebugColorVertex=Vertex;struct SaturnGouraud555Quad {float corner[4][3]{};};}
 struct Source {
     std::uint64_t modelGeneration=0;
     int adaptedModelIndex=0;
@@ -42,6 +43,7 @@ struct Source {
     bool nativeTownShadow=false;
 };
 namespace azel_bridge {
+using LiveVdp1Model=Local;
 
 auto& published_submissions(){static std::vector<Source> s(2);return s;}
 Local local;
@@ -51,6 +53,7 @@ unsigned published_frame_number(){return 120;}
 }
 struct Record {unsigned cmdPmod=0,lightingControl=256,lightingCount=1;};
 struct Mesh {
+    std::vector<azel::SaturnGouraud555Quad> gouraud555{3};
     std::vector<Record> polygonRecords=std::vector<Record>(3);
     std::vector<unsigned> polygonTextureIndices={0,0,0};
     std::vector<Vertex> vertices=std::vector<Vertex>(18);
@@ -69,7 +72,7 @@ struct Light {int additionalPointParams=0,additionalPointView=0,modelBasis=0;lag
 std::vector<Light> g_liveTownLightStates(1);
 unsigned g_liveTownPolygonLightIndices[3]{};
 struct Slot {unsigned requests=4,hits=0;bool visible=true;};
-Slot g_liveTownGouraudPrep[3],g_nativeModelWorkSlots[3];
+std::vector<Slot> g_liveTownGouraudPrep(3),g_nativeModelWorkSlots(3);
 unsigned g_profilePrimaryCornerTests=12,g_profilePrimaryCornerReuses=0;
 bool projectNativeAuditQuad(const ViewerMat4&,std::size_t p,neptune::OcclusionQuad& q) {
     const auto& b=g_sceneCpuMesh.vertices[6*p];
@@ -77,6 +80,16 @@ bool projectNativeAuditQuad(const ViewerMat4&,std::size_t p,neptune::OcclusionQu
     return true;
 }
 #include "../src/platform/vita/neptune_coarse_audit.inc"
+struct TownLightingMetrics {unsigned tests=0,hits=0;};
+template<bool replay> void traverseTownLighting(azel::SaturnGouraud555Quad* colors,
+    const std::uint8_t* omit,TownLightingMetrics& r) {
+    static_assert(replay);
+    for(int i=0;i<3;++i)if(!omit[i]){colors[i]={};r.tests+=4;}
+}
+void fillMidpointGrid3x3(float a,float b,float c,float d,float* out){
+    std::fill_n(out,9,(a+b+c+d)*.25f);
+}
+#include "../src/platform/vita/neptune_coarse_pipeline.inc"
 int main(){
     for(bool reverse:{false,true}) {
         std::string order;
@@ -87,6 +100,7 @@ int main(){
     auto rect=[](int p,float s,float z){
         auto* v=g_sceneCpuMesh.vertices.data()+p*6;
         v[0]={-s,s,z};v[1]={s,s,z};v[2]={s,-s,z};v[5]={-s,-s,z};
+        v[3]=v[0];v[4]=v[2];
     };
     rect(0,.8f,.2f);rect(1,.1f,.7f);rect(2,.2f,.8f);
     azel_bridge::published_submissions()[1].state.dynamic=true;
@@ -95,11 +109,11 @@ int main(){
     g_coarsePositiveProbe=true;
     sampleCoarseModels(m);assert(g_coarse.ready && !g_coarse.hit && g_coarse.hidden==1);
     assert(!g_coarse.mask[0] && g_coarse.mask[1] && g_coarse.mask[2]);
-    reportCoarseModels(true,1);
+    reportCoarseModels(true,1);assert(g_coarse.pending);measureCoarsePrimary(g_coarse,g_coarse.removed);
     assert(logging::log.find("valid=1 reducedFirst=0 fullTests=12 cutTests=4")!=std::string::npos);
     rect(2,.1f,.1f);sampleCoarseModels(m);
     assert(g_coarse.hit && !g_coarse.hidden && !g_coarse.mask[1]);
-    reportCoarseModels(true,0);
+    reportCoarseModels(true,0);assert(g_coarse.pending);measureCoarsePrimary(g_coarse,g_coarse.removed);
     assert(logging::log.find("valid=1 reducedFirst=1 fullTests=12 cutTests=12")!=std::string::npos);
     assert(logging::log.find("control=1")!=std::string::npos);
     rect(2,.2f,.8f);g_groundEffectBiasPolygons[2]=1;
@@ -121,5 +135,16 @@ int main(){
     sampleCoarseModels(m);assert(g_coarse.boundsErrors==1 && !g_coarse.mask[1]);
     sub.modelGeneration+=512;local[0].x=1;
     sampleCoarseModels(m);assert(g_coarse.localBuilds==1 && !g_coarse.boundsErrors);
+    rect(1,.1f,.7f);rect(2,.2f,.8f);
+    local.assign(g_sceneCpuMesh.vertices.begin()+6,g_sceneCpuMesh.vertices.end());
+    g_coarse.mask={0,1,1};g_coarse.hidden=1;g_coarse.removed=8;
+    g_coarse.commands={{1,1,0},{2,1,0},{0,0,0}};
+    g_coarse.expectedRuns=2;g_coarse.writes={2,3,3};
+    logging::log.clear();measureCoarsePipeline(g_coarse);
+    assert(logging::log.find("valid=1 reducedFirst=0 errors=0 tests=12,4 runs=2,1")!=std::string::npos);
+    g_sceneCpuMesh.gouraud555[0].corner[0][0]=1.f;
+    logging::log.clear();measureCoarsePipeline(g_coarse);
+    assert(logging::log.find("valid=0 reducedFirst=1 errors=6")!=std::string::npos);
+    assert(g_sceneCpuMesh.gouraud555[0].corner[0][0]==1.f);
     g_sceneSubmissionPolygonPrefix=2;sampleCoarseModels(m);assert(!g_coarse.ready);
 }
