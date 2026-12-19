@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lagi · O.6A startup validation</title>
+<style>
+body{max-width:45rem;margin:4vh auto;padding:1.2rem;background:#0c1821;color:#efefeb;font:17px/1.55 system-ui}
+h1{line-height:1.1}small,b{color:#80e6c0}label,section,pre{display:block;background:#162937;padding:1rem;margin:.6rem 0;border-radius:.5rem}
+select,input,button,textarea{font:inherit;max-width:100%;accent-color:#80e6c0}
+select{float:right}button{padding:.6rem 1rem;background:#80e6c0;color:#0c1821;border:0;border-radius:.4rem}
+pre{white-space:pre-wrap;overflow-wrap:anywhere}textarea{box-sizing:border-box;width:100%}
+</style>
+<small>NEPTUNE / P1.4B.4O.6A · a9b7913</small>
+<h1>Startup raster check</h1>
+<p>Cold start Lagi. Load an existing save and enter Caravan. Hold a populated view for 10 seconds, then pan once. A slowdown is expected. No extended capture is needed.</p>
+<section><b>Open the fresh lagi.log</b><p>The log stays on this device.</p><input id="file" type="file"></section>
+<pre id="out">Waiting for the startup log</pre>
+<div id="checks"></div>
+<textarea id="notes" rows="3" placeholder="Device, build and observations" aria-label="Notes"></textarea>
+<p><button id="save">Save test report</button></p>
+<small>Return the original log as well. A passing probe never enables rejection.</small>
+<script>
+const el=id=>document.getElementById(id);
+const checks=['Boot reaches title without visible test shapes','Existing save loads','Caravan geometry, effects and shadows look intact','Camera rotation works'];
+for(const item of checks){
+ const row=document.createElement('label');
+ row.innerHTML='<select><option>Pending</option><option>PASS</option><option>FAIL</option><option>N/T</option></select>'+item;
+ el('checks').append(row);
+}
+function review(log){
+ const lines=log.split(/\r?\n/);
+ const rows=k=>lines.filter(l=>l.startsWith('['+k+'] '));
+ const probes=rows('NativeRasterProbe');
+ const p=probes[0]||'';
+ const fields=Object.fromEntries(Array.from(p.matchAll(/(\w+)=(\S+)/g),m=>[m[1],m[2]]));
+ const pair=s=>s==='1'?'2304,0':s==='-1'?'0,2304':'invalid';
+ const ok=probes.length===1 && fields.result==='PASS' && fields.stage==='readback' &&
+ fields.none==='2304,2304' && Math.abs(+fields.cwSign)===1 && +fields.ccwSign===-fields.cwSign &&
+ fields.cw===pair(fields.cwSign) && fields.ccw===pair(fields.ccwSign) &&
+ ['badColor','edgeErrors','depthErrors','guardErrors','applied','certified'].every(k=>fields[k]==='0');
+ const state=rows('NativeOcclusionRasterState').find(l=>l.includes('cull=2 reverse=1 depth=12582912 viewport=960x544 subdiv=1'));
+ const retained=rows('VDP1RetainProbe').filter(l=>l.includes('result='));
+ return ['Startup controls · '+(ok?'PASS':'CHECK LOG'),
+ 'Retained color · '+(retained.length===1 && retained[0].includes('result=PASS')?'PASS':'CHECK LOG'),
+ 'Matching base state · '+(state?'observed':'missing'),
+ ok && state?'Observed CCW survivor sign '+fields.ccwSign+' (diagnostic only)':'No sign recommendation',
+ ...probes,...retained,state||''].join('\n');
+}
+el('file').onchange=async e=>{
+ const file=e.target.files[0];
+ el('out').textContent='Waiting for a readable log';
+ if(file)el('out').textContent=review(await file.text());
+};
+el('save').onclick=()=>{
+ const text=['Lagi O.6A · a9b7913',el('out').textContent,...Array.from(document.querySelectorAll('select'),(s,i)=>s.value+' · '+checks[i]),el('notes').value].join('\n');
+ const a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob([text],{type:'text/plain'}));
+ a.download='Lagi_O6A_result.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+</script></html>
