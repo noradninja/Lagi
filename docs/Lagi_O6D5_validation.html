@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lagi · O.6D.5 hardware validation</title>
+<style>
+body{max-width:45rem;margin:4vh auto;padding:1.2rem;background:#0c1821;color:#efefeb;font:17px/1.55 system-ui}
+h1{line-height:1.1}small,b{color:#80e6c0}label,section,pre{display:block;background:#162937;padding:1rem;margin:.6rem 0;border-radius:.5rem}
+select,input,button,textarea{font:inherit;max-width:100%;accent-color:#80e6c0}
+select{float:right}button{padding:.6rem 1rem;background:#80e6c0;color:#0c1821;border:0;border-radius:.4rem}
+pre{white-space:pre-wrap;overflow-wrap:anywhere}textarea{box-sizing:border-box;width:100%}
+</style>
+<small>NEPTUNE / P1.4B.4O.6D.5 · 13827e8</small>
+<h1>Caravan CPU replay test</h1>
+<p>Cold start, load your save and enter Caravan. Hold the entrance and reverse NPC views for 30 seconds each. Make three slow pans. Hold the flame and sky view for 30 seconds to measure replay noise. Periodic diagnostic hitches are expected.</p>
+<section><b>Open the fresh lagi.log</b><p>The log stays on this device.</p><input id="file" type="file"></section>
+<pre id="out">Waiting for the startup log</pre>
+<div id="checks"></div>
+<textarea id="notes" rows="3" placeholder="Device, build and observations" aria-label="Notes"></textarea>
+<p><button id="save">Save test report</button></p>
+<small>Return the original log as well. A passing probe never enables rejection.</small>
+<script>
+const el=id=>document.getElementById(id);
+const checks=['Boot reaches title without visible test shapes','Existing save loads','Caravan geometry, effects and shadows look intact','Both populated views held','Three slow pans completed','Flame and sky control held'];
+for(const item of checks){
+ const row=document.createElement('label');
+ row.innerHTML='<select><option>Pending</option><option>PASS</option><option>FAIL</option><option>N/T</option></select>'+item;
+ el('checks').append(row);
+}
+function review(log){
+ const lines=log.split(/\r?\n/);
+ const rows=name=>lines.filter(l=>l.startsWith('['+name+'] ')).map(l=>
+   Object.fromEntries(Array.from(l.matchAll(/(\w+)=(\S+)/g),m=>[m[1],m[2]])));
+ const p=rows('NativeRasterProbe'),c=rows('NativeCoarse'),primary=rows('NativeCoarsePrimary'),
+   pipeline=rows('NativeCoarsePipeline'),r=[...primary,...pipeline];
+ const fast=rows('NativeOcclusionFastCandidate'),ref=rows('NativeOcclusionReference');
+ const start=p.length===1 && p[0].result==='PASS' && p[0].ccwSign==='1' && p[0].msaa==='0' &&
+   fast.length===1 && fast[0].fast==='1' && fast[0].winding==='1' &&
+   rows('VDP1RetainProbe').some(x=>x.result==='PASS');
+ const index=xs=>new Map(xs.map(x=>[x.publication,x]));
+ const byId=index(r),audits=rows('NativeOcclusionAudit'),audit=index(audits);
+ const avg=t=>/^\d+,\d+$/.test(t)?Math.round(t.split(',').reduce((s,x)=>s+Number(x),0)/2):NaN;
+ const good=[];
+ for(const x of c){
+   const y=byId.get(x.publication),z=audit.get(x.publication);
+   if(!y||!z||z.exhausted!=='0'||z.winding!=='1'||z.applied!=='0'||
+      x.coarseOnly!=='0'||x.boundsErrors!=='0'||x.applied!=='0'||!(+x.selected<=12)||
+      y.valid!=='1'||y.applied!=='0'||!['0','1'].includes(y.reducedFirst))continue;
+   const cost=+x.buildUs + +x.queryUs, gross=avg(y.fullPair)-avg(y.cutPair);
+   const net=gross-cost,wide=pipeline.includes(y);
+   if(wide){
+     const tests=(y.tests||'').split(',');
+     if(y.errors!=='0'||tests[0]-tests[1]!==+x.requests||gross!==+y.grossUs||net!==+y.netUs)continue;
+   }else if(y.fullTests-y.cutTests!==+x.requests||net!==+y.primaryNetUs)continue;
+   good.push({cost,gross,net,wide,hit:x.cacheHit,control:y.control==='1',order:y.reducedFirst});
+ }
+ const ok=start && good.length===c.length && r.length===c.length && primary.length && pipeline.length &&
+   byId.size===r.length && index(c).size===c.length && audit.size===c.length && audits.length===c.length &&
+   !rows('NativeCoarseSkip').length && ref.length>0 &&
+   ref.every(x=>x.coverageEqual==='1' && x.fastOnly==='0' && x.referenceOnly==='0' &&
+     x.fastExhausted==='0' && x.referenceExhausted==='0');
+ const median=xs=>{if(!xs.length)return '—';const a=xs.sort((a,b)=>a-b);return ((a[a.length>>1]+a[(a.length-1)>>1])/2000).toFixed(3)};
+ const out=[ok?'Diagnostic records agree':'Check the original log',
+  'Startup and winding +1 · '+(start?'PASS':'CHECK'),
+  'Valid records · '+good.length+' / '+c.length+'    References · '+ref.length,
+  'Bounds errors · '+c.reduce((s,x)=>s+Number(x.boundsErrors),0),
+  'Extra rejections · '+c.reduce((s,x)=>s+Number(x.coarseOnly),0),
+  '', 'Median CPU times in ms. Positive net means savings.'];
+ for(const hit of ['0','1']){
+   const xs=good.filter(x=>x.hit===hit);
+   out.push('',(hit==='0'?'Rebuilt':'Retained')+' · '+xs.length+' samples',
+     'Cost · '+median(xs.map(x=>x.cost))+'    Goal ≤ '+(hit==='0'?'1.500':'0.500'));
+   for(const wide of [false,true]){
+     const ys=xs.filter(x=>x.wide===wide&&!x.control);
+     out.push((wide?'CPU stages':'Primary only')+' · '+ys.length+' with candidates    Net · '+median(ys.map(x=>x.net)));
+   }
+ }
+ for(const wide of [false,true]){
+   const controls=good.filter(x=>x.wide===wide&&x.control);
+   out.push('',(wide?'CPU stages':'Primary only')+' · '+controls.length+' control samples',
+     'Control drift ABBA / BAAB · '+['0','1'].map(k=>median(controls.filter(x=>x.order===k).map(x=>x.gross))).join(' / '));
+ }
+ out.push('','A dash means no samples. No live rejection or GPU time is included.');
+ return out.join('\n');
+}
+el('file').onchange=async e=>{
+ const file=e.target.files[0];
+ el('out').textContent='Waiting for a readable log';
+ if(file)el('out').textContent=review(await file.text());
+};
+el('save').onclick=()=>{
+ const text=['Lagi O.6D.5 · 13827e8',el('out').textContent,...Array.from(document.querySelectorAll('select'),(s,i)=>s.value+' · '+checks[i]),el('notes').value].join('\n');
+ const a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob([text],{type:'text/plain'}));
+ a.download='Lagi_O6D5_result.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+</script></html>
