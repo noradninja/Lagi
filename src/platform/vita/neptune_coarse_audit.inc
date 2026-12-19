@@ -138,6 +138,62 @@ static void sampleCoarseModels(const ViewerMat4& wvp) {
     a.queryUs=unsigned(sceKernelGetProcessTimeWide()-built);
     a.ready=!grid.exhausted();
 }
+// Isolate the actual primary-corner evaluator, including collisions in its
+// frame-local cache. Do not call the stateful lighting traversal twice.
+static void measureCoarsePrimary(const CoarseSample& a,unsigned removed) {
+    struct Result { unsigned us=0,tests=0,hits=0,checksum=0; };
+    struct Request { std::size_t p; unsigned light,corner; };
+    static std::vector<Request> trace;
+    static lagi::NativeFrameCornerCache scratch;
+    trace.clear();
+    unsigned hits=0;
+    for(std::size_t p=0;p<a.mask.size();++p) {
+        const auto& slot=g_nativeModelWorkSlots[p];
+        if(!slot.requests)continue;
+        const auto begin=trace.size();
+        const auto li=g_liveTownPolygonLightIndices[p];
+        if(li>=g_liveTownLightStates.size())return;
+        const auto& record=g_sceneCpuMesh.polygonRecords[p];
+        const unsigned mode=(record.lightingControl>>8)&3u;
+        for(unsigned j=0;j<4;++j)if((mode==1?0u:j)<record.lightingCount)
+            trace.push_back({p,li,j==3?5u:j});
+        if(trace.size()-begin!=slot.requests)return;
+        hits+=slot.hits;
+    }
+    const auto replay=[&](bool reduced) {
+        Result r;
+        const auto start=sceKernelGetProcessTimeWide();
+        scratch.beginFrame(g_liveTownLightStates.size());
+        for(const auto& req:trace) {
+            if(reduced && a.mask[req.p])continue;
+            const auto& v=g_sceneCpuMesh.vertices[6*req.p+req.corner];
+            const float world[]={v.x,v.y,v.z};
+            const auto& l=g_liveTownLightStates[req.light];
+            lagi::AdditionalModelLight result{};
+            if(scratch.evaluate(req.light,world,l.additionalPointParams,l.additionalPointView,
+                        l.modelBasis,l.additionalLight.color,result))
+                r.checksum+=1u+unsigned(result.vector[0])+unsigned(result.vector[1])+unsigned(result.vector[2]);
+        }
+        r.us=unsigned(sceKernelGetProcessTimeWide()-start);
+        r.hits=scratch.hits;r.tests=r.hits+scratch.misses;
+        return r;
+    };
+    // Avoid timing first allocation. Alternate order to expose warm-cache bias.
+    static unsigned sequence=0;
+    scratch.beginFrame(g_liveTownLightStates.size());
+    const bool reducedFirst=(sequence++&1u)!=0;
+    const auto first=replay(reducedFirst),second=replay(!reducedFirst);
+    const auto& full=reducedFirst?second:first;
+    const auto& cut=reducedFirst?first:second;
+    const bool valid=full.tests==trace.size() && full.hits==hits &&
+        full.tests==g_profilePrimaryCornerTests && hits==g_profilePrimaryCornerReuses &&
+        cut.tests+removed==full.tests && (removed || (cut.hits==full.hits && cut.checksum==full.checksum));
+    logging::writef("[NativeCoarsePrimary] publication=%llu valid=%u reducedFirst=%u fullTests=%u cutTests=%u fullHits=%u cutHits=%u fullUs=%u cutUs=%u primaryNetUs=%d checksum=%u,%u applied=0\n",
+        static_cast<unsigned long long>(a.publication),unsigned(valid),unsigned(reducedFirst),
+        full.tests,cut.tests,full.hits,cut.hits,full.us,cut.us,
+        int(full.us)-int(cut.us)-int(a.buildUs)-int(a.queryUs),full.checksum,cut.checksum);
+}
+
 static void reportCoarseModels(bool stateMatches,unsigned runs) {
     const auto& a=g_coarse;
     if(!stateMatches || !a.ready || a.publication!=g_nativeOcclusionPublication ||
@@ -157,4 +213,5 @@ static void reportCoarseModels(bool stateMatches,unsigned runs) {
     logging::writef("[NativeCoarse] publication=%llu cacheHit=%u sources=%u selected=%u written=%u cells=%u models=%u mixed=%u clipped=%u tests=%u hiddenModels=%u quads=%u requests=%u misses=%u fullRuns=%u coarseOnly=%u buildUs=%u queryUs=%u applied=0\n",
         static_cast<unsigned long long>(a.publication),unsigned(a.hit),a.sources,a.selected,a.written,
         a.cells,a.models,a.mixed,a.clipped,a.queries,a.hidden,quads,requests,misses,runs,extra,a.buildUs,a.queryUs);
+    if(!extra)measureCoarsePrimary(a,requests);
 }
