@@ -44,7 +44,10 @@ class IndexedPointBatch {
         j.accepted=evaluate_native_identity_corner(position,params_,color_,basis_,j.light);
     }
 public:
-    void clear(){source_=nullptr;count_=0;jobs_.clear();sealed_=false;}
+    void clear(){
+        source_=nullptr;params_=view_=nullptr;color_=nullptr;
+        count_=0;jobs_.clear();sealed_=false;
+    }
     bool begin(std::size_t first,std::size_t count,const std::vector<std::uint16_t>& source,
         std::uint32_t slot,const std::int32_t* params,const std::int32_t* view,
         const std::int32_t* basis,const std::uint16_t* color) {

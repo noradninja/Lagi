@@ -78,6 +78,9 @@ unsigned char* getVdp1Pointer(unsigned int EA);
 #endif
 #if LAGI_NATIVE_FRAME_CORNER_CACHE
 #include "lagi/native_frame_corner_cache.h"
+#if LAGI_NATIVE_INDEXED_LIGHTING_AUDIT
+#include "lagi/native_indexed_lighting.h"
+#endif
 #endif
 #if LAGI_NATIVE_PRIMARY_CORNER_CACHE
 #include "lagi/native_primary_corner_cache.h"
@@ -20651,6 +20654,9 @@ void end_frame()
 struct TownLightingMetrics {
     unsigned tests=0,hits=0,maxTransient=0,lit=0,transient=0,transientHits=0,transientReuses=0;
 };
+#if LAGI_NATIVE_INDEXED_LIGHTING_AUDIT
+#include "neptune_indexed_lighting.inc"
+#endif
 template<bool replay>
 static void traverseTownLighting(azel::SaturnGouraud555Quad* colors,
     const std::uint8_t* omitted,TownLightingMetrics& metrics)
@@ -21021,11 +21027,25 @@ static void traverseTownLighting(azel::SaturnGouraud555Quad* colors,
                 const float world[3]={vtx.x,vtx.y,vtx.z};
 #if LAGI_NATIVE_FRAME_CORNER_CACHE || LAGI_NATIVE_PRIMARY_CORNER_CACHE
                 lagi::AdditionalModelLight cornerLight{};
-                const auto hitsBefore=primaryCache.hits;
-                const bool accepted=primaryCache.evaluate(lightIndex,world,
-                    light.additionalPointParams,light.additionalPointView,
-                    light.modelBasis,light.additionalLight.color,cornerLight);
-                metrics.hits+=primaryCache.hits-hitsBefore;
+                bool accepted=false;
+                const auto scalar=[&]() {
+                    const auto hitsBefore=primaryCache.hits;
+                    accepted=primaryCache.evaluate(lightIndex,world,
+                        light.additionalPointParams,light.additionalPointView,
+                        light.modelBasis,light.additionalLight.color,cornerLight);
+                    metrics.hits+=primaryCache.hits-hitsBefore;
+                };
+#if LAGI_NATIVE_INDEXED_LIGHTING_AUDIT
+                if constexpr(replay) {
+                    bool reused=false;
+                    if(g_indexedLighting.lookup(p,corner,lightIndex,world,cornerLight,accepted,reused))
+                        metrics.hits+=unsigned(reused);
+                    else scalar();
+                    if(g_indexedLighting.verify)
+                        g_indexedLighting.observe(p,corner,cornerLight,accepted);
+                } else
+#endif
+                scalar();
 #else
                 std::uint32_t positionBits[3];
                 std::memcpy(positionBits,world,sizeof(positionBits));
