@@ -1721,6 +1721,9 @@ static FlightSubmissionProfile g_flightSubmissionProfile;
 static void freeVdp1Textures(bool releaseArena = false);
 static void freeMovieResources();
 static void updateLiveTownAzelLighting();
+#if LAGI_NATIVE_INDEXED_LIGHTING_AUDIT
+static void measureIndexedLighting();
+#endif
 static bool ensureVdp2UiGpuBuffers();
 static int viewerRenderWidth();
 static int viewerRenderHeight();
@@ -3238,6 +3241,9 @@ bool init()
         unsigned(LAGI_NATIVE_OCCLUSION_AUDIT));
     logging::writef("[NativeOcclusionFastCandidate] fast=%u winding=%d certified=0\n",
         unsigned(LAGI_NATIVE_OCCLUSION_FAST_AUDIT),int(LAGI_NATIVE_OCCLUSION_WINDING));
+#if LAGI_NATIVE_INDEXED_LIGHTING_AUDIT
+    logging::writef("[NativeIndexedStart] version=1 passes=9 applied=0\n");
+#endif
     logging::writef("[NativeLightingCandidates] modelWork=%u exactQuotient=%u neonRotate=%u neonShadeGrid=%u\n",
         unsigned(LAGI_NATIVE_MODEL_WORK_AUDIT),unsigned(LAGI_NATIVE_POINT_EXACT_QUOTIENT),
         unsigned(LAGI_NATIVE_POINT_NEON_ROTATE),unsigned(LAGI_NATIVE_NEON_SHADE_GRID));
@@ -19307,6 +19313,11 @@ static void renderBasicWingViewer()
     }
     g_coarse.capture=false;
 #endif
+#if LAGI_NATIVE_INDEXED_LIGHTING_AUDIT
+    if(nativeSceneMode && roomAuthenticLitMode && !nativeMenuFrame &&
+        g_profileAppendSample && g_viewMode==7 && (g_sceneGameMode==1u || g_sceneGameMode==2u))
+        measureIndexedLighting();
+#endif
     // This trace used to share the 60-frame heartbeat with ScenePerf and was
     // synchronously written inside the measured render interval. Emit it only
     // when Azel changes scene mode, after the render timer has closed.
@@ -21281,6 +21292,9 @@ static void updateLiveTownAzelLighting()
     g_profileTransientCornerReuses=metrics.transientReuses;
 }
 
+#if LAGI_NATIVE_INDEXED_LIGHTING_AUDIT
+#include "neptune_lighting_audit.inc"
+#endif
 #if LAGI_NATIVE_COARSE_AUDIT
 #include "neptune_coarse_pipeline.inc"
 #endif
