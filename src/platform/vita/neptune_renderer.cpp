@@ -20627,18 +20627,25 @@ void end_frame()
     g_drawBuffer ^= 1;
 }
 
-static void updateLiveTownAzelLighting()
+// Private instantiations keep replay caches, sample cadence and outputs
+// independent of the live lighting traversal.
+struct TownLightingMetrics {
+    unsigned tests=0,hits=0,maxTransient=0,lit=0,transient=0,transientHits=0,transientReuses=0;
+};
+template<bool replay>
+static void traverseTownLighting(azel::SaturnGouraud555Quad* colors,
+    const std::uint8_t* omitted,TownLightingMetrics& metrics)
 {
 #if LAGI_NATIVE_MODEL_WORK_AUDIT
-    g_nativeModelWorkReady=false;
+    if constexpr(!replay)g_nativeModelWorkReady=false;
 #endif
-    g_profilePrimaryCornerTests = 0u;
-    g_profilePrimaryCornerReuses = 0u;
-    g_profileTransientMaxPerPolygon = 0u;
-    g_profileTransientLitPolygons = 0u;
-    g_profileTransientCornerTests = 0u;
-    g_profileTransientCornerHits = 0u;
-    g_profileTransientCornerReuses = 0u;
+    metrics.tests = 0u;
+    metrics.hits = 0u;
+    metrics.maxTransient = 0u;
+    metrics.lit = 0u;
+    metrics.transient = 0u;
+    metrics.transientHits = 0u;
+    metrics.transientReuses = 0u;
     if (g_sceneCpuMesh.gouraud555.size() !=
             g_sceneCpuMesh.polygonRecords.size() ||
         g_liveTownPolygonLightIndices.size() !=
@@ -20649,6 +20656,7 @@ static void updateLiveTownAzelLighting()
     // Adjacent-frame slot audit, not a persistent cache or a proof of
     // object identity. Sample a pair every 120 traversals, outside the
     // per-corner loop. Count exact changes by input group.
+    if constexpr(!replay) {
     struct PointKeyAudit {
         bool active=false;
         std::array<std::int32_t,26> words{};
@@ -20698,6 +20706,7 @@ static void updateLiveTownAzelLighting()
             unsigned(g_sceneGameMode),active,paired,same,pointChanged,rangeChanged,
             viewRotationChanged,viewTranslationChanged,basisChanged,commonView);
     }
+    }
 #endif
     const bool usePreparedVisibility =
         g_liveTownGouraudPrepValid &&
@@ -20708,7 +20717,7 @@ static void updateLiveTownAzelLighting()
             g_sceneCpuMesh.polygonRecords.size();
 
 #if LAGI_NATIVE_MODEL_WORK_AUDIT
-    const bool sampleModelWork=usePreparedVisibility && g_profileAppendSample &&
+    const bool sampleModelWork=!replay && usePreparedVisibility && g_profileAppendSample &&
         g_viewMode==7 && (g_sceneGameMode==1u || g_sceneGameMode==2u) &&
         g_sceneSubmissionPolygonPrefix.has_value();
     if(sampleModelWork) {
@@ -20834,6 +20843,7 @@ static void updateLiveTownAzelLighting()
 #endif
     for (std::size_t p = 0;
          p < g_sceneCpuMesh.polygonRecords.size(); ++p) {
+        if constexpr(replay)if(omitted[p])continue;
         if (usePreparedVisibility && !g_liveTownGouraudPrep[p].visible)
             continue;
 
@@ -20842,10 +20852,10 @@ static void updateLiveTownAzelLighting()
         const auto& light = g_liveTownLightStates[lightIndex];
         const unsigned mode = (record.lightingControl >> 8) & 3u;
 #if LAGI_NATIVE_MODEL_WORK_AUDIT
-        const unsigned requestsBefore=g_profilePrimaryCornerTests;
-        const unsigned hitsBeforePolygon=g_profilePrimaryCornerReuses;
+        const unsigned requestsBefore=metrics.tests;
+        const unsigned hitsBeforePolygon=metrics.hits;
 #endif
-        auto& out = g_sceneCpuMesh.gouraud555[p];
+        auto& out = colors[p];
         out = {};
         if (light.transientLaserLightCount) {
             laserCoveragePresent=true;
@@ -20894,9 +20904,9 @@ static void updateLiveTownAzelLighting()
         }
 #endif
         if (light.transientLaserLightCount) {
-            ++g_profileTransientLitPolygons;
-            g_profileTransientMaxPerPolygon = std::max<unsigned int>(
-                g_profileTransientMaxPerPolygon,
+            ++metrics.lit;
+            metrics.maxTransient = std::max<unsigned int>(
+                metrics.maxTransient,
                 light.transientLaserLightCount);
         }
 
@@ -20913,7 +20923,7 @@ static void updateLiveTownAzelLighting()
             haveFalloff = true;
         }
 
-        if (!reportedLiveLighting &&
+        if (!replay && !reportedLiveLighting &&
             (light.vector[0] != 0 || light.vector[1] != 0 ||
              light.vector[2] != 0 || light.color[0] != 0 ||
              light.color[1] != 0 || light.color[2] != 0)) {
@@ -20987,7 +20997,7 @@ static void updateLiveTownAzelLighting()
                 if(primaryRangeRejected) ++primaryRangeSkipped;
                 else {
 #endif
-                ++g_profilePrimaryCornerTests;
+                ++metrics.tests;
                 const auto& vtx=g_sceneCpuMesh.vertices[p*6u+(corner==3u?5u:corner)];
                 const float world[3]={vtx.x,vtx.y,vtx.z};
 #if LAGI_NATIVE_FRAME_CORNER_CACHE || LAGI_NATIVE_PRIMARY_CORNER_CACHE
@@ -20996,7 +21006,7 @@ static void updateLiveTownAzelLighting()
                 const bool accepted=primaryCache.evaluate(lightIndex,world,
                     light.additionalPointParams,light.additionalPointView,
                     light.modelBasis,light.additionalLight.color,cornerLight);
-                g_profilePrimaryCornerReuses+=primaryCache.hits-hitsBefore;
+                metrics.hits+=primaryCache.hits-hitsBefore;
 #else
                 std::uint32_t positionBits[3];
                 std::memcpy(positionBits,world,sizeof(positionBits));
@@ -21013,7 +21023,7 @@ static void updateLiveTownAzelLighting()
                     cached.sourceIndex==primarySlot &&
                     std::memcmp(cached.positionBits,positionBits,
                         sizeof(positionBits))==0) {
-                    ++g_profilePrimaryCornerReuses;
+                    ++metrics.hits;
                     accepted=cached.accepted;
                     cornerLight=cached.result;
                 } else {
@@ -21048,7 +21058,7 @@ static void updateLiveTownAzelLighting()
             }
             // A maximum of four extra native point contributions, per model,
             // before the already-existing single RGB555 quantization.
-            const bool traceLaserCoverage=light.transientLaserLightCount &&
+            const bool traceLaserCoverage=!replay && light.transientLaserLightCount &&
                 laserCoverageFrames<24u && laserCoverageFrames%3u==0u;
             const int preLaserRGB[3]={accum[0],accum[1],accum[2]};
             bool laserFacing=false;
@@ -21067,7 +21077,7 @@ static void updateLiveTownAzelLighting()
                 // A transient shot supplies world-space point parameters.
                 const auto& source=light.transientLaserSources[transient];
                 if(!source.range) continue;
-                ++g_profileTransientCornerTests;
+                ++metrics.transient;
                 std::uint32_t hash=lightIndex*0x9E3779B9u+transient;
                 for(const auto bits:transientPositionBits)
                     hash=(hash^bits)*0x85EBCA6Bu;
@@ -21080,7 +21090,7 @@ static void updateLiveTownAzelLighting()
                     cached.sourceIndex==transient &&
                     std::memcmp(cached.positionBits,transientPositionBits,
                         sizeof(transientPositionBits))==0) {
-                    ++g_profileTransientCornerReuses;
+                    ++metrics.transientReuses;
                     accepted=cached.accepted;
                     vertexLight=cached.result;
                 } else {
@@ -21108,7 +21118,7 @@ static void updateLiveTownAzelLighting()
                 }
                 if(!accepted)
                     continue;
-                ++g_profileTransientCornerHits;
+                ++metrics.transientHits;
                 if(traceLaserCoverage) {
                     const std::int64_t dot=
                         std::int64_t(lighting.normal[0])*vertexLight.vector[0]+
@@ -21133,7 +21143,7 @@ static void updateLiveTownAzelLighting()
                 laserCoverageQuantized+=unsigned(visibleChange);
                 laserCoverageSaturated+=unsigned(clipped);
             }
-            if (pointTraceEligible && corner == 0u &&
+            if (!replay && pointTraceEligible && corner == 0u &&
                 pointTraceLitFrames < 32u &&
                 (pointTraceLitFrames % 4u) == 0u &&
                 pointTraceSamplesThisFrame < 3u) {
@@ -21173,23 +21183,24 @@ static void updateLiveTownAzelLighting()
         }
 #if LAGI_NATIVE_MODEL_WORK_AUDIT
         if(sampleModelWork) g_nativeModelWorkSlots[p]={
-            g_profilePrimaryCornerTests-requestsBefore,
-            g_profilePrimaryCornerReuses-hitsBeforePolygon};
+            metrics.tests-requestsBefore,
+            metrics.hits-hitsBeforePolygon};
 #endif
     }
+    if constexpr(replay)return;
 #if LAGI_NATIVE_POINT_RANGE_REJECT
     static unsigned rangeSample=0;
-    if((g_profilePrimaryCornerTests || primaryRangeSkipped) && rangeSample++%60u==0u)
+    if((metrics.tests || primaryRangeSkipped) && rangeSample++%60u==0u)
         logging::writef("[NativePointRange] publication=%llu scene=%u spans=%u rejected=%u skippedCorners=%u\n",
             static_cast<unsigned long long>(azel_bridge::published_frame_number()),
             unsigned(g_sceneGameMode),primaryRangeTests,primaryRangeRejects,primaryRangeSkipped);
 #endif
 #if LAGI_NATIVE_FRAME_CORNER_CACHE
     static unsigned frameCacheSample=0;
-    if(g_profilePrimaryCornerTests && frameCacheSample++%60u==0u) {
+    if(metrics.tests && frameCacheSample++%60u==0u) {
         logging::writef("[NativeFrameCornerCache] publication=%llu scene=%u tests=%u hits=%u misses=%u\n",
             static_cast<unsigned long long>(azel_bridge::published_frame_number()),
-            unsigned(g_sceneGameMode),g_profilePrimaryCornerTests,primaryCache.hits,primaryCache.misses);
+            unsigned(g_sceneGameMode),metrics.tests,primaryCache.hits,primaryCache.misses);
 #if LAGI_NATIVE_POINT_VIEW_REUSE && LAGI_NATIVE_POINT_IDENTITY_EVAL
         logging::writef("[NativePointViewReuse] publication=%llu scene=%u hits=%u misses=%u bypass=%u\n",
             static_cast<unsigned long long>(azel_bridge::published_frame_number()),
@@ -21198,10 +21209,10 @@ static void updateLiveTownAzelLighting()
     }
 #elif LAGI_NATIVE_PRIMARY_CORNER_CACHE
     static unsigned primaryCacheSample=0;
-    if(g_profilePrimaryCornerTests && primaryCacheSample++%60u==0u)
+    if(metrics.tests && primaryCacheSample++%60u==0u)
         logging::writef("[NativePrimaryCornerCache] publication=%llu scene=%u tests=%u hits=%u retained=%u misses=%u\n",
             static_cast<unsigned long long>(azel_bridge::published_frame_number()),
-            unsigned(g_sceneGameMode),g_profilePrimaryCornerTests,
+            unsigned(g_sceneGameMode),metrics.tests,
             primaryCache.hits,primaryCache.retainedHits,primaryCache.misses);
 #endif
     if (laserCoveragePresent && laserCoverageFrames<24u) {
@@ -21216,6 +21227,19 @@ static void updateLiveTownAzelLighting()
     }
     if (pointTraceActiveThisFrame && pointTraceLitFrames < 32u)
         ++pointTraceLitFrames;
+}
+
+static void updateLiveTownAzelLighting()
+{
+    TownLightingMetrics metrics;
+    traverseTownLighting<false>(g_sceneCpuMesh.gouraud555.data(),nullptr,metrics);
+    g_profilePrimaryCornerTests=metrics.tests;
+    g_profilePrimaryCornerReuses=metrics.hits;
+    g_profileTransientMaxPerPolygon=metrics.maxTransient;
+    g_profileTransientLitPolygons=metrics.lit;
+    g_profileTransientCornerTests=metrics.transient;
+    g_profileTransientCornerHits=metrics.transientHits;
+    g_profileTransientCornerReuses=metrics.transientReuses;
 }
 
 bool presentation_active()
