@@ -70,6 +70,12 @@ bool projectNativeAuditQuad(const ViewerMat4&,std::size_t p,neptune::OcclusionQu
 }
 #include "../src/platform/vita/neptune_coarse_audit.inc"
 int main(){
+    for(bool reverse:{false,true}) {
+        std::string order;
+        coarseBalanced(reverse,[&](bool cut){order+=cut?'B':'A';return cut;},
+            [](bool f,bool f2,bool c,bool c2,bool wf,bool wc){assert(!f && !f2 && c && c2 && !wf && wc);});
+        assert(order==(reverse?"BABAAB":"ABABBA"));
+    }
     auto rect=[](int p,float s,float z){
         auto* v=g_sceneCpuMesh.vertices.data()+p*6;
         v[0]={-s,s,z};v[1]={s,s,z};v[2]={s,-s,z};v[5]={-s,-s,z};
@@ -85,6 +91,9 @@ int main(){
     assert(logging::log.find("valid=1 reducedFirst=0 fullTests=12 cutTests=4")!=std::string::npos);
     rect(2,.1f,.1f);sampleCoarseModels(m);
     assert(g_coarse.hit && !g_coarse.hidden && !g_coarse.mask[1]);
+    reportCoarseModels(true,0);
+    assert(logging::log.find("valid=1 reducedFirst=1 fullTests=12 cutTests=12")!=std::string::npos);
+    assert(logging::log.find("control=1")!=std::string::npos);
     rect(2,.2f,.8f);g_groundEffectBiasPolygons[2]=1;
     sampleCoarseModels(m);assert(g_coarse.mixed==1 && !g_coarse.hidden);
     g_groundEffectBiasPolygons[2]=0;

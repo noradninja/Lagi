@@ -138,6 +138,20 @@ static void sampleCoarseModels(const ViewerMat4& wvp) {
     a.queryUs=unsigned(sceKernelGetProcessTimeWide()-built);
     a.ready=!grid.exhausted();
 }
+// First and last measured passes are the same variant. Both variants
+// occupy the same mean slot. Each gets a warm-up outside the timed pairs.
+template<class Replay,class Consume>
+static void coarseBalanced(bool reducedFirst,Replay replay,Consume consume) {
+    const auto warmA=replay(reducedFirst);
+    const auto warmB=replay(!reducedFirst);
+    const auto a=replay(reducedFirst);
+    const auto b=replay(!reducedFirst);
+    const auto c=replay(!reducedFirst);
+    const auto d=replay(reducedFirst);
+    if(reducedFirst)consume(b,c,a,d,warmB,warmA);
+    else consume(a,d,b,c,warmA,warmB);
+}
+
 // Isolate the actual primary-corner evaluator, including collisions in its
 // frame-local cache. Do not call the stateful lighting traversal twice.
 static void measureCoarsePrimary(const CoarseSample& a,unsigned removed) {
@@ -160,12 +174,15 @@ static void measureCoarsePrimary(const CoarseSample& a,unsigned removed) {
         if(trace.size()-begin!=slot.requests)return;
         hits+=slot.hits;
     }
+    static std::vector<std::uint8_t> zero;
+    zero.assign(a.mask.size(),0);
     const auto replay=[&](bool reduced) {
         Result r;
+        const auto& omit=reduced?a.mask:zero;
         const auto start=sceKernelGetProcessTimeWide();
         scratch.beginFrame(g_liveTownLightStates.size());
         for(const auto& req:trace) {
-            if(reduced && a.mask[req.p])continue;
+            if(omit[req.p])continue;
             const auto& v=g_sceneCpuMesh.vertices[6*req.p+req.corner];
             const float world[]={v.x,v.y,v.z};
             const auto& l=g_liveTownLightStates[req.light];
@@ -178,20 +195,24 @@ static void measureCoarsePrimary(const CoarseSample& a,unsigned removed) {
         r.hits=scratch.hits;r.tests=r.hits+scratch.misses;
         return r;
     };
-    // Avoid timing first allocation. Alternate order to expose warm-cache bias.
     static unsigned sequence=0;
-    scratch.beginFrame(g_liveTownLightStates.size());
     const bool reducedFirst=(sequence++&1u)!=0;
-    const auto first=replay(reducedFirst),second=replay(!reducedFirst);
-    const auto& full=reducedFirst?second:first;
-    const auto& cut=reducedFirst?first:second;
-    const bool valid=full.tests==trace.size() && full.hits==hits &&
-        full.tests==g_profilePrimaryCornerTests && hits==g_profilePrimaryCornerReuses &&
-        cut.tests+removed==full.tests && (removed || (cut.hits==full.hits && cut.checksum==full.checksum));
-    logging::writef("[NativeCoarsePrimary] publication=%llu valid=%u reducedFirst=%u fullTests=%u cutTests=%u fullHits=%u cutHits=%u fullUs=%u cutUs=%u primaryNetUs=%d checksum=%u,%u applied=0\n",
-        static_cast<unsigned long long>(a.publication),unsigned(valid),unsigned(reducedFirst),
-        full.tests,cut.tests,full.hits,cut.hits,full.us,cut.us,
-        int(full.us)-int(cut.us)-int(a.buildUs)-int(a.queryUs),full.checksum,cut.checksum);
+    const auto started=sceKernelGetProcessTimeWide();
+    coarseBalanced(reducedFirst,replay,[&](Result full,Result full2,Result cut,Result cut2,
+                                           Result warmFull,Result warmCut) {
+        const auto same=[](Result l,Result r) {
+            return l.tests==r.tests && l.hits==r.hits && l.checksum==r.checksum;
+        };
+        const bool valid=same(full,full2) && same(full,warmFull) && same(cut,cut2) &&
+            same(cut,warmCut) && full.tests==trace.size() && full.hits==hits &&
+            full.tests==g_profilePrimaryCornerTests && hits==g_profilePrimaryCornerReuses &&
+            cut.tests+removed==full.tests && (removed || same(full,cut));
+        const unsigned f=(full.us+full2.us+1)/2,c=(cut.us+cut2.us+1)/2;
+        logging::writef("[NativeCoarsePrimary] publication=%llu valid=%u reducedFirst=%u fullTests=%u cutTests=%u fullHits=%u cutHits=%u fullUs=%u cutUs=%u primaryNetUs=%d fullPair=%u,%u cutPair=%u,%u control=%u benchUs=%u applied=0\n",
+            static_cast<unsigned long long>(a.publication),unsigned(valid),unsigned(reducedFirst),
+            full.tests,cut.tests,full.hits,cut.hits,f,c,int(f)-int(c)-int(a.buildUs)-int(a.queryUs),
+            full.us,full2.us,cut.us,cut2.us,unsigned(!removed),unsigned(sceKernelGetProcessTimeWide()-started));
+    });
 }
 
 static void reportCoarseModels(bool stateMatches,unsigned runs) {
