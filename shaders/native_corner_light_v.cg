@@ -5,14 +5,11 @@ float3 signedWord(float3 v)
     return v - floor((v + 32768.0f) / 65536.0f) * 65536.0f;
 }
 void main(
-    float4 aTarget,    // xy clip position, range, near threshold
-    float4 aDelta,     // point delta, directional red
-    float4 aNormal,    // original normal, directional green
-    float4 aDirection, // directional vector, directional blue
+    float2 aTarget,   // static atlas position
+    float3 aDelta,
+    float3 aNormal,   // unnormalized S16
     float3 aBase,
-    float4 aColumn0,   // prepared columns, point RGB in w
-    float4 aColumn1,
-    float4 aColumn2,
+    uniform float4 lightData[5],
     float4 out vPosition : POSITION,
 #if LAGI_CORNER_POINT_SIZE
     float out vSize : PSIZE,
@@ -23,12 +20,16 @@ void main(
 #if LAGI_CORNER_POINT_SIZE
     vSize = float(LAGI_CORNER_POINT_SIZE);
 #endif
-    float3 rgb = float3(aDelta.w, aNormal.w, aDirection.w);
+    float3 rgb = float3(lightData[0].zw, lightData[1].w);
+    float3 aDirection = lightData[1].xyz;
+    float4 aColumn0 = lightData[2];
+    float4 aColumn1 = lightData[3];
+    float4 aColumn2 = lightData[4];
     float direct = max(0.0f, floor(dot(aNormal.xyz, aDirection.xyz) / 65536.0f));
     float3 accum = aBase + direct * rgb;
     float squared = dot(aDelta.xyz, aDelta.xyz);
     float dist = floor(squared / 65536.0f);
-    bool inner = dist < aTarget.w;
+    bool inner = dist < lightData[0].y;
     // An estimate just below an integer must not brighten a perfect
     // square. Check both neighbors against the already floored distance.
     float root = floor(sqrt(dist));
@@ -36,9 +37,9 @@ void main(
     float next = root + 1.0f;
     if (next * next <= dist) root = next;
     float divisor = inner ? root : dist;
-    float dividend = inner ? 1048576.0f : aTarget.z;
+    float dividend = inner ? 1048576.0f : lightData[0].x;
     float factor = floor(dividend / max(1.0f, divisor));
-    if (squared > aTarget.z * 65536.0f || divisor < 1.0f)
+    if (squared > lightData[0].x * 65536.0f || divisor < 1.0f)
         factor = 0.0f;
     float3 point = signedWord(floor(aDelta.xyz * (factor / 65536.0f)));
     float3 rotated = float3(dot(aColumn0.xyz, point),

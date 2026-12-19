@@ -76,6 +76,12 @@ int main(){
         assert(batch.inspect(controls+8).target[2]==2 && batch.inspect(controls+12).target[2]==1);
         batch.reset(!triangle);
         assert(!batch.same(0) && batch.count()==controls);
+        batch.fillGrid();
+        assert(batch.count()==capacity && batch.spans.size()==controls+1);
+        for(unsigned k=controls;k<capacity;++k)for(unsigned copy=0;copy<batch.copies;++copy){
+            const auto& c=batch.records[k*batch.copies+copy];
+            for(unsigned j=0;j<3;++j)assert(c.base[j]==float(((k>>(5*j))&31)*256));
+        }
     }
     Light l;Normal n;
     l.additionalLight.color[0]=12;

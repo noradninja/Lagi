@@ -271,6 +271,19 @@ struct Batch {
         }
         for(const auto& v:c)append(v);
     }
+    // Fill every remaining cell with its address encoded in RGB555.
+    // A control-only draw in the first row cannot detect vertical offsets
+    // or a stream wrap at the bottom of the surface.
+    void fillGrid(){
+        static_assert(controls%4==0 && capacity%4==0 && capacity*3<64000);
+        LightBlock block{};
+        for(unsigned n=controls;n<capacity;n+=4){
+            Corner c[4]{};
+            for(unsigned k=0;k<4;++k)for(unsigned j=0;j<3;++j)
+                c[k].base[j]=float(((n+k)>>(5*j))&31)*256.f;
+            quad(0,block,c);
+        }
+    }
     Vertex inspect(unsigned index)const{
         for(const auto& s:spans)if(index>=s.first && index-s.first<s.count)
             return expand(records[index*copies],s.light);

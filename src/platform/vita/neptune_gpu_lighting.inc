@@ -11,7 +11,12 @@ struct GpuCornerAudit {
     SceUID vuid=-1,iuid=-1,cuid=-1;
     void *vertices=nullptr,*indices=nullptr,*color=nullptr;
     unsigned pointSize=1;
-    unsigned count=0,eligible=0,unsupported=0,overflow=0,packUs=0,submitUs=0,waitUs=0;
+    glight::Batch batch;
+    const SceGxmProgramParameter* uniform=nullptr;
+    SceUID clipUid=-1;
+    void* targets=nullptr;
+    unsigned uploadUs=0;
+    unsigned eligible=0,unsupported=0,overflow=0,packUs=0,submitUs=0,waitUs=0;
     unsigned long long publication=0;
     std::vector<std::size_t> polygons;
     std::vector<std::uint8_t> changed;
@@ -24,26 +29,32 @@ struct GpuCornerAudit {
         if(registered)sceGxmShaderPatcherUnregisterProgram(g_probeShaderPatcher,id);
         if(target)sceGxmDestroyRenderTarget(target);
         freeMovieMappedBlock(vuid,vertices);
+        freeMovieMappedBlock(clipUid,targets);
         freeMovieMappedBlock(iuid,indices);
         freeMovieMappedBlock(cuid,color);
         *this={};
     }
-    void put(const glight::Vertex& v) {
-        glight::place(static_cast<glight::Vertex*>(vertices),count++,v,triangle,pointSize);
-    }
     void reset() {
         polygons.clear();
-        count=eligible=unsupported=overflow=0;
-        for(unsigned i=0;i<glight::controls;++i)put(glight::control(i));
+        eligible=unsupported=overflow=0;
+        batch.reset(triangle);
     }
     bool allocateStream() {
-        freeMovieMappedBlock(vuid,vertices);
-        const unsigned length=glight::capacity*(triangle?3:1);
-        vertices=probeGpuAlloc(length*sizeof(glight::Vertex),SCE_GXM_MEMORY_ATTRIB_READ,&vuid);
-        return vertices!=nullptr;
+        const unsigned copies=triangle?3:1;
+        const unsigned length=glight::capacity*copies;
+        vertices=probeGpuAlloc(length*sizeof(glight::Corner),SCE_GXM_MEMORY_ATTRIB_READ,&vuid);
+        targets=probeGpuAlloc(length*sizeof(glight::Clip),SCE_GXM_MEMORY_ATTRIB_READ,&clipUid);
+        if(!vertices || !targets)return false;
+        auto* clip=static_cast<glight::Clip*>(targets);
+        for(unsigned n=0;n<glight::capacity;++n)
+            for(unsigned k=0;k<copies;++k)clip[n*copies+k]=glight::clip(n,pointSize,k);
+        return true;
     }
     bool draw() {
+        const auto upload=sceKernelGetProcessTimeWide();
+        std::memcpy(vertices,batch.records.data(),batch.bytes());
         const auto begin=sceKernelGetProcessTimeWide();
+        uploadUs=unsigned(begin-upload);
         // Alpha zero marks unwritten cells, including stale data after an
         // incomplete draw. Device retirement precedes every CPU read/write.
         std::memset(color,0,glight::width*glight::height*4);
@@ -66,10 +77,21 @@ struct GpuCornerAudit {
         sceGxmSetFragmentProgram(ctx,fp);
         stage="stream";
         rc=sceGxmSetVertexStream(ctx,0,vertices);
-        if(rc>=0){
+        if(rc>=0)rc=sceGxmSetVertexStream(ctx,1,targets);
+        const auto* ix=static_cast<const std::uint16_t*>(indices);
+        for(const auto& span:batch.spans) {
+            if(rc<0)break;
+            stage="uniform";
+            void* data=nullptr;
+            rc=sceGxmReserveVertexDefaultUniformBuffer(ctx,&data);
+            if(rc<0 || !data){if(!data && rc>=0)rc=-1;break;}
+            rc=sceGxmSetUniformDataF(data,uniform,0,20,span.light.words);
+            if(rc<0)break;
             stage="draw";
+            const unsigned offset=span.first<glight::controls
+                ? glight::capacity*3+span.first*4 : span.first*batch.copies;
             rc=sceGxmDraw(ctx,triangle?SCE_GXM_PRIMITIVE_TRIANGLES:SCE_GXM_PRIMITIVE_POINTS,
-                SCE_GXM_INDEX_FORMAT_U16,indices,count*(triangle?3:1));
+                SCE_GXM_INDEX_FORMAT_U16,ix+offset,span.count*batch.copies);
         }
         sceGxmSetFrontPolygonMode(ctx,SCE_GXM_POLYGON_MODE_TRIANGLE_FILL);
         sceGxmSetBackPolygonMode(ctx,SCE_GXM_POLYGON_MODE_TRIANGLE_FILL);
@@ -123,32 +145,44 @@ struct GpuCornerAudit {
         stage="register";
         if((rc=sceGxmShaderPatcherRegisterProgram(patch,program,&id))<0)return false;
         registered=true;
-        static const char* names[]={"aTarget","aDelta","aNormal","aDirection",
-            "aBase","aColumn0","aColumn1","aColumn2"};
-        SceGxmVertexAttribute attributes[8]{};
-        for(unsigned i=0;i<8;++i) {
+        stage="lightData";
+        uniform=sceGxmProgramFindParameterByName(program,"lightData");
+        if(!uniform)return false;
+        static const char* names[]={"aTarget","aDelta","aBase","aNormal"};
+        const unsigned offsets[]={0,offsetof(glight::Corner,delta),
+            offsetof(glight::Corner,base),offsetof(glight::Corner,normal)};
+        SceGxmVertexAttribute attributes[4]{};
+        for(unsigned i=0;i<4;++i) {
             stage=names[i];
             const auto* param=sceGxmProgramFindParameterByName(program,names[i]);
             if(!param)return false;
             auto& a=attributes[i];
-            a.offset=16*i;
-            a.format=SCE_GXM_ATTRIBUTE_FORMAT_F32;
-            a.componentCount=i==4?3:4;
+            a.streamIndex=i==0?1:0;
+            a.offset=offsets[i];
+            a.format=i==3?SCE_GXM_ATTRIBUTE_FORMAT_S16:SCE_GXM_ATTRIBUTE_FORMAT_F32;
+            a.componentCount=i==0?2:3;
             a.regIndex=sceGxmProgramParameterGetResourceIndex(param);
         }
-        SceGxmVertexStream stream{};
-        stream.stride=sizeof(glight::Vertex);
-        stream.indexSource=SCE_GXM_INDEX_SOURCE_INDEX_16BIT;
+        SceGxmVertexStream streams[2]{};
+        streams[0].stride=sizeof(glight::Corner);
+        streams[1].stride=sizeof(glight::Clip);
+        for(auto& stream:streams)stream.indexSource=SCE_GXM_INDEX_SOURCE_INDEX_16BIT;
         stage="vp";
-        if((rc=sceGxmShaderPatcherCreateVertexProgram(patch,id,attributes,8,&stream,1,&vp))<0)return false;
+        if((rc=sceGxmShaderPatcherCreateVertexProgram(patch,id,attributes,4,streams,2,&vp))<0)return false;
         stage="fp";
         if((rc=sceGxmShaderPatcherCreateFragmentProgram(patch,g_probeFragmentProgramId,
             SCE_GXM_OUTPUT_REGISTER_FORMAT_UCHAR4,SCE_GXM_MULTISAMPLE_NONE,nullptr,program,&fp))<0)return false;
         stage="allocate";
         color=probeGpuAlloc(glight::width*glight::height*4,SCE_GXM_MEMORY_ATTRIB_RW,&cuid);
-        indices=probeGpuAlloc(glight::capacity*3*sizeof(std::uint16_t),SCE_GXM_MEMORY_ATTRIB_READ,&iuid);
+        indices=probeGpuAlloc((glight::capacity*3+4*glight::controls)*sizeof(std::uint16_t),SCE_GXM_MEMORY_ATTRIB_READ,&iuid);
         if(!color || !indices || !allocateStream())return false;
         for(unsigned i=0;i<glight::capacity*3;++i)static_cast<std::uint16_t*>(indices)[i]=std::uint16_t(i);
+        // One draw per control. Keep each index address aligned even
+        // for a single point. Live spans start on quad boundaries.
+        auto* ix=static_cast<std::uint16_t*>(indices)+glight::capacity*3;
+        const unsigned copies=triangle?3:1;
+        for(unsigned q=0;q<glight::controls;++q)
+            for(unsigned k=0;k<copies;++k)ix[q*4+k]=std::uint16_t(q*copies+k);
         stage="surface";
         if((rc=sceGxmColorSurfaceInit(&surface,SCE_GXM_COLOR_FORMAT_A8B8G8R8,
             SCE_GXM_COLOR_SURFACE_LINEAR,SCE_GXM_COLOR_SURFACE_SCALE_NONE,
@@ -159,24 +193,49 @@ struct GpuCornerAudit {
         stage="target";
         if((rc=sceGxmCreateRenderTarget(&rp,&target))<0)return false;
         reset();
-        return draw();
+        batch.fillGrid();
+        const bool passed=draw();
+        if(!passed && std::strcmp(stage,"controls"))return false;
+        const auto* pixels=static_cast<const volatile std::uint32_t*>(color);
+        unsigned missing=0,wrong=0,covered=0;
+        for(unsigned n=0;n<glight::width*glight::height;++n)
+            covered+=unsigned(glight::covered(pixels[n]));
+        for(unsigned n=0;n<glight::capacity;++n){
+            const auto pixel=pixels[glight::offset(n)];
+            if(!glight::covered(pixel)){++missing;continue;}
+            for(unsigned k=0;k<3;++k){
+                const int code=n<glight::controls?glight::expected(n)[k]:int((n>>(5*k))&31);
+                if(glight::unpack(pixel,k)!=code){++wrong;break;}
+            }
+        }
+        logging::writef("[GpuLightGrid] size=%u cells=%u missing=%u wrong=%u coveredPixels=%u first=%08x,%08x,%08x,%08x\n",
+            pointSize,glight::capacity,missing,wrong,covered,unsigned(pixels[0]),unsigned(pixels[1]),
+            unsigned(pixels[glight::width]),unsigned(pixels[glight::width+1]));
+        if(!passed)return false;
+        if(missing || wrong){stage="grid";return false;}
+        return true;
     }
     void collect(std::size_t p,unsigned mode,const LivePolygonLightState& l,const std::int16_t* row) {
         const auto& r=g_sceneCpuMesh.polygonRecords[p];
         if(!l.additionalLight.active || !l.additionalPointPerCorner)return;
         ++eligible;
         if(l.transientLaserLightCount || (mode!=1 && r.lightingCount<4)){++unsupported;return;}
-        if(count+4>glight::capacity){++overflow;return;}
-        const auto basis=lagi::prepare_point_corner_basis(l.modelBasis,l.additionalPointView);
-        glight::Vertex inputs[4];
+        if(batch.count()+4>glight::capacity){++overflow;return;}
+        const unsigned slot=g_liveTownPolygonLightIndices[p];
+        glight::LightBlock block{};
+        if(!batch.same(slot)){
+            const auto basis=lagi::prepare_point_corner_basis(l.modelBasis,l.additionalPointView);
+            if(!glight::prepareBlock(block,l,basis)){++unsupported;return;}
+        }
+        glight::Corner inputs[4];
         for(unsigned c=0;c<4;++c) {
             const auto& v=g_sceneCpuMesh.vertices[6*p+(c==3?5:c)];
             const float xyz[3]={v.x,v.y,v.z};
-            if(!glight::make(inputs[c],l,r.lighting[mode==1?0:c],mode,row,xyz,basis)){
+            if(!glight::prepareCorner(inputs[c],l,r.lighting[mode==1?0:c],mode,row,xyz)){
                 ++unsupported;return;
             }
         }
-        for(const auto& v:inputs)put(v);
+        batch.quad(slot,block,inputs);
         polygons.push_back(p);
     }
 };

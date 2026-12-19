@@ -15,7 +15,7 @@ static void prepareGpuCorners() {
         a.ready=a.init();
         logging::writef("[GpuLightProbe] result=%s stage=%s rc=%08x triangle=%u pointSize=%u controls=%u stride=%u capacity=%u\n",
             a.ready?"PASS":"FAIL",a.stage,unsigned(a.rc),unsigned(a.triangle),a.pointSize,glight::controls,
-            unsigned(sizeof(glight::Vertex)),glight::capacity);
+            unsigned(sizeof(glight::Corner)),glight::capacity);
         if(!a.ready)a.release();
         a.attempted=true;
     }
@@ -74,11 +74,11 @@ static void compareGpuCorners() {
     const unsigned tested=unsigned(a.polygons.size());
     logging::writef("[GpuLight] publication=%llu scene=%u triangle=%u tests=%u eligible=%u tested=%u "
         "applied=%u fallback=%u unsupported=%u overflow=%u missing=%u corners=%u channels=%u peak=%u "
-        "lit=%u litApplied=%u cpuUs=%u packUs=%u submitUs=%u waitUs=%u verifyUs=%u bytes=%u\n",
+        "lit=%u litApplied=%u cpuUs=%u packUs=%u submitUs=%u waitUs=%u verifyUs=%u bytes=%u uploadUs=%u draws=%u uniformBytes=%u\n",
         a.publication,unsigned(g_sceneGameMode),unsigned(a.triangle),g_profilePrimaryCornerTests,
         a.eligible,tested,applied,tested-applied,a.unsupported,a.overflow,missing,corners,channels,peak,
         lit,litApplied,g_profileLightingUs,a.packUs,a.submitUs,a.waitUs,verifyUs,
-        unsigned(a.count*(a.triangle?3:1)*sizeof(glight::Vertex)));
+        a.batch.bytes(),a.uploadUs,unsigned(a.batch.spans.size()),a.batch.uniformBytes());
     // A single failing input per sample is enough to reproduce the shader
     // arithmetic without the disc, including near/range and signed basis.
     if(first){
@@ -89,7 +89,7 @@ static void compareGpuCorners() {
             auto* rgb=cpu.corner[c];
             if(glight::covered(pixel) && glight::code(rgb[0])==glight::unpack(pixel,0) &&
                 glight::code(rgb[1])==glight::unpack(pixel,1) && glight::code(rgb[2])==glight::unpack(pixel,2))continue;
-            const auto& v=static_cast<const glight::Vertex*>(a.vertices)[(first+c)*(a.triangle?3:1)];
+            const auto v=a.batch.inspect(first+c);
             logging::writef("[GpuLightDelta] publication=%llu polygon=%u c=%u cpu=%d,%d,%d pixel=%08x "
                 "range=%d near=%d delta=%d,%d,%d normal=%d,%d,%d dir=%d,%d,%d rgb=%d,%d,%d "
                 "base=%d,%d,%d point=%d,%d,%d basis=%d,%d,%d,%d,%d,%d,%d,%d,%d\n",
