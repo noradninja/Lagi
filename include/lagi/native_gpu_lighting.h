@@ -3,6 +3,7 @@
 #include "lagi/native_gpu_lighting_cases.h"
 #include <cstddef>
 #include <cmath>
+#include <vector>
 
 namespace lagi::gpu_light {
 constexpr unsigned width=256,height=128,capacity=width*height/4;
@@ -66,6 +67,99 @@ inline bool make(Vertex& v,const State& l,const Authored& src,unsigned mode,
     v.normal[3]=float(std::int16_t(l.color[1]));
     v.direction[3]=float(std::int16_t(l.color[0]));
     return std::int64_t(v.target[2])==params[3] && std::int64_t(v.target[3])==params[4];
+}
+
+
+// Keep clip positions in a static second stream. One 32-byte record per
+// original corner, repeated only when triangles are needed for coverage.
+// Attribute S16 is unnormalized. The material seed can exceed int16.
+struct Clip {float x,y;};
+struct Corner {
+    float delta[3],base[3];
+    std::int16_t normal[3],pad;
+};
+struct LightBlock {
+    // range, near, directional R/G, direction xyz/B, then basis + point RGB
+    float words[20];
+};
+struct Span {
+    LightBlock light;
+    unsigned first,count;
+};
+static_assert(sizeof(Corner)==32 && offsetof(Corner,normal)==24 && offsetof(Corner,base)==12);
+static_assert(sizeof(Clip)==8 && sizeof(LightBlock)==80);
+
+inline Clip clip(unsigned slot,unsigned size,unsigned copy) {
+    const auto p=offset(slot);
+    const float x=float(p%width)+(size?0.5f*size:(copy==1?2.f:0.f));
+    const float y=float(p/width)+(size?0.5f*size:(copy==2?2.f:0.f));
+    return {2.f*x/width-1.f,1.f-2.f*y/height};
+}
+
+inline Vertex expand(const Corner& c,const LightBlock& b) {
+    Vertex v{};
+    const auto* a=b.words;
+    v.target[2]=a[0];v.target[3]=a[1];
+    v.delta[3]=a[2];v.normal[3]=a[3];
+    for(unsigned k=0;k<3;++k){
+        v.base[k]=c.base[k];v.delta[k]=c.delta[k];v.normal[k]=float(c.normal[k]);
+        for(unsigned n=0;n<4;++n)v.column[k][n]=a[8+4*k+n];
+    }
+    for(unsigned n=0;n<4;++n)v.direction[n]=a[4+n];
+    return v;
+}
+
+inline void splitControl(const Vertex& v,Corner& c,LightBlock& b) {
+    auto* a=b.words;
+    a[0]=v.target[2];a[1]=v.target[3];a[2]=v.delta[3];a[3]=v.normal[3];
+    for(unsigned n=0;n<4;++n)a[4+n]=v.direction[n];
+    c.pad=0;
+    for(unsigned k=0;k<3;++k) {
+        c.base[k]=v.base[k];c.normal[k]=std::int16_t(v.normal[k]);c.delta[k]=v.delta[k];
+        for(unsigned n=0;n<4;++n)a[8+4*k+n]=v.column[k][n];
+    }
+}
+
+template<class State>
+inline bool prepareBlock(LightBlock& b,const State& l,const PreparedPointCornerBasis& basis) {
+    auto* a=b.words;
+    for(unsigned n=0;n<2;++n){
+        const auto p=l.additionalPointParams[3+n];
+        if(p<0 || std::int64_t(float(p))!=p)return false;
+        a[n]=float(p);
+    }
+    a[2]=float(std::int16_t(l.color[2]));
+    a[3]=float(std::int16_t(l.color[1]));
+    a[7]=float(std::int16_t(l.color[0]));
+    for(unsigned k=0;k<3;++k) {
+        const auto direction=l.nativePrimaryPointPerCorner?0:l.vector[k];
+        if(std::int64_t(float(direction))!=direction)return false;
+        a[4+k]=float(direction);
+        for(unsigned row=0;row<3;++row) {
+            const auto x=basis.column[k][row];
+            if(x< -16777216 || x>16777216)return false;
+            a[8+4*k+row]=float(x);
+        }
+        a[11+4*k]=float(l.additionalLight.color[2-k]);
+    }
+    return true;
+}
+
+template<class State,class Authored>
+inline bool prepareCorner(Corner& c,const State& l,const Authored& src,unsigned mode,
+    const std::int16_t* falloff,const float xyz[3]) {
+    for(unsigned k=0;k<3;++k)if(!std::isfinite(xyz[k]))return false;
+    std::int32_t pos[3];
+    native_corner_view_position(xyz,l.additionalPointView,pos);
+    c.pad=0;
+    for(unsigned k=0;k<3;++k){
+        const auto d=std::int64_t(l.additionalPointParams[k])-pos[k];
+        if(d< -16777216 || d>16777216)return false;
+        c.delta[k]=float(d);
+        c.normal[k]=src.normal[k];
+        c.base[k]=float(int(falloff[k])+((mode==2 && src.hasColor)?int(std::int16_t(src.color[k])):0));
+    }
+    return true;
 }
 
 struct Comparison {
@@ -139,4 +233,48 @@ constexpr int syntheticCodes[synthetic][3]={
 inline const int* expected(unsigned i){
     return i<synthetic?syntheticCodes[i]:captures[i-synthetic].cpu;
 }
+
+// Stage in cached memory. The GPU stream is uncached and must never
+// be the source of a read/modify/write loop during input preparation.
+struct Batch {
+    std::vector<Corner> records;
+    std::vector<Span> spans;
+    unsigned copies=1;
+    unsigned lastSlot=0;
+    bool haveSlot=false;
+
+    unsigned count()const{return unsigned(records.size())/copies;}
+    unsigned bytes()const{return unsigned(records.size()*sizeof(Corner));}
+    unsigned uniformBytes()const{return unsigned(spans.size()*sizeof(LightBlock));}
+    void append(const Corner& corner){
+        for(unsigned k=0;k<copies;++k)records.push_back(corner);
+        ++spans.back().count;
+    }
+    void reset(bool triangle){
+        copies=triangle?3:1;
+        records.clear();spans.clear();haveSlot=false;
+        records.reserve(capacity*copies);
+        spans.reserve(controls+capacity/4);
+        for(unsigned n=0;n<controls;++n){
+            LightBlock b;
+            Corner c;
+            splitControl(control(n),c,b);
+            spans.push_back({b,n,0});
+            append(c);
+        }
+    }
+    bool same(unsigned slot)const{return haveSlot && lastSlot==slot;}
+    void quad(unsigned slot,const LightBlock& b,const Corner (&c)[4]){
+        if(!same(slot)){
+            spans.push_back({b,count(),0});
+            lastSlot=slot;haveSlot=true;
+        }
+        for(const auto& v:c)append(v);
+    }
+    Vertex inspect(unsigned index)const{
+        for(const auto& s:spans)if(index>=s.first && index-s.first<s.count)
+            return expand(records[index*copies],s.light);
+        return {};
+    }
+};
 } // namespace lagi::gpu_light
