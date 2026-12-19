@@ -5,8 +5,8 @@ namespace raster_probe {
 enum class Cull { None, CW, CCW };
 enum class Test { LE, LT };
 constexpr unsigned background=0xff112233u, first=0xff00ff00u, second=0xff0000ffu;
-constexpr int width=960, height=544, size=48, top=48, count=13;
-constexpr int left(int i) { return 16+72*i; }
+constexpr int width=960, height=544, size=48, top=48, count=15;
+constexpr int left(int i) { return 16+62*i; }
 struct Draw {
     int cell;
     float z;
@@ -18,7 +18,7 @@ struct Draw {
     float offset=0;
 };
 constexpr Draw draws[]={
-    {-1,.95f,background},
+    {-1,.9999f,background},
     {0,.5f,first}, {1,.5f,first,Cull::None,true},
     {2,.5f,first,Cull::CW}, {3,.5f,first,Cull::CW,true},
     {4,.5f,first,Cull::CCW}, {5,.5f,first,Cull::CCW,true},
@@ -27,6 +27,9 @@ constexpr Draw draws[]={
     {8,.5f,first}, {8,.5f,second},
     {9,.5f,first}, {9,.5f,second,Cull::None,false,Test::LT},
     {10,.25f,first,Cull::None,false,Test::LE,false}, {10,.75f,second},
+    // Test both directions at one audit depth guard near the far plane.
+    {13,.999f,first}, {13,.9991f,second},
+    {14,.9991f,first}, {14,.999f,second},
     {11,.5f,first,Cull::None,false,Test::LE,true,.25f},
     {12,.5f,first,Cull::None,false,Test::LE,true,.75f}
 };
@@ -57,12 +60,12 @@ template<class Read> Result inspect(Read pixel) {
         const unsigned actual=pixel(left(i)+u,top+v);
         const int shift=i==12?1:0;
         const bool inside=u>=shift && v>=shift && u<size+shift && v<size+shift;
-        if(i>=11)r.edgeErrors+=actual!=(inside?first:background);
+        if(i==11 || i==12)r.edgeErrors+=actual!=(inside?first:background);
         else if(!inside)r.guardErrors+=actual!=background;
         else if(i<6) {
             r.plus[i]+=actual==first;
             r.badColor+=actual!=first && actual!=background;
-        } else r.depthErrors+=actual!=((i==6||i==9)?first:second);
+        } else r.depthErrors+=actual!=((i==6||i==9||i==13)?first:second);
     }
     return r;
 }
