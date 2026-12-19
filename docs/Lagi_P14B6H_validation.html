@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lagi · P1.4B.6H.6 hardware validation</title>
+<style>
+body{max-width:45rem;margin:4vh auto;padding:1.2rem;background:#0c1821;color:#efefeb;font:17px/1.55 system-ui}
+h1{line-height:1.1}small,b{color:#80e6c0}label,section,pre{display:block;background:#162937;padding:1rem;margin:.6rem 0;border-radius:.5rem}
+select,input,button,textarea{font:inherit;max-width:100%;accent-color:#80e6c0}
+select{float:right;margin-left:.5rem}label{display:flow-root}button{padding:.6rem 1rem;background:#80e6c0;color:#0c1821;border:0;border-radius:.4rem}
+pre{white-space:pre-wrap;overflow-wrap:anywhere}textarea{box-sizing:border-box;width:100%}
+</style>
+<small>NEPTUNE / P1.4B.6H.6 &middot; ce054ce</small>
+<h1>GPU lighting and point coverage</h1>
+<p>The Vita tests 16 known inputs and a full grid of 8,192 cells before using GPU colors. Either point size may pass. Triangle fallback is logged separately. The CPU still checks each sampled quad. Brief pauses are expected.</p>
+<section><b>Test route</b><ol>
+<li>Cold boot, load your save, and watch the Camp fire and character lighting for 30 seconds.</li>
+<li>Enter Caravan. Hold the entrance view for 30 seconds, then face the NPCs from the reverse angle for another 30 seconds.</li>
+<li>Make three slow pans between populated and open views. Watch for flashes, color shifts, missing surfaces or a changed viewport.</li>
+<li>Hold the flame and sky view for 30 seconds. Return the complete log even if the controls fail.</li>
+</ol></section>
+<section><b>Open the fresh lagi.log</b><p>The file stays on this device. Save the report below and return it with the original log.</p><input id="file" type="file" aria-label="Vita log"></section>
+<pre id="out">Waiting for the startup log</pre>
+<div id="checks"></div>
+<textarea id="notes" rows="3" placeholder="Device, build and observations" aria-label="Notes"></textarea>
+<p><button id="save">Save test report</button></p>
+<small>Return the original log as well. Video is only needed for a visible regression.</small>
+<script>
+const el=id=>document.getElementById(id);
+const checks=['Cold boot and existing save load','Camp fire, character lighting and shadows intact','Both populated views held for 30 seconds','Three slow pans without flashes or color shifts','Screen framing, geometry and textures intact','Flame and sky view held for 30 seconds','No crash or persistent freeze'];
+for(const item of checks){
+ const row=document.createElement('label');
+ row.innerHTML='<select><option>Pending</option><option>PASS</option><option>FAIL</option><option>N/T</option></select>'+item;
+ el('checks').append(row);
+}
+function review(log){
+ const lines=log.split(/\r?\n/);
+ const rows=name=>lines.filter(l=>l.startsWith('['+name+']')).map(l=>
+   Object.fromEntries(Array.from(l.matchAll(/(\w+)=(\S+)/g),m=>[m[1],m[2]])));
+ const once=(tag,fields)=>{
+   const r=rows(tag).filter(x=>tag!=='VDP1RetainProbe' || 'result' in x);
+   return r.length===1 && Object.entries(fields).every(([k,v])=>r[0][k]===String(v));
+ };
+ const startup=once('GpuLightStart',{version:2,interval:60,exactQuad:1,correctedRoot:1}) &&
+   once('VDP1RetainProbe',{result:'PASS'}) && once('NativeOcclusionCandidate',{audit:0,applied:0}) &&
+   !rows('NativeIndexedStart').length;
+ const probe=rows('GpuLightProbe')[0];
+ const attempts=rows('GpuLightCoverage'),grids=rows('GpuLightGrid');
+ const size=probe?.pointSize,grid=grids.find(x=>x.size===size);
+ const ready=once('GpuLightProbe',{result:'PASS',stage:'ready',controls:16,stride:32,capacity:8192}) &&
+   ['1','2','0'].includes(size) && probe.triangle===(size==='0'?'1':'0') &&
+   attempts.length===({'1':1,'2':2,'0':3})[size] &&
+   attempts.every((x,i)=>x.size===['1','2','0'][i] && (i===attempts.length-1?
+       (x.result==='PASS' && x.stage==='ready' && x.rc==='00000000'):x.result==='FAIL')) &&
+   grids.filter(x=>x.size===size).length===1 && grid.cells==='8192' &&
+   grid.missing==='0' && grid.wrong==='0' && +grid.coveredPixels>=8192 && +grid.coveredPixels<=32768;
+ const all=rows('GpuLight'), bad=[],samples=[],seen=new Set();
+ const idle=rows('GpuLightIdle'),skips=rows('GpuLightSkip');
+ const fields='publication scene triangle tests eligible tested applied fallback unsupported overflow missing corners channels peak lit litApplied cpuUs packUs submitUs waitUs verifyUs bytes uploadUs draws uniformBytes'.split(' ');
+ for(const row of all){
+    const x=Object.fromEntries(fields.map(k=>[k,Number(row[k])]));
+    const valid=fields.every(k=>/^\d+$/.test(row[k]) && Number.isSafeInteger(x[k])) &&
+       [1,2].includes(x.scene) && x.publication%60===0 && !seen.has(x.publication) &&
+       row.triangle===probe?.triangle && x.tested>0 && x.tested<=2044 &&
+       x.tested+x.unsupported+x.overflow===x.eligible && x.tested===x.applied+x.fallback &&
+       x.bytes===(x.tested*4+16)*32*(x.triangle?3:1) && x.draws>16 && x.draws<=16+x.tested && x.uniformBytes===80*x.draws && x.litApplied<=x.lit && x.lit<=4*x.tested &&
+       x.litApplied<=4*x.applied && x.lit-x.litApplied<=4*x.fallback &&
+       x.peak<=31 && x.channels>=x.corners && x.channels<=3*x.corners &&
+       x.missing+x.corners<=4*x.fallback && x.fallback<=x.missing+x.corners &&
+       (!!x.channels===!!x.peak);
+    x.input=x.packUs+x.uploadUs;
+    x.precheck=x.input+x.submitUs+x.waitUs;
+    x.payload=x.bytes+x.uniformBytes;
+    seen.add(x.publication);
+    if(!valid)bad.push(row.publication||'?');
+    else samples.push(x);
+ }
+ const total=k=>samples.reduce((s,x)=>s+x[k],0);
+ const median=(a,k)=>{
+   const ns=a.map(x=>x[k]).sort((a,b)=>a-b),n=ns.length;
+   return n?(ns[(n-1)>>1]+ns[n>>1])/2:'–';
+ };
+ const heavy=samples.filter(x=>x.tests>4400);
+ const light=samples.filter(x=>x.tests>=800 && x.tests<=1400);
+ const errors=bad.length || skips.length || total('fallback') || rows('GpuLightDelta').length ||
+    (probe && !ready);
+ const incomplete=!startup||!ready||!heavy.some(x=>x.litApplied)||!light.length ||
+    total('overflow')||total('unsupported')||idle.some(x=>x.eligible!=='0');
+ const out=[errors?'REVIEW DISCREPANCIES':incomplete?'INCOMPLETE COVERAGE':size==='0'?'TRIANGLES ONLY · REVIEW COVERAGE':'READY FOR REVIEW',
+    'Startup settings  '+(startup?'PASS':'missing or mixed'),
+    'Coverage attempts   '+(attempts.map(x=>(x.size==='0'?'Triangles':x.size+' px')+' '+x.result+' ('+x.stage+')').join(' / ')||'none'),
+   'Selected grid   '+(grid?grid.cells+' cells, '+grid.missing+' missing, '+grid.wrong+' wrong':'no readback'),
+   'GPU controls  '+(ready?'PASS · '+(probe.triangle==='1'?'triangle fallback':size+' px points'):(probe?.stage||'no result')),
+    'Live samples '+samples.length+'    Idle '+idle.length+'    Skips '+skips.length+'    Invalid '+bad.length,
+    'GPU quads used '+total('applied')+' / '+total('tested')+' tested',
+    'Corners visibly changed by the point light on accepted quads  '+total('litApplied')+' / '+total('lit'),
+    'CPU fallback quads '+total('fallback')+'    Unsupported '+total('unsupported')+'    Overflow '+total('overflow'),
+    'Missing pixels '+total('missing')+'    Mismatched corners '+total('corners')+'    Channels '+total('channels'),
+    'Largest channel difference (0–31)  '+samples.reduce((v,x)=>Math.max(v,x.peak),0)];
+ if(bad.length)out.push('Check records '+bad.slice(0,10).join(', '));
+ if(rows('GpuLightDelta').length)out.push('First discrepancy at publication '+rows('GpuLightDelta')[0].publication);
+ if(skips.length)out.push('First skip  '+skips[0].reason);
+ if(incomplete && !errors)out.push('Check for a full boot, populated views, visible point lighting and a light view.');
+ for(const [label,group] of [['Heavy',heavy],['Light',light]]){
+   out.push('',label+' samples  '+group.length,
+      'Median µs · CPU / pack / upload / submit / wait / compare',
+      ['cpuUs','packUs','uploadUs','submitUs','waitUs','verifyUs'].map(k=>median(group,k)).join(' / '),
+      'Pack + upload   '+median(group,'input')+' µs   (prior median '+(label==='Heavy'?'13535.5':'3469')+' µs)',
+      'Pack through retirement   '+median(group,'precheck')+' µs',
+      'Median vertex bytes / uniform bytes / draws   '+['bytes','uniformBytes','draws'].map(k=>median(group,k)).join(' / '));
+ }
+ out.push('','The CPU reference runs alongside the GPU. These timings cannot establish a production frame rate.');
+ return out.join('\n');
+}
+el('file').onchange=async e=>{
+ const file=e.target.files[0];
+ el('out').textContent='Waiting for a readable log';
+ if(file)try{el('out').textContent=review(await file.text());}
+ catch{el('out').textContent='Unable to read this file. Select the original log again.';}
+};
+el('save').onclick=()=>{
+ const text=['Lagi P1.4B.6H.6 · ce054ce',el('out').textContent,...Array.from(document.querySelectorAll('select'),(s,i)=>s.value+' · '+checks[i]),el('notes').value].join('\n');
+ const a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob([text],{type:'text/plain'}));
+ a.download='Lagi_P14B6H_result.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+</script></html>
