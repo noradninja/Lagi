@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lagi · P1.4B.5G hardware validation</title>
+<style>
+body{max-width:45rem;margin:4vh auto;padding:1.2rem;background:#0c1821;color:#efefeb;font:17px/1.55 system-ui}
+h1{line-height:1.1}small,b{color:#80e6c0}label,section,pre{display:block;background:#162937;padding:1rem;margin:.6rem 0;border-radius:.5rem}
+select,input,button,textarea{font:inherit;max-width:100%;accent-color:#80e6c0}
+select{float:right;margin-left:.5rem}label{display:flow-root}button{padding:.6rem 1rem;background:#80e6c0;color:#0c1821;border:0;border-radius:.4rem}
+pre{white-space:pre-wrap;overflow-wrap:anywhere}textarea{box-sizing:border-box;width:100%}
+</style>
+<small>NEPTUNE / P1.4B.5G &middot; 47db1d2</small>
+<h1>Native lighting replay</h1>
+<p>Cold start and load your save. Check Camp, then enter Caravan. Hold the entrance and the reverse view facing the NPCs for 30 seconds each. Make three slow pans across the populated area. Finish with 30 seconds facing the flame and sky.</p>
+<p>Brief pauses every few seconds are expected. Both candidates run only in scratch memory. Check for changes in lighting, shadows and geometry between pauses.</p>
+<section><b>Open the full lagi.log from this run</b><p>Analysis stays on this device.</p><input id="file" type="file"></section>
+<pre id="out">Waiting for the startup log</pre>
+<div id="checks"></div>
+<textarea id="notes" rows="3" placeholder="Device, build and observations" aria-label="Notes"></textarea>
+<p><button id="save">Save test report</button></p>
+<small>Return the original log as well. Video is only needed for a visible regression.</small>
+<script>
+const el=id=>document.getElementById(id);
+const checks=['Cold boot and save load','Camp lighting and effects intact','Caravan geometry, lighting and shadows intact','Held entrance and reverse NPC views','Completed three slow pans','Held flame and sky view'];
+for(const item of checks){
+ const row=document.createElement('label');
+ row.innerHTML='<select><option>Pending</option><option>PASS</option><option>FAIL</option><option>N/T</option></select>'+item;
+ el('checks').append(row);
+}
+function review(log){
+ const lines=log.split(/\r?\n/);
+ const rows=name=>lines.filter(l=>l.startsWith('['+name+']')).map(l=>
+   Object.fromEntries(Array.from(l.matchAll(/(\w+)=(\S+)/g),m=>[m[1],m[2]])));
+ const once=(tag,fields)=>{
+   const r=rows(tag).filter(x=>tag!=='VDP1RetainProbe' || 'result' in x);
+   return r.length===1 && Object.entries(fields).every(([k,v])=>r[0][k]===String(v));
+ };
+ const start=once('NativeIndexedStart',{version:1,passes:9,applied:0}) &&
+   once('VDP1RetainProbe',{result:'PASS'}) && once('NativeOcclusionCandidate',{audit:0,applied:0}) &&
+   once('NativeOcclusionFastCandidate',{fast:0}) && once('NativePreparationCandidates',{pointView:0}) &&
+   once('NativeLightingCandidates',{modelWork:0,exactQuotient:0,neonRotate:0,neonShadeGrid:0});
+ const data=rows('NativeIndexedLighting'), skipped=rows('NativeIndexedSkip').length;
+ const seen=new Set(),good=[],bad=[];
+ const fields='publication scene rotation visible tests baseHits indexed unique groups fallback scratchBytes benchUs'.split(' ');
+ for(const [i,r] of data.entries()){
+   const x=Object.fromEntries(Object.entries(r).map(([k,v])=>[k,Number(v)]));
+   let ok=fields.every(k=>/^\d+$/.test(r[k]) && Number.isSafeInteger(x[k])) &&
+     r.valid==='1' && r.applied==='0' && r.invalid==='0' && r.pointErrors==='0' && r.colorErrors==='0' &&
+     [1,2].includes(x.scene) && x.publication%120===0 && !seen.has(x.publication) &&
+     x.rotation===i%3 && r.control===String(+(i%5===4)) && x.tests===x.indexed+x.fallback &&
+     x.tests<=x.visible*4 && x.baseHits<=x.tests && x.unique<=x.indexed &&
+     x.groups<=x.unique && (!x.indexed || x.groups>0) && x.benchUs>0;
+   seen.add(x.publication);
+   let total=0;
+   for(const k of ['ref','direct','batch']){
+     const pair=r[k+'Pair']||'';
+     const [a,b]=pair.split(',').map(Number);
+     ok=ok && /^\d+,\d+$/.test(pair) && a>0 && b>0 && Math.round((a+b)/2)===x[k+'Us'];
+     total+=a+b;
+   }
+   ok=ok && total<=x.benchUs && x.refUs-x.directUs===x.directNetUs && x.refUs-x.batchUs===x.batchNetUs;
+   if(ok)good.push(x);else bad.push(r.publication||'?');
+ }
+ const median=values=>{
+   if(!values.length)return '–';
+   values.sort((a,b)=>a-b);
+   const m=values.length>>1;
+   return (values[m]+values[(values.length-1)>>1])/2;
+ };
+ const med=(a,k)=>median(a.map(x=>x[k]));
+ const net=a=>med(a,'directNetUs')+' / '+med(a,'batchNetUs');
+ const active=good.filter(x=>!x.control && x.indexed),controls=good.filter(x=>x.control);
+ const heavy=active.filter(x=>x.tests>4400),light=active.filter(x=>x.tests>=800 && x.tests<=1400);
+ const rotations=[0,1,2],split=(a,i)=>a.filter(x=>x.rotation===i);
+ const covered=rotations.every(i=>split(heavy,i).length && split(controls,i).length);
+ const status=bad.length||skipped?'REVIEW ERRORS':!start||!covered?'INCOMPLETE':'READY FOR REVIEW';
+ const out=[status,'Startup and audit settings  '+(start?'PASS':'Missing, mixed or unexpected'),
+   'Valid '+good.length+' / '+data.length+'    Skipped '+skipped+'    Invalid '+bad.length];
+ if(bad.length)out.push('Check publications '+bad.slice(0,10).join(', '));
+ if(!covered)out.push('Need heavy samples and controls in all three orders. Hold populated views longer.');
+ out.push('','Median savings in µs · direct / batch','Positive values mean less CPU time.',
+   'Over 4400 requests ('+heavy.length+')   '+net(heavy),'800–1400 requests ('+light.length+')   '+net(light),
+   'All indexed samples ('+active.length+')   '+net(active),'Reference drift ('+controls.length+')   '+net(controls));
+ for(const i of rotations){
+   const h=split(heavy,i),c=split(controls,i);
+   out.push('Order '+i+'   heavy ('+h.length+') '+net(h)+'   drift ('+c.length+') '+net(c));
+ }
+ out.push('','Heavy medians in µs · reference / direct / batch',
+   ['refUs','directUs','batchUs'].map(k=>med(heavy,k)).join(' / '),
+   'Heavy indexed / distinct / fallback requests   '+['indexed','unique','fallback'].map(k=>med(heavy,k)).join(' / '),
+   'Median audit duration   '+med(good,'benchUs')+' µs',
+   'Peak tracked scratch   '+good.reduce((v,x)=>Math.max(v,x.scratchBytes),0)+' bytes',
+   'A dash means no data. Check order and drift before interpreting savings. No change is applied to live lighting.');
+ return out.join('\n');
+}
+el('file').onchange=async e=>{
+ const file=e.target.files[0];
+ el('out').textContent='Waiting for a readable log';
+ if(file)try{el('out').textContent=review(await file.text());}
+ catch{el('out').textContent='Unable to read this file. Select the original log again.';}
+};
+el('save').onclick=()=>{
+ const text=['Lagi P1.4B.5G · 47db1d2',el('out').textContent,...Array.from(document.querySelectorAll('select'),(s,i)=>s.value+' · '+checks[i]),el('notes').value].join('\n');
+ const a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob([text],{type:'text/plain'}));
+ a.download='Lagi_P14B5_result.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+</script></html>
