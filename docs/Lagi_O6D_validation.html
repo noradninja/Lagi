@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lagi · O.6D hardware validation</title>
+<style>
+body{max-width:45rem;margin:4vh auto;padding:1.2rem;background:#0c1821;color:#efefeb;font:17px/1.55 system-ui}
+h1{line-height:1.1}small,b{color:#80e6c0}label,section,pre{display:block;background:#162937;padding:1rem;margin:.6rem 0;border-radius:.5rem}
+select,input,button,textarea{font:inherit;max-width:100%;accent-color:#80e6c0}
+select{float:right}button{padding:.6rem 1rem;background:#80e6c0;color:#0c1821;border:0;border-radius:.4rem}
+pre{white-space:pre-wrap;overflow-wrap:anywhere}textarea{box-sizing:border-box;width:100%}
+</style>
+<small>NEPTUNE / P1.4B.4O.6D · 90be689</small>
+<h1>Caravan model and lighting audit</h1>
+<p>Cold start, load your save and enter Caravan. Hold the entrance and reverse NPC views for 25 seconds each. Make three slow pans through both angles. Hold the flame and sky view for 20 seconds. Sampled diagnostics may hitch.</p>
+<section><b>Open the fresh lagi.log</b><p>The log stays on this device.</p><input id="file" type="file"></section>
+<pre id="out">Waiting for the startup log</pre>
+<div id="checks"></div>
+<textarea id="notes" rows="3" placeholder="Device, build and observations" aria-label="Notes"></textarea>
+<p><button id="save">Save test report</button></p>
+<small>Return the original log as well. A passing probe never enables rejection.</small>
+<script>
+const el=id=>document.getElementById(id);
+const checks=['Boot reaches title without visible test shapes','Existing save loads','Caravan geometry, effects and shadows look intact','Both populated views held','Three slow pans completed','Flame and sky control held'];
+for(const item of checks){
+ const row=document.createElement('label');
+ row.innerHTML='<select><option>Pending</option><option>PASS</option><option>FAIL</option><option>N/T</option></select>'+item;
+ el('checks').append(row);
+}
+function review(log){
+ const lines=log.split(/\r?\n/);
+ const rows=name=>lines.filter(l=>l.startsWith('['+name+'] ')).map(l=>
+   Object.fromEntries(Array.from(l.matchAll(/(\w+)=(\S+)/g),m=>[m[1],m[2]])));
+ const p=rows('NativeRasterProbe'),c=rows('NativeCoarse'),r=rows('NativeCoarsePrimary');
+ const fast=rows('NativeOcclusionFastCandidate');
+ const ref=rows('NativeOcclusionReference');
+ const start=p.length===1 && p[0].result==='PASS' && p[0].ccwSign==='1' && p[0].msaa==='0' &&
+   fast.length===1 && fast[0].fast==='1' && fast[0].winding==='1' &&
+   rows('VDP1RetainProbe').some(x=>x.result==='PASS');
+ const byId=new Map(r.map(x=>[x.publication,x]));
+ const good=c.filter(x=>{
+   const y=byId.get(x.publication);
+   return y && x.coarseOnly==='0' && x.applied==='0' && +x.selected<=12 && y.valid==='1' &&
+     y.applied==='0' && y.fullTests-y.cutTests===+x.requests &&
+     y.fullUs-y.cutUs-x.buildUs-x.queryUs===+y.primaryNetUs;
+ });
+ const ok=start && good.length>0 && good.length===c.length && r.length===c.length &&
+   byId.size===r.length && new Set(c.map(x=>x.publication)).size===c.length &&
+   !rows('NativeCoarseSkip').length && ref.length>0 &&
+   ref.every(x=>x.coverageEqual==='1' && x.fastOnly==='0' && x.referenceOnly==='0' &&
+     x.fastExhausted==='0' && x.referenceExhausted==='0') &&
+   rows('NativeOcclusionAudit').length===c.length &&
+   rows('NativeOcclusionAudit').every(x=>x.exhausted==='0' && x.winding==='1' && x.applied==='0');
+ const result=[ok?'Diagnostic checks passed':'Review the original log',
+   'Startup and winding +1 · '+(start?'PASS':'CHECK'),
+   'Validated pairs · '+good.length+' / '+c.length+'   |   Reference rows · '+ref.length,
+   'Samples with extra coarse rejections · '+c.filter(x=>+x.coarseOnly>0).length];
+ for(const [label,hit] of [['Rebuilt coverage','0'],['Retained coverage','1']]){
+   const samples=good.filter(x=>x.cacheHit===hit);
+   const median=values=>{const a=values.sort((a,b)=>a-b),m=a.length>>1;return ((a[m]+a[(a.length-1)>>1])/2000).toFixed(3)};
+   result.push('',label+' · '+samples.length+' samples');
+   if(samples.length)result.push('Median cost · '+median(samples.map(x=>+x.buildUs + +x.queryUs))+' ms',
+    'Median primary net · '+median(samples.map(x=>+byId.get(x.publication).primaryNetUs))+' ms',
+    'Peak candidate quads · '+Math.max(...samples.map(x=>+x.quads)));
+ }
+ result.push('','Positive net means primary lighting alone covered the audit cost in replay. No live geometry was removed.');
+ return result.join('\n');
+}
+el('file').onchange=async e=>{
+ const file=e.target.files[0];
+ el('out').textContent='Waiting for a readable log';
+ if(file)el('out').textContent=review(await file.text());
+};
+el('save').onclick=()=>{
+ const text=['Lagi O.6D · 90be689',el('out').textContent,...Array.from(document.querySelectorAll('select'),(s,i)=>s.value+' · '+checks[i]),el('notes').value].join('\n');
+ const a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob([text],{type:'text/plain'}));
+ a.download='Lagi_O6D_result.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+</script></html>
