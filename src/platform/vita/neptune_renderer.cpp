@@ -735,6 +735,10 @@ static std::size_t g_liveTownStaticVertexCount = 0;
 static std::size_t g_liveTownStaticPolygonCount = 0;
 static std::size_t g_liveTownStaticLightStateCount = 0;
 static bool g_liveTownStaticRebuilt = true;
+#if LAGI_NATIVE_COARSE_AUDIT
+// Count rebuilds even on the 119 publications between diagnostics.
+static std::uint64_t g_coarseStaticEpoch=0;
+#endif
 // Exact CPU prefix kept at the same vertex offsets in this scene build.
 static std::size_t g_liveTownRetainedPrefixVertices = 0;
 static bool g_liveTownMappedStaticPrefixValid = false;
@@ -9942,6 +9946,9 @@ static bool buildNativeSceneFrame()
     };
 #endif
     if (g_liveTownStaticRebuilt) {
+#if LAGI_NATIVE_COARSE_AUDIT
+        ++g_coarseStaticEpoch;
+#endif
         // Corner-bit comparison validates shades even when a new polygon
         // occupies an existing mapped slot. Storage replacement resets it.
         std::size_t resumeStatic=0, vertexEnd=0, polygonEnd=0, lightEnd=0;

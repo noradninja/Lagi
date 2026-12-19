@@ -56,6 +56,7 @@ unsigned g_liveTownStaticPolygonCount=1,g_sceneGameMode=2,g_nativeOcclusionPubli
 enum class ResidentVdp1Model {LiveTown};
 auto g_residentVdp1Model=ResidentVdp1Model::LiveTown;
 bool g_vdp1TexturedReady=true;
+std::uint64_t g_coarseStaticEpoch=1;
 std::vector<unsigned> g_groundEffectBiasPolygons(3),g_nativeOcclusionMask={0,2,2};
 struct Light {int additionalPointParams=0,additionalPointView=0,modelBasis=0;lagi::AdditionalModelLight additionalLight;};
 std::vector<Light> g_liveTownLightStates(1);
@@ -97,6 +98,11 @@ int main(){
     rect(2,.2f,.8f);g_groundEffectBiasPolygons[2]=1;
     sampleCoarseModels(m);assert(g_coarse.mixed==1 && !g_coarse.hidden);
     g_groundEffectBiasPolygons[2]=0;
+    m.m[0]=.99f;sampleCoarseModels(m);assert(g_coarse.sourceHit && !g_coarse.hit);
+    g_vdp1GpuTextures[0].opaque=false;sampleCoarseModels(m);
+    assert(!g_coarse.hit && !g_coarse.sources && !g_coarse.hidden);
+    g_vdp1GpuTextures[0].opaque=true;sampleCoarseModels(m);assert(!g_coarse.hit && g_coarse.hidden);
+    g_coarseStaticEpoch+=2; // Rebuilds between samples.
     rect(0,.8f,.9f);sampleCoarseModels(m);assert(!g_coarse.hit && !g_coarse.hidden);
     g_sceneSubmissionPolygonPrefix=2;sampleCoarseModels(m);assert(!g_coarse.ready);
 }

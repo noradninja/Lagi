@@ -1,7 +1,7 @@
 // Sampled before Gouraud visibility. All indices are physical quad slots.
 // Final opaque coverage is a diagnostic upper bound, never a draw predicate.
 struct CoarseSample {
-    bool ready=false,hit=false;
+    bool ready=false,hit=false,sourceHit=false;
     std::uint64_t publication=0;
     std::vector<std::uint8_t> mask;
     unsigned sources=0,selected=0,written=0,cells=0,models=0,mixed=0,
@@ -46,13 +46,17 @@ static void sampleCoarseModels(const ViewerMat4& wvp) {
         return t.opaque && !t.mesh && t.data && t.width && t.height && t.cmdPmod==pm;
     };
     static std::vector<std::size_t> dynamicRanges,statics;
-    static std::vector<std::uint32_t> key,previous;
-    key.clear();statics.clear();dynamicRanges.clear();
-    const auto word=[](float f) {
-        std::uint32_t u;std::memcpy(&u,&f,sizeof(u));key.push_back(u);
-    };
-    for(float value:wvp.m)word(value);
-    key.push_back(unsigned(g_sceneGameMode));
+    // The static prefix is retained by buildNativeSceneFrame. A rebuild
+    // changes its epoch even if a later sample sees the same camera again.
+    // Revalidate the exact membership mask because binding and opacity may
+    // change independently of the positions. Never cache producer indices.
+    static std::vector<std::uint8_t> members,previous;
+    static std::uint64_t epoch=0;
+    static unsigned scene=0;
+    static std::array<float,16> camera{};
+    if(g_liveTownStaticPolygonCount>*g_sceneSubmissionPolygonPrefix)return;
+    members.assign(g_liveTownStaticPolygonCount,0);
+    dynamicRanges.clear();
     const auto prefix=*g_sceneSubmissionPolygonPrefix;
     for(std::size_t i=0;i<g_sceneSubmissionRanges.size();++i) {
         const auto& r=g_sceneSubmissionRanges[i];
@@ -68,18 +72,19 @@ static void sampleCoarseModels(const ViewerMat4& wvp) {
             if(complete)dynamicRanges.push_back(i);
             else ++a.mixed;
         } else if(!state.dynamic && r.first+r.count<=g_liveTownStaticPolygonCount) {
-            for(auto p=r.first;p<r.first+r.count;++p)if(opaque(p)) {
-                statics.push_back(p);
-                key.push_back(unsigned(p));
-                const auto* v=g_sceneCpuMesh.vertices.data()+6*p;
-                for(unsigned k:{0u,1u,2u,5u}){word(v[k].x);word(v[k].y);word(v[k].z);}
-            }
+            for(auto p=r.first;p<r.first+r.count;++p)members[p]=opaque(p);
         }
     }
-    a.sources=unsigned(statics.size());
     static Grid grid;
     static bool valid=false;
-    a.hit=valid && previous==key;
+    a.sourceHit=valid && epoch==g_coarseStaticEpoch && scene==unsigned(g_sceneGameMode) &&
+        members==previous;
+    if(!a.sourceHit) {
+        statics.clear();
+        for(std::size_t p=0;p<members.size();++p)if(members[p])statics.push_back(p);
+    }
+    a.sources=unsigned(statics.size());
+    a.hit=a.sourceHit && std::memcmp(camera.data(),wvp.m,16*sizeof(float))==0;
     if(a.hit)grid.restartQueries();
     else {
         valid=false;
@@ -117,7 +122,10 @@ static void sampleCoarseModels(const ViewerMat4& wvp) {
         if(grid.exhausted())return;
         grid.buildHierarchy();
         a.cells=grid.coveredCells();
-        previous=key;valid=true;
+        if(!a.sourceHit)previous=members;
+        epoch=g_coarseStaticEpoch;scene=unsigned(g_sceneGameMode);
+        std::memcpy(camera.data(),wvp.m,16*sizeof(float));
+        valid=true;
     }
     const auto built=sceKernelGetProcessTimeWide();
     for(auto i:dynamicRanges) {
@@ -231,8 +239,8 @@ static void reportCoarseModels(bool stateMatches,unsigned runs) {
         const auto& s=g_nativeModelWorkSlots[p];
         requests+=s.requests;misses+=s.requests-s.hits;
     }
-    logging::writef("[NativeCoarse] publication=%llu cacheHit=%u sources=%u selected=%u written=%u cells=%u models=%u mixed=%u clipped=%u tests=%u hiddenModels=%u quads=%u requests=%u misses=%u fullRuns=%u coarseOnly=%u buildUs=%u queryUs=%u applied=0\n",
-        static_cast<unsigned long long>(a.publication),unsigned(a.hit),a.sources,a.selected,a.written,
+    logging::writef("[NativeCoarse] publication=%llu cacheHit=%u sourceHit=%u sources=%u selected=%u written=%u cells=%u models=%u mixed=%u clipped=%u tests=%u hiddenModels=%u quads=%u requests=%u misses=%u fullRuns=%u coarseOnly=%u buildUs=%u queryUs=%u applied=0\n",
+        static_cast<unsigned long long>(a.publication),unsigned(a.hit),unsigned(a.sourceHit),a.sources,a.selected,a.written,
         a.cells,a.models,a.mixed,a.clipped,a.queries,a.hidden,quads,requests,misses,runs,extra,a.buildUs,a.queryUs);
     if(!extra)measureCoarsePrimary(a,requests);
 }
