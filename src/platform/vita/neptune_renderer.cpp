@@ -215,7 +215,9 @@ namespace lagi::platform::renderer {
 extern "C" {
 extern const unsigned char _binary_lagi_color_v_gxp_start[];
 #if LAGI_NATIVE_GPU_LIGHTING_AUDIT
-extern const unsigned char _binary_lagi_native_corner_v_gxp_start[];
+extern const unsigned char _binary_lagi_native_corner_0_v_gxp_start[];
+extern const unsigned char _binary_lagi_native_corner_1_v_gxp_start[];
+extern const unsigned char _binary_lagi_native_corner_2_v_gxp_start[];
 #endif
 extern const unsigned char _binary_lagi_color_f_gxp_start[];
 extern const unsigned char _binary_lagi_color_mesh_f_gxp_start[];
@@ -3256,7 +3258,7 @@ bool init()
     logging::writef("[NativeIndexedStart] version=1 passes=9 applied=0\n");
 #endif
 #if LAGI_NATIVE_GPU_LIGHTING_AUDIT
-    logging::writef("[GpuLightStart] version=1 interval=60 exactQuad=1\n");
+    logging::writef("[GpuLightStart] version=2 interval=60 exactQuad=1 correctedRoot=1\n");
 #endif
     logging::writef("[NativeLightingCandidates] modelWork=%u exactQuotient=%u neonRotate=%u neonShadeGrid=%u\n",
         unsigned(LAGI_NATIVE_MODEL_WORK_AUDIT),unsigned(LAGI_NATIVE_POINT_EXACT_QUOTIENT),

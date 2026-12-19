@@ -13,8 +13,8 @@ static void prepareGpuCorners() {
     }
     if(!a.attempted) {
         a.ready=a.init();
-        logging::writef("[GpuLightProbe] result=%s stage=%s rc=%08x triangle=%u controls=%u stride=%u capacity=%u\n",
-            a.ready?"PASS":"FAIL",a.stage,unsigned(a.rc),unsigned(a.triangle),glight::controls,
+        logging::writef("[GpuLightProbe] result=%s stage=%s rc=%08x triangle=%u pointSize=%u controls=%u stride=%u capacity=%u\n",
+            a.ready?"PASS":"FAIL",a.stage,unsigned(a.rc),unsigned(a.triangle),a.pointSize,glight::controls,
             unsigned(sizeof(glight::Vertex)),glight::capacity);
         if(!a.ready)a.release();
         a.attempted=true;

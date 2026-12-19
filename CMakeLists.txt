@@ -241,17 +241,22 @@ option(LAGI_NATIVE_OCCLUSION_AUDIT "Estimate hidden native geometry without modi
 option(LAGI_NATIVE_OCCLUSION_FAST_AUDIT "Use shared clip targets, block raster and retained static audit coverage" OFF)
 option(LAGI_NATIVE_GPU_LIGHTING_AUDIT "Compare original-corner GXM lighting against live RGB555" OFF)
 if(LAGI_NATIVE_GPU_LIGHTING_AUDIT)
- set(LAGI_GPU_CORNER_OBJ "${CMAKE_CURRENT_BINARY_DIR}/lagi_native_corner_v_gxp.o")
- add_custom_command(
-  OUTPUT "${LAGI_GPU_CORNER_OBJ}"
-  BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/lagi_native_corner_v.gxp"
-  COMMAND "${PSP2CGC_EXECUTABLE}" -profile sce_vp_psp2
-   "${CMAKE_CURRENT_SOURCE_DIR}/shaders/native_corner_light_v.cg" -Wperf -O3 -o lagi_native_corner_v.gxp
-  COMMAND "${CMAKE_OBJCOPY}" -I binary -O elf32-littlearm -B arm
-   lagi_native_corner_v.gxp "${LAGI_GPU_CORNER_OBJ}"
-  WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
-  DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/native_corner_light_v.cg"
-  VERBATIM)
+ set(LAGI_GPU_CORNER_OBJ "")
+ foreach(size IN ITEMS 1 2 0)
+  set(stem "lagi_native_corner_${size}_v")
+  set(obj "${CMAKE_CURRENT_BINARY_DIR}/${stem}_gxp.o")
+  list(APPEND LAGI_GPU_CORNER_OBJ "${obj}")
+  add_custom_command(
+   OUTPUT "${obj}"
+   BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/${stem}.gxp"
+   COMMAND "${PSP2CGC_EXECUTABLE}" -profile sce_vp_psp2
+    "${CMAKE_CURRENT_SOURCE_DIR}/shaders/native_corner_light_v.cg"
+    -DLAGI_CORNER_POINT_SIZE=${size} -Wperf -O3 -o "${stem}.gxp"
+   COMMAND "${CMAKE_OBJCOPY}" -I binary -O elf32-littlearm -B arm "${stem}.gxp" "${obj}"
+   WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+   DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/native_corner_light_v.cg"
+   VERBATIM)
+ endforeach()
 endif()
 option(LAGI_NATIVE_INDEXED_LIGHTING_AUDIT "Benchmark exact position-indexed lighting in scratch buffers" OFF)
 option(LAGI_NATIVE_COARSE_AUDIT "Sample early model bounds and paired primary lighting cost" OFF)

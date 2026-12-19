@@ -22,13 +22,15 @@ int main(){
     static_assert(capacity*3<=65535);
     std::vector<Vertex> stream(capacity*3);
     std::vector<std::uint32_t> pixels(width*height);
-    for(bool triangle:{false,true})for(unsigned i=0;i<capacity;++i){
+    for(unsigned size:{0u,1u,2u})for(unsigned i=0;i<capacity;++i){
+        const bool triangle=!size;
         const auto v=control(i%controls);
-        place(stream.data(),i,v,triangle);
+        place(stream.data(),i,v,triangle,size);
         const auto& a=stream[i*(triangle?3:1)];
         const auto x=unsigned((a.target[0]+1)*width/2);
         const auto y=unsigned((1-a.target[1])*height/2);
-        assert(y*width+x==offset(i) && x+1<width && y+1<height);
+        const unsigned shift=size==2?1:0;
+        assert((y-shift)*width+x-shift==offset(i) && x<width && y<height);
         if(triangle) {
             assert(stream[i*3+1].target[0]-a.target[0]==4.f/width);
             assert(a.target[1]-stream[i*3+2].target[1]==4.f/height);

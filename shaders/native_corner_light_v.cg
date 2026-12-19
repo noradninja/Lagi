@@ -14,9 +14,15 @@ void main(
     float4 aColumn1,
     float4 aColumn2,
     float4 out vPosition : POSITION,
+#if LAGI_CORNER_POINT_SIZE
+    float out vSize : PSIZE,
+#endif
     float4 out vColor : COLOR)
 {
     vPosition = float4(aTarget.xy, 0.5f, 1.0f);
+#if LAGI_CORNER_POINT_SIZE
+    vSize = float(LAGI_CORNER_POINT_SIZE);
+#endif
     float3 rgb = float3(aDelta.w, aNormal.w, aDirection.w);
     float direct = max(0.0f, floor(dot(aNormal.xyz, aDirection.xyz) / 65536.0f));
     float3 accum = aBase + direct * rgb;

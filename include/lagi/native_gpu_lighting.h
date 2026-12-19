@@ -15,14 +15,14 @@ constexpr unsigned offset(unsigned i){return (i/128)*2*width+(i%128)*2;}
 
 // The upper left pixel center is interior to the triangle and coincides
 // with the point center. Each 2x2 cell belongs to just one original corner.
-inline void place(Vertex* stream,unsigned slot,const Vertex& v,bool triangle) {
+inline void place(Vertex* stream,unsigned slot,const Vertex& v,bool triangle,unsigned pointSize=1) {
     unsigned count=triangle?3:1;
     const unsigned p=offset(slot);
     for(unsigned k=0;k<count;++k){
         auto& dst=stream[count*slot+k];
         dst=v;
-        const float x=float(p%width)+(triangle?(k==1?2.f:0.f):0.5f);
-        const float y=float(p/width)+(triangle?(k==2?2.f:0.f):0.5f);
+        const float x=float(p%width)+(triangle?(k==1?2.f:0.f):0.5f*pointSize);
+        const float y=float(p/width)+(triangle?(k==2?2.f:0.f):0.5f*pointSize);
         dst.target[0]=2.f*x/width-1.f;
         dst.target[1]=1.f-2.f*y/height;
     }

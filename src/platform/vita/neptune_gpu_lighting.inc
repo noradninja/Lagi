@@ -10,6 +10,7 @@ struct GpuCornerAudit {
     bool registered=false,attempted=false,ready=false,triangle=false,pending=false;
     SceUID vuid=-1,iuid=-1,cuid=-1;
     void *vertices=nullptr,*indices=nullptr,*color=nullptr;
+    unsigned pointSize=1;
     unsigned count=0,eligible=0,unsupported=0,overflow=0,packUs=0,submitUs=0,waitUs=0;
     unsigned long long publication=0;
     std::vector<std::size_t> polygons;
@@ -28,7 +29,7 @@ struct GpuCornerAudit {
         *this={};
     }
     void put(const glight::Vertex& v) {
-        glight::place(static_cast<glight::Vertex*>(vertices),count++,v,triangle);
+        glight::place(static_cast<glight::Vertex*>(vertices),count++,v,triangle,pointSize);
     }
     void reset() {
         polygons.clear();
@@ -55,8 +56,8 @@ struct GpuCornerAudit {
         const auto mode=triangle?SCE_GXM_POLYGON_MODE_TRIANGLE_FILL:SCE_GXM_POLYGON_MODE_POINT;
         sceGxmSetFrontPolygonMode(ctx,mode);
         sceGxmSetBackPolygonMode(ctx,mode);
-        sceGxmSetFrontPointLineWidth(ctx,1);
-        sceGxmSetBackPointLineWidth(ctx,1);
+        sceGxmSetFrontPointLineWidth(ctx,triangle?1:pointSize);
+        sceGxmSetBackPointLineWidth(ctx,triangle?1:pointSize);
         sceGxmSetFrontDepthFunc(ctx,SCE_GXM_DEPTH_FUNC_ALWAYS);
         sceGxmSetBackDepthFunc(ctx,SCE_GXM_DEPTH_FUNC_ALWAYS);
         sceGxmSetFrontDepthWriteEnable(ctx,SCE_GXM_DEPTH_WRITE_DISABLED);
@@ -76,6 +77,8 @@ struct GpuCornerAudit {
         sceGxmSetBackDepthFunc(ctx,SCE_GXM_DEPTH_FUNC_LESS_EQUAL);
         sceGxmSetFrontDepthWriteEnable(ctx,SCE_GXM_DEPTH_WRITE_ENABLED);
         sceGxmSetBackDepthWriteEnable(ctx,SCE_GXM_DEPTH_WRITE_ENABLED);
+        sceGxmSetFrontPointLineWidth(ctx,1);
+        sceGxmSetBackPointLineWidth(ctx,1);
         const int end=sceGxmEndScene(ctx,nullptr,nullptr);
         const auto wait=sceKernelGetProcessTimeWide();
         sceGxmFinish(ctx);
@@ -98,8 +101,23 @@ struct GpuCornerAudit {
         return true;
     }
     bool init() {
+        for(const unsigned size:{1u,2u,0u}){
+            pointSize=size;
+            triangle=!size;
+            const bool ok=tryCoverage();
+            logging::writef("[GpuLightCoverage] size=%u result=%s stage=%s rc=%08x\n",
+                size,ok?"PASS":"FAIL",stage,unsigned(rc));
+            if(ok)return true;
+            if(!size || !std::strcmp(stage,"end") || !std::strcmp(stage,"begin"))return false;
+            release();
+        }
+        return false;
+    }
+    bool tryCoverage() {
         auto* patch=g_probeShaderPatcher;
-        const auto* program=reinterpret_cast<const SceGxmProgram*>(_binary_lagi_native_corner_v_gxp_start);
+        const auto* program=reinterpret_cast<const SceGxmProgram*>(
+            triangle?_binary_lagi_native_corner_0_v_gxp_start:
+            pointSize==1?_binary_lagi_native_corner_1_v_gxp_start:_binary_lagi_native_corner_2_v_gxp_start);
         stage="check";
         if((rc=sceGxmProgramCheck(program))<0)return false;
         stage="register";
@@ -140,13 +158,6 @@ struct GpuCornerAudit {
         rp.multisampleMode=SCE_GXM_MULTISAMPLE_NONE;rp.driverMemBlock=-1;
         stage="target";
         if((rc=sceGxmCreateRenderTarget(&rp,&target))<0)return false;
-        reset();
-        if(draw())return true;
-        if(std::strcmp(stage,"controls") && std::strcmp(stage,"draw"))return false;
-        // Same vertex program, coverage fallback only. Count every copy.
-        triangle=true;
-        stage="fallbackAllocation";
-        if(!allocateStream())return false;
         reset();
         return draw();
     }
