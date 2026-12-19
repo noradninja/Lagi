@@ -28,10 +28,15 @@ unsigned sceKernelGetProcessTimeWide(){static unsigned t;return ++t;}
 int viewerRenderWidth(){return 960;}
 int viewerRenderHeight(){return 544;}
 struct Range {unsigned first,count,azelOrder;};
+struct Vertex {float x,y,z;};
+struct Local {std::vector<Vertex> vertices;};
 struct Source {
+    std::uint64_t modelGeneration=0;
+    int adaptedModelIndex=0;
     struct State {
         bool hasModelMatrix=true,billboard=false;
         int localCoordinatesX=176,localCoordinatesY=112,animatedColorCount=0;
+        std::int32_t modelMatrix[12]={65536,0,0,0,0,65536,0,0,0,0,65536,0};
         bool dynamic=false;
     } state;
     bool nativeTownShadow=false;
@@ -39,9 +44,11 @@ struct Source {
 namespace azel_bridge {
 
 auto& published_submissions(){static std::vector<Source> s(2);return s;}
+Local local;
+struct Published {const Local* model;};
+Published published_geometry_resource(unsigned,std::uint64_t g){return {g?&local:nullptr};}
 unsigned published_frame_number(){return 120;}
 }
-struct Vertex {float x,y,z;};
 struct Record {unsigned cmdPmod=0,lightingControl=256,lightingCount=1;};
 struct Mesh {
     std::vector<Record> polygonRecords=std::vector<Record>(3);
@@ -104,5 +111,15 @@ int main(){
     g_vdp1GpuTextures[0].opaque=true;sampleCoarseModels(m);assert(!g_coarse.hit && g_coarse.hidden);
     g_coarseStaticEpoch+=2; // Rebuilds between samples.
     rect(0,.8f,.9f);sampleCoarseModels(m);assert(!g_coarse.hit && !g_coarse.hidden);
+    auto& sub=azel_bridge::published_submissions()[1];
+    sub.modelGeneration=7;
+    auto& local=azel_bridge::local.vertices;
+    local.assign(g_sceneCpuMesh.vertices.begin()+6,g_sceneCpuMesh.vertices.end());
+    sampleCoarseModels(m);assert(g_coarse.localBuilds==1 && !g_coarse.boundsErrors);
+    sampleCoarseModels(m);assert(g_coarse.localHits==1 && !g_coarse.boundsErrors);
+    g_sceneCpuMesh.vertices[6].x=1;
+    sampleCoarseModels(m);assert(g_coarse.boundsErrors==1 && !g_coarse.mask[1]);
+    sub.modelGeneration+=512;local[0].x=1;
+    sampleCoarseModels(m);assert(g_coarse.localBuilds==1 && !g_coarse.boundsErrors);
     g_sceneSubmissionPolygonPrefix=2;sampleCoarseModels(m);assert(!g_coarse.ready);
 }

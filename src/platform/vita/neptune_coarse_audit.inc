@@ -4,6 +4,7 @@ struct CoarseSample {
     bool ready=false,hit=false,sourceHit=false;
     std::uint64_t publication=0;
     std::vector<std::uint8_t> mask;
+    unsigned localHits=0,localBuilds=0,fallback=0,boundsErrors=0,verifyUs=0;
     unsigned sources=0,selected=0,written=0,cells=0,models=0,mixed=0,
         clipped=0,queries=0,hidden=0,buildUs=0,queryUs=0;
 };
@@ -128,12 +129,38 @@ static void sampleCoarseModels(const ViewerMat4& wvp) {
         valid=true;
     }
     const auto built=sceKernelGetProcessTimeWide();
+    // Generations identify immutable adapted snapshots, never actor IDs.
+    // Direct mapping bounds memory. A collision only rebuilds a local box.
+    struct Entry {std::uint64_t generation=0;Box local;};
+    static std::array<Entry,512> cache;
+    static std::vector<std::pair<std::size_t,Box>> checks;
+    checks.clear();
+    a.localHits=a.localBuilds=a.fallback=a.boundsErrors=0;
     for(auto i:dynamicRanges) {
         const auto& r=g_sceneSubmissionRanges[i];
         Box box;
-        for(auto p=r.first;p<r.first+r.count;++p) {
-            const auto* v=g_sceneCpuMesh.vertices.data()+6*p;
-            for(unsigned k:{0u,1u,2u,5u})box.add(v[k].x,v[k].y,v[k].z);
+        const auto& sub=subs[r.azelOrder];
+        const auto generation=sub.modelGeneration;
+        const auto resource=azel_bridge::published_geometry_resource(
+            std::uint32_t(sub.adaptedModelIndex),generation);
+        const auto* model=resource.model;
+        // Six-quad ground patches can receive a separate height correction.
+        // Keep them on the actual assembled vertices, as with unversioned data.
+        if(generation && model && r.count!=6 && model->vertices.size()==6*r.count) {
+            auto& e=cache[generation%cache.size()];
+            if(e.generation!=generation) {
+                e={};e.generation=generation;
+                for(const auto& v:model->vertices)e.local.add(v.x,v.y,v.z);
+                ++a.localBuilds;
+            } else ++a.localHits;
+            box=e.local.world(sub.state.modelMatrix);
+            checks.emplace_back(i,box);
+        } else {
+            ++a.fallback;
+            for(auto p=r.first;p<r.first+r.count;++p) {
+                const auto* v=g_sceneCpuMesh.vertices.data()+6*p;
+                for(unsigned k:{0u,1u,2u,5u})box.add(v[k].x,v[k].y,v[k].z);
+            }
         }
         neptune::OcclusionQuad bounds{};
         if(!box.project(wvp.m,bounds)){++a.clipped;continue;}
@@ -144,7 +171,18 @@ static void sampleCoarseModels(const ViewerMat4& wvp) {
     }
     a.buildUs=unsigned(built-start);
     a.queryUs=unsigned(sceKernelGetProcessTimeWide()-built);
+    // Diagnostic cross-check only. Exclude this second walk from queryUs.
+    const auto verify=sceKernelGetProcessTimeWide();
+    for(const auto& check:checks) {
+        const auto& range=g_sceneSubmissionRanges[check.first];
+        for(auto j=6*range.first;j<6*(range.first+range.count);++j) {
+            const auto& v=g_sceneCpuMesh.vertices[j];
+            if(!check.second.contains(v.x,v.y,v.z)){++a.boundsErrors;break;}
+        }
+    }
+    a.verifyUs=unsigned(sceKernelGetProcessTimeWide()-verify);
     a.ready=!grid.exhausted();
+    if(a.boundsErrors)std::fill(a.mask.begin(),a.mask.end(),0);
 }
 // First and last measured passes are the same variant. Both variants
 // occupy the same mean slot. Each gets a warm-up outside the timed pairs.
@@ -239,8 +277,8 @@ static void reportCoarseModels(bool stateMatches,unsigned runs) {
         const auto& s=g_nativeModelWorkSlots[p];
         requests+=s.requests;misses+=s.requests-s.hits;
     }
-    logging::writef("[NativeCoarse] publication=%llu cacheHit=%u sourceHit=%u sources=%u selected=%u written=%u cells=%u models=%u mixed=%u clipped=%u tests=%u hiddenModels=%u quads=%u requests=%u misses=%u fullRuns=%u coarseOnly=%u buildUs=%u queryUs=%u applied=0\n",
-        static_cast<unsigned long long>(a.publication),unsigned(a.hit),unsigned(a.sourceHit),a.sources,a.selected,a.written,
+    logging::writef("[NativeCoarse] publication=%llu cacheHit=%u localHits=%u localBuilds=%u fallback=%u boundsErrors=%u verifyUs=%u sourceHit=%u sources=%u selected=%u written=%u cells=%u models=%u mixed=%u clipped=%u tests=%u hiddenModels=%u quads=%u requests=%u misses=%u fullRuns=%u coarseOnly=%u buildUs=%u queryUs=%u applied=0\n",
+        static_cast<unsigned long long>(a.publication),unsigned(a.hit),a.localHits,a.localBuilds,a.fallback,a.boundsErrors,a.verifyUs,unsigned(a.sourceHit),a.sources,a.selected,a.written,
         a.cells,a.models,a.mixed,a.clipped,a.queries,a.hidden,quads,requests,misses,runs,extra,a.buildUs,a.queryUs);
-    if(!extra)measureCoarsePrimary(a,requests);
+    if(!extra && !a.boundsErrors)measureCoarsePrimary(a,requests);
 }

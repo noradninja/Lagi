@@ -17,6 +17,20 @@ int main() {
         const double u=(.5+.5*x/w)*Grid::width,v=(.5-.5*y/w)*Grid::height;
         assert(u>=q[0].x && u<=q[8].x && v>=q[0].y && v<=q[8].y && z/w>=q[0].z);
     }
+    for(int n=0;n<256;++n) {
+        std::int32_t transform[12];
+        for(auto& item:transform)item=std::int32_t(rng()%262145)-131072;
+        const auto world=b.world(transform);
+        for(int i=0;i<8;++i) {
+            float xyz[3]{};
+            for(int j=0;j<3;++j) {
+                for(int k=0;k<3;++k)
+                    xyz[j]+=(i&(1<<k)?b.hi:b.lo)[k]*(transform[j*4+k]/65536.f);
+                xyz[j]+=transform[4*j+3]/65536.f;
+            }
+            assert(world.contains(xyz[0],xyz[1],xyz[2]));
+        }
+    }
     Grid grid;grid.clear();
     OcclusionQuad cover{};
     for(int i=0;i<9;++i)cover[i]={20.+40*(i%3),8.+26*(i/3),.2};

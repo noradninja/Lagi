@@ -15,6 +15,29 @@ struct Box {
         }
         initialized=true;
     }
+    // Transform the two extremal corners for each world axis. Under an
+    // affine transform this encloses all eight corners, including mirrors.
+    // Keep the arithmetic order and 16.16 conversion of appendSceneModel.
+    Box world(const std::int32_t* matrix) const {
+        Box out;
+        if(!valid || !initialized)return out;
+        for(int row=0;row<3;++row) {
+            float m[4];
+            for(int k=0;k<4;++k)m[k]=float(matrix[4*row+k])*(1.f/65536.f);
+            const auto extreme=[&](bool upper) {
+                const auto v=[&](int k){return (upper!=(m[k]<0)?hi:lo)[k];};
+                return v(0)*m[0]+v(1)*m[1]+v(2)*m[2]+m[3];
+            };
+            out.lo[row]=extreme(false);out.hi[row]=extreme(true);
+            if(!std::isfinite(out.lo[row]) || !std::isfinite(out.hi[row]))out.valid=false;
+        }
+        out.initialized=true;
+        return out;
+    }
+    bool contains(float x,float y,float z) const {
+        return initialized && valid && x>=lo[0] && x<=hi[0] && y>=lo[1] &&
+            y<=hi[1] && z>=lo[2] && z<=hi[2];
+    }
     // A positive denominator over the entire box puts every projected
     // interior point inside the hull of its eight projected corners.
     // Use the nearest depth for the entire enclosing rectangle.
