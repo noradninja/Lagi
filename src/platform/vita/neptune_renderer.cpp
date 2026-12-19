@@ -20890,7 +20890,7 @@ static void traverseTownLighting(azel::SaturnGouraud555Quad* colors,
     // frame-invariant even though each corner has a different point delta.
 #if LAGI_NATIVE_FRAME_CORNER_CACHE
     static lagi::NativeFrameCornerCache primaryCache;
-    primaryCache.beginFrame(g_liveTownLightStates.size());
+    if constexpr(!collect)primaryCache.beginFrame(g_liveTownLightStates.size());
 #elif LAGI_NATIVE_PRIMARY_CORNER_CACHE
     static lagi::NativePrimaryCornerCache primaryCache;
     primaryCache.beginFrame(g_liveTownLightStates.size());
@@ -21141,6 +21141,18 @@ static void traverseTownLighting(azel::SaturnGouraud555Quad* colors,
             } else {
                 lagi::accumulate_additional_model_light(light.additionalLight,lighting.normal,accum);
             }
+#if LAGI_NATIVE_GPU_LIGHTING_AUDIT
+            // Count an actual five-bit change before any laser terms.
+            // Only quads submitted to GXM enter the comparison totals.
+            if constexpr(!replay)if(g_gpuCorners.pending){
+                for(unsigned k=0;k<3;++k){
+                    if((std::clamp(beforePoint[k],0,0x1F00)>>8)==
+                       (std::clamp(accum[k],0,0x1F00)>>8))continue;
+                    ++g_gpuCorners.changed[p];
+                    break;
+                }
+            }
+#endif
             // A maximum of four extra native point contributions, per model,
             // before the already-existing single RGB555 quantization.
             const bool traceLaserCoverage=!replay && light.transientLaserLightCount &&

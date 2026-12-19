@@ -13,6 +13,7 @@ struct GpuCornerAudit {
     unsigned count=0,eligible=0,unsupported=0,overflow=0,packUs=0,submitUs=0,waitUs=0;
     unsigned long long publication=0;
     std::vector<std::size_t> polygons;
+    std::vector<std::uint8_t> changed;
     int rc=0;
     const char* stage="init";
 

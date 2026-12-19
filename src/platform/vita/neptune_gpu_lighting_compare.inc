@@ -22,6 +22,7 @@ static void prepareGpuCorners() {
     if(!a.ready)return;
     const auto t=sceKernelGetProcessTimeWide();
     a.reset();
+    a.changed.assign(n,0);
     a.publication=publication;
     TownLightingMetrics metrics;
     traverseTownLighting<true,true>(nullptr,nullptr,metrics);
@@ -50,12 +51,14 @@ static void compareGpuCorners() {
     const auto t=sceKernelGetProcessTimeWide();
     const auto* data=static_cast<const volatile std::uint32_t*>(a.color);
     unsigned applied=0,missing=0,corners=0,channels=0,peak=0,first=0;
-    unsigned index=glight::controls;
+    unsigned index=glight::controls,lit=0,litApplied=0;
     for(const auto p:a.polygons) {
         auto& live=g_sceneCpuMesh.gouraud555[p];
         azel::SaturnGouraud555Quad output{};
         const auto result=glight::compareQuad(data,index,live,output);
+        lit+=a.changed[p];
         if(result.exact()){
+            litApplied+=a.changed[p];
             live=output;
             ++applied;
         } else {
@@ -71,10 +74,10 @@ static void compareGpuCorners() {
     const unsigned tested=unsigned(a.polygons.size());
     logging::writef("[GpuLight] publication=%llu scene=%u triangle=%u tests=%u eligible=%u tested=%u "
         "applied=%u fallback=%u unsupported=%u overflow=%u missing=%u corners=%u channels=%u peak=%u "
-        "cpuUs=%u packUs=%u submitUs=%u waitUs=%u verifyUs=%u bytes=%u\n",
+        "lit=%u litApplied=%u cpuUs=%u packUs=%u submitUs=%u waitUs=%u verifyUs=%u bytes=%u\n",
         a.publication,unsigned(g_sceneGameMode),unsigned(a.triangle),g_profilePrimaryCornerTests,
         a.eligible,tested,applied,tested-applied,a.unsupported,a.overflow,missing,corners,channels,peak,
-        g_profileLightingUs,a.packUs,a.submitUs,a.waitUs,verifyUs,
+        lit,litApplied,g_profileLightingUs,a.packUs,a.submitUs,a.waitUs,verifyUs,
         unsigned(a.count*(a.triangle?3:1)*sizeof(glight::Vertex)));
     // A single failing input per sample is enough to reproduce the shader
     // arithmetic without the disc, including near/range and signed basis.
