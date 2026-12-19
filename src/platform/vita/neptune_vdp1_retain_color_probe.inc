@@ -1,3 +1,7 @@
+#if LAGI_NATIVE_OCCLUSION_FAST_AUDIT
+#include "neptune_raster_probe.inc"
+#endif
+
 // One-shot startup experiment. No live VDP1 banks, texture feedback,
 // scanout, history state, or gameplay. Same format/pitch as history banks.
 
@@ -104,7 +108,13 @@ static void runVdp1RetainedColorProbe(){
             if(check.mismatch){all=false;failure="pixelMismatch";break;}
         }
         passed=all;
+#if LAGI_NATIVE_OCCLUSION_FAST_AUDIT
+        if(passed)runNativeRasterProbe(rt,bank,depth);
+#endif
     }while(false);
+#if LAGI_NATIVE_OCCLUSION_FAST_AUDIT
+    if(!passed)logging::writef("[NativeRasterProbe] result=SKIP reason=retainProbe certified=0 applied=0\n");
+#endif
     // Retire before releasing diagnostic allocations. Main context keeps its
     // original surfaces and ordinary renderer setup; no probe state persists.
     sceGxmFinish(g_probeContext);
