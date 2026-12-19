@@ -23,7 +23,13 @@ void main(
     float squared = dot(aDelta.xyz, aDelta.xyz);
     float dist = floor(squared / 65536.0f);
     bool inner = dist < aTarget.w;
-    float divisor = inner ? floor(sqrt(dist)) : dist;
+    // An estimate just below an integer must not brighten a perfect
+    // square. Check both neighbors against the already floored distance.
+    float root = floor(sqrt(dist));
+    if (root * root > dist) root -= 1.0f;
+    float next = root + 1.0f;
+    if (next * next <= dist) root = next;
+    float divisor = inner ? root : dist;
     float dividend = inner ? 1048576.0f : aTarget.z;
     float factor = floor(dividend / max(1.0f, divisor));
     if (squared > aTarget.z * 65536.0f || divisor < 1.0f)

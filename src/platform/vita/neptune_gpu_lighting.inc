@@ -88,9 +88,9 @@ struct GpuCornerAudit {
         for(unsigned i=0;i<glight::controls;++i) {
             const auto pixel=data[glight::offset(i)];
             for(unsigned k=0;k<3;++k)
-                if(!glight::covered(pixel) || glight::unpack(pixel,k)!=glight::expected[i][k]){
+                if(!glight::covered(pixel) || glight::unpack(pixel,k)!=glight::expected(i)[k]){
                     logging::writef("[GpuLightControl] triangle=%u case=%u pixel=%08x channel=%u expected=%d\n",
-                        unsigned(triangle),i,unsigned(pixel),k,glight::expected[i][k]);
+                        unsigned(triangle),i,unsigned(pixel),k,glight::expected(i)[k]);
                     return false;
                 }
         }

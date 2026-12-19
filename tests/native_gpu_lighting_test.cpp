@@ -36,17 +36,17 @@ int main(){
     }
     for(unsigned i=0;i<controls;++i) {
         auto v=control(i);
-        std::int32_t pos[3]{},params[5]{int(v.delta[0]),0,0,int(v.target[2]),int(v.target[3])};
+        std::int32_t pos[3]{},params[5]{int(v.delta[0]),int(v.delta[1]),int(v.delta[2]),int(v.target[2]),int(v.target[3])};
         lagi::PreparedPointCornerBasis b{};
-        for(int k=0;k<3;++k)b.column[k][k]=int(v.column[k][k]);
-        const std::uint16_t color[3]={768,512,256};
-        const std::int16_t normal[3]={4096,0,0};
+        for(int k=0;k<3;++k)for(int j=0;j<3;++j)b.column[k][j]=int(v.column[k][j]);
+        const std::uint16_t color[3]={std::uint16_t(v.column[2][3]),std::uint16_t(v.column[1][3]),std::uint16_t(v.column[0][3])};
+        const std::int16_t normal[3]={short(v.normal[0]),short(v.normal[1]),short(v.normal[2])};
         lagi::AdditionalModelLight out{};
         int accum[3]{int(v.base[0]),int(v.base[1]),int(v.base[2])};
         if(i==1){accum[0]+=256;accum[1]+=512;accum[2]+=768;}
         if(lagi::evaluate_native_identity_corner(pos,params,color,b,out))
             lagi::accumulate_additional_model_light(out,normal,accum);
-        for(unsigned k=0;k<3;++k)assert(std::clamp(accum[k]>>8,0,31)==expected[i][k]);
+        for(unsigned k=0;k<3;++k)assert(std::clamp(accum[k]>>8,0,31)==expected(i)[k]);
     }
     Light l;Normal n;
     l.additionalLight.color[0]=12;

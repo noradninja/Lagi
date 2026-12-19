@@ -1,11 +1,12 @@
 #pragma once
 #include "lagi/native_point_corner_exact.h"
+#include "lagi/native_gpu_lighting_cases.h"
 #include <cstddef>
 #include <cmath>
 
 namespace lagi::gpu_light {
 constexpr unsigned width=256,height=128,capacity=width*height/4;
-constexpr unsigned controls=8;
+constexpr unsigned synthetic=10,controls=synthetic+captureCount;
 struct Vertex {
     float target[4],delta[4],normal[4],direction[4],base[4],column[3][4];
 };
@@ -105,6 +106,16 @@ inline Vertex control(unsigned i) {
         v.column[k][k]=65536.f;
         v.column[k][3]=float((k+1)*256);
     }
+    if(i>=synthetic){
+        const auto& x=captures[i-synthetic];
+        v.target[2]=float(x.range);v.target[3]=float(x.nearLimit);
+        for(unsigned k=0;k<3;++k){
+            v.delta[k]=float(x.delta[k]);v.normal[k]=float(x.normal[k]);
+            v.base[k]=float(x.base[k]);v.column[k][3]=float(x.point[k]);
+            for(unsigned j=0;j<3;++j)v.column[k][j]=float(x.basis[3*k+j]);
+        }
+        return v;
+    }
     switch(i) {
         case 0:v.delta[0]=0.f;break;
         case 1:v.direction[0]=32.f;v.delta[3]=128.f;v.normal[3]=256.f;v.direction[3]=384.f;break;
@@ -114,10 +125,18 @@ inline Vertex control(unsigned i) {
         case 5:v.delta[0]=-65536.f;v.target[2]=1048576.f;break;
         case 6:v.delta[0]=-65536.f;v.target[2]=1048576.f;v.column[0][0]=-65536.f;break;
         case 7:v.base[0]=-256.f;v.base[1]=7935.f;v.base[2]=9000.f;break;
+        case 8:case 9: // 224 and 899, immediately below the failing squares
+            v.delta[0]=i==8?3839.f:7679.f;v.target[3]=1024.f;
+            for(auto& col:v.column)col[3]=16.f;
+            break;
     }
     return v;
 }
-constexpr int expected[controls][3]={
-    {1,2,3},{2,4,6},{2,4,6},{31,31,31},{1,2,3},{1,2,3},{2,4,6},{0,30,31}
+constexpr int syntheticCodes[synthetic][3]={
+    {1,2,3},{2,4,6},{2,4,6},{31,31,31},{1,2,3},{1,2,3},{2,4,6},{0,30,31},
+    {18,19,20},{17,18,19}
 };
+inline const int* expected(unsigned i){
+    return i<synthetic?syntheticCodes[i]:captures[i-synthetic].cpu;
+}
 } // namespace lagi::gpu_light
