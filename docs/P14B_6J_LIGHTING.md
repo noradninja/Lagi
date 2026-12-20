@@ -38,3 +38,21 @@ position and passes UV and shade through. The split variant changes
 stream placement, not these dependencies. The existing inputs cannot
 recover the four independent, already rounded corner samples at the
 center. Do not introduce nine independent light evaluations.
+
+## J.3 — compile-only direct alternative
+
+Run python tests/native_direct_lighting_probe.py with PSP2CGC set.
+The sce_vp_psp2 -O3 compiler accepts the four-corner formulation
+(3140-byte GXP, 15 named attributes and two uniforms retained).
+It applies the 6H arithmetic before midpoint selection. This proves
+compilation only. No program patch, precision or device timing claim.
+
+For a straightforward interleaved F32 implementation each vertex needs
+43 floats (XYZ, UV, grid coordinate, four delta/normal/base triples).
+Nine vertices require 1548 bytes per quad versus 288 for the current
+32-byte geometry layout. The probe expresses 36 corner evaluations per
+quad before compiler optimizations. Even specializing for the grid
+points needs 4 + 8 + 4 original samples without sharing. A persistent
+normal stream alone leaves new deltas, falloff and per-light uniforms.
+This is a cost model for that layout, not a limit on GXM. Defer a
+live direct variant until shared results can avoid that repetition.
