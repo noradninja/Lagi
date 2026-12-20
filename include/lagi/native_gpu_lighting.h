@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cmath>
 #include <vector>
+#include <cstring>
 
 namespace lagi::gpu_light {
 constexpr unsigned width=256,height=128,capacity=width*height/4;
@@ -247,7 +248,7 @@ struct Batch {
     std::vector<Corner> records;
     std::vector<Span> spans;
     unsigned copies=1;
-    unsigned lastSlot=0;
+    unsigned lastSlot=0,merged=0;
     bool haveSlot=false;
 
     unsigned count()const{return unsigned(records.size())/copies;}
@@ -259,7 +260,7 @@ struct Batch {
     }
     void reset(bool triangle){
         copies=triangle?3:1;
-        records.clear();spans.clear();haveSlot=false;
+        records.clear();spans.clear();haveSlot=false;merged=0;
         records.reserve(capacity*copies);
         spans.reserve(controls+capacity/4);
         for(unsigned n=0;n<controls;++n){
@@ -271,9 +272,12 @@ struct Batch {
         }
     }
     bool same(unsigned slot)const{return haveSlot && lastSlot==slot;}
-    void quad(unsigned slot,const LightBlock& b,const Corner (&c)[4]){
+    void quad(unsigned slot,const LightBlock& b,const Corner (&c)[4],bool combine=false){
         if(!same(slot)){
-            spans.push_back({b,count(),0});
+            // Position identity stays slot-specific. Only the five shader
+            // uniforms may cross a slot boundary, after a full comparison.
+            if(combine && haveSlot && !std::memcmp(&spans.back().light,&b,sizeof(b)))++merged;
+            else spans.push_back({b,count(),0});
             lastSlot=slot;haveSlot=true;
         }
         for(const auto& v:c)append(v);

@@ -262,7 +262,11 @@ struct GpuCornerAudit {
                 ++unsupported;return;
             }
         }
+#if LAGI_NATIVE_GPU_LIGHTING_AB
+        batch.quad(slot,block,inputs,true);
+#else
         batch.quad(slot,block,inputs);
+#endif
         polygons.push_back(p);
     }
 };

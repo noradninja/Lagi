@@ -56,6 +56,29 @@ template<unsigned N> void checkDelta(){
     assert(!cache.hits);
     std::printf("Delta N=%u PASS hits=%u misses=%u\n",N,hits,misses);
 }
+void testUniforms(){
+    Batch b;Corner corners[4]{};
+    for(bool triangles:{false,true}){
+        b.reset(triangles);
+        LightBlock x{};
+        // A live span never combines with a control.
+        b.quad(2,x,corners,true);
+        b.quad(0,x,corners,true);
+        assert(b.spans.size()==controls+1 && b.merged==1 && b.same(0));
+        for(unsigned k=0;k<20;++k){
+            x.words[k]=float(10+k);
+            b.quad(k+1,x,corners,true);
+            assert(b.spans.size()==controls+k+2);
+            const auto v=b.inspect(controls+8+k*4);
+            LightBlock restored;Corner c;
+            splitControl(v,c,restored);
+            assert(!std::memcmp(&restored,&x,sizeof(x)));
+        }
+        assert(b.count()==controls+88 && b.spans[controls].count==8);
+        assert(b.uniformBytes()==80*(controls+21));
+    }
+}
 int main(){
+    testUniforms();
     checkDelta<1>();checkDelta<4096>();
 }

@@ -79,8 +79,8 @@ static void compareGpuCorners() {
     const unsigned verifyUs=unsigned(sceKernelGetProcessTimeWide()-t);
     const unsigned tested=unsigned(a.polygons.size());
 #if LAGI_NATIVE_GPU_LIGHTING_AB
-    logging::writef("[GpuLightPack] publication=%llu gatherUs=%u emitUs=%u requests=%u hits=%u misses=%u\n",
-        a.publication,a.gatherUs,a.emitUs,unsigned(a.requests.size()),a.cache.hits,a.cache.misses);
+    logging::writef("[GpuLightPack] publication=%llu gatherUs=%u emitUs=%u requests=%u hits=%u misses=%u merged=%u\n",
+        a.publication,a.gatherUs,a.emitUs,unsigned(a.requests.size()),a.cache.hits,a.cache.misses,a.batch.merged);
 #endif
     logging::writef("[GpuLight] publication=%llu scene=%u triangle=%u tests=%u eligible=%u tested=%u "
         "applied=%u fallback=%u unsupported=%u overflow=%u missing=%u corners=%u channels=%u peak=%u "
