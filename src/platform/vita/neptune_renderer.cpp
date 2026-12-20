@@ -77,6 +77,9 @@ unsigned char* getVdp1Pointer(unsigned int EA);
 #include "lagi/native_point_corner_exact.h"
 #if LAGI_NATIVE_GPU_LIGHTING_AUDIT
 #include "lagi/native_gpu_lighting.h"
+#if LAGI_NATIVE_GPU_LIGHTING_AB
+#include "lagi/native_gpu_lighting_ab.h"
+#endif
 #endif
 #endif
 #if LAGI_NATIVE_FRAME_CORNER_CACHE

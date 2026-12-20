@@ -145,20 +145,27 @@ inline bool prepareBlock(LightBlock& b,const State& l,const PreparedPointCornerB
     return true;
 }
 
+template<class Authored>
+inline void prepareMaterial(Corner& c,const Authored& src,unsigned mode,const std::int16_t* falloff) {
+    c.pad=0;
+    for(unsigned k=0;k<3;++k){
+        c.normal[k]=src.normal[k];
+        c.base[k]=float(int(falloff[k])+((mode==2 && src.hasColor)?int(std::int16_t(src.color[k])):0));
+    }
+}
+
 template<class State,class Authored>
 inline bool prepareCorner(Corner& c,const State& l,const Authored& src,unsigned mode,
     const std::int16_t* falloff,const float xyz[3]) {
     for(unsigned k=0;k<3;++k)if(!std::isfinite(xyz[k]))return false;
     std::int32_t pos[3];
     native_corner_view_position(xyz,l.additionalPointView,pos);
-    c.pad=0;
     for(unsigned k=0;k<3;++k){
         const auto d=std::int64_t(l.additionalPointParams[k])-pos[k];
         if(d< -16777216 || d>16777216)return false;
         c.delta[k]=float(d);
-        c.normal[k]=src.normal[k];
-        c.base[k]=float(int(falloff[k])+((mode==2 && src.hasColor)?int(std::int16_t(src.color[k])):0));
     }
+    prepareMaterial(c,src,mode,falloff);
     return true;
 }
 

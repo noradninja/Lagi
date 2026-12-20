@@ -23,6 +23,7 @@ struct GpuCornerAudit {
         std::int16_t row[3];
     };
     std::vector<Request> requests;
+    glight::DeltaCache<> cache;
     unsigned gatherUs=0,emitUs=0;
 #endif
     unsigned eligible=0,unsupported=0,overflow=0,packUs=0,submitUs=0,waitUs=0;
@@ -46,7 +47,7 @@ struct GpuCornerAudit {
     void reset() {
         polygons.clear();
 #if LAGI_NATIVE_GPU_LIGHTING_AB
-        requests.clear();
+        requests.clear();cache.begin();
 #endif
         eligible=unsupported=overflow=0;
         batch.reset(triangle);
@@ -253,7 +254,11 @@ struct GpuCornerAudit {
         for(unsigned c=0;c<4;++c) {
             const auto& v=g_sceneCpuMesh.vertices[6*p+(c==3?5:c)];
             const float xyz[3]={v.x,v.y,v.z};
+#if LAGI_NATIVE_GPU_LIGHTING_AB
+            if(!cache.prepare(inputs[c],slot,l,r.lighting[mode==1?0:c],mode,row,xyz)){
+#else
             if(!glight::prepareCorner(inputs[c],l,r.lighting[mode==1?0:c],mode,row,xyz)){
+#endif
                 ++unsupported;return;
             }
         }
