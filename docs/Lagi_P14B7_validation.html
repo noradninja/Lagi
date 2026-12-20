@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lagi · P1.4B.7E hardware validation</title>
+<style>
+body{max-width:45rem;margin:4vh auto;padding:1.2rem;background:#0c1821;color:#efefeb;font:17px/1.55 system-ui}
+h1{line-height:1.1}small,b{color:#80e6c0}label,section,pre{display:block;background:#162937;padding:1rem;margin:.6rem 0;border-radius:.5rem}
+select,input,button,textarea{font:inherit;max-width:100%;accent-color:#80e6c0}
+select{float:right;margin-left:.5rem}label{display:flow-root}button{padding:.6rem 1rem;background:#80e6c0;color:#0c1821;border:0;border-radius:.4rem}
+pre{white-space:pre-wrap;overflow-wrap:anywhere}textarea{box-sizing:border-box;width:100%}
+</style>
+<small>NEPTUNE / P1.4B.7E &middot; e49d971</small>
+<h1>Frame pacing and clear timing</h1>
+<p>Stay in Full view with your usual clocks. One build switches automatically between ordinary rendering and doing CPU lighting during the clear. Look for changes every few seconds and note the FPS at each angle.</p>
+<section><b>Test route</b><ol>
+<li>Cold boot and check Camp. In Caravan hold the entrance and reverse NPC views for 30 seconds each. Make three slow pans and hold the open view for 30 seconds.</li>
+<li>At the Valley and Garil trouble spots, hold the slow angle for 30 seconds. Turn toward a smooth view nearby for 30 seconds, then pan back slowly. If a location is unavailable select N/T.</li>
+<li>Watch for flashes, trails, missing geometry or lighting changes. Check transitions, menus and return to gameplay.</li>
+<li>Load the fresh log below before saving. Return the original log with the report. For separate launches save each log before restarting.</li>
+</ol></section>
+<section><b>Open the fresh lagi.log</b><p>The file stays on this device. Save the report below and return it with the original log.</p><input id="file" type="file" aria-label="Vita log"></section>
+<pre id="out">Waiting for the startup log</pre>
+<div id="checks"></div>
+<textarea id="notes" rows="5" placeholder="Device, clocks, locations, order, FPS at each angle and any artifacts" aria-label="Notes"></textarea>
+<p><button id="save">Save test report</button></p>
+<small>Return the original log as well. Video is only needed for a visible regression.</small>
+<script>
+const el=id=>document.getElementById(id);
+const checks=['Cold boot, save and Camp look correct','Both Caravan angles held','Three pans and open view complete','Valley slow and smooth comparison recorded','Garil slow and smooth comparison recorded','No trails, flashes or shading changes','Menus, transitions and gameplay resume correctly','No crash or freeze'];
+for(const item of checks){
+ const row=document.createElement('label');
+ row.innerHTML='<select><option>Pending</option><option>PASS</option><option>FAIL</option><option>N/T</option></select>'+item;
+ el('checks').append(row);
+}
+function review(log){
+ const lines=log.split(/\r?\n/);
+ const rows=name=>lines.filter(l=>l.startsWith('['+name+']')).map(l=>
+   Object.fromEntries(Array.from(l.matchAll(/(\w+)=(\S+)/g),m=>[m[1],m[2]])));
+ const once=(tag,fields)=>{
+   const r=rows(tag).filter(x=>tag!=='VDP1RetainProbe' || 'result' in x);
+   return r.length===1 && Object.entries(fields).every(([k,v])=>r[0][k]===String(v));
+ };
+ const ok=once('ClearTrial',{version:1,block:30,stride:5}) &&
+   once('VDP1RetainProbe',{result:'PASS'}) && !/^\[(NativeTemporalPoint|NativeClearFailure|GpuLight|NativeScenePresent\] (displayFailed|finalEndFailed))/m.test(log);
+ if(!ok)return 'CHECK STARTUP OR RENDER FAILURE • Return the full log.';
+ const data=rows('ClearPace'),byPub=new Map(),groups=new Map();
+ const fields='pub mode area sub composite overlap ticks interval pre render post present clear wait light build submit finish tasks publish visible polys tests sprites bbox rbg'.split(' ');
+ for(const row of data){
+    const x=Object.fromEntries(fields.map(k=>[k,Number(row[k])]));
+    if(!fields.every(k=>/^\d+$/.test(row[k]) && Number.isSafeInteger(x[k])) ||
+       x.pub%5!==2 || byPub.has(x.pub) || ![1,2,3].includes(x.mode) ||
+       x.overlap!==Number([1,2].includes(Math.floor(x.pub/30)%4)) ||
+       x.composite>1 || !x.ticks || !x.render || x.wait>x.clear ||
+       x.interval!==x.pre+x.render+x.post+x.present)
+       return 'CHECK RECORD • Inconsistent timing or schedule at '+(row.pub||'?');
+    byPub.set(x.pub,x);
+    const band=x.mode===3?'Field '+x.area+' / '+x.sub:'Mode '+x.mode+(x.tests>4400?' heavy':' other');
+    const key=band+(x.composite?' · composite':' · direct');
+    if(!groups.has(key))groups.set(key,[]);
+    groups.get(key).push(x);
+ }
+ const med=a=>{if(!a.length)return '—';a.sort((x,y)=>x-y);return (a[(a.length-1)>>1]+a[a.length>>1])/2};
+ const close=(a,b)=>Math.abs(a-b)*100<=Math.max(a,b)*3;
+ const out=[data.length+' sampled intervals • ordinary / overlap','Medians in µs. Late means more than two vblanks.'];
+ let useful=false;
+ for(const [name,g] of groups){
+    const a=g.filter(x=>!x.overlap),b=g.filter(x=>x.overlap);
+    const pair=a.map(x=>[x,byPub.get(x.pub+(x.pub%120<30?30:-30))])
+       .filter(([x,y])=>y && y.overlap && b.includes(y) && ['visible','polys','tests'].every(k=>close(x[k],y[k])));
+    const orders=[pair.filter(([x,y])=>x.pub<y.pub),pair.filter(([x,y])=>x.pub>y.pub)];
+    if(orders.every(z=>z.length>=5))useful=true;
+    out.push('',name,'Late / sampled    '+[a,b].map(v=>v.filter(x=>x.ticks>2).length+'/'+v.length).join('   vs   '));
+    for(const k of ['wait','light','finish','render','pre','post','interval'])
+       out.push(k.padEnd(11)+[a,b].map(v=>med(v.map(x=>x[k]))).join(' / '));
+    out.push('Matched render saving, ordinary first / overlap first',
+       orders.map(z=>med(z.map(([x,y])=>x.render-y.render))+' (n='+z.length+')').join(' / '));
+    const peak=g.reduce((x,y)=>x.finish>y.finish?x:y);
+    out.push('Peak final wait '+peak.finish+' at publication '+peak.pub+
+       ', visible '+peak.visible+', sprite bounds '+peak.bbox+', ticks '+peak.ticks);
+ }
+ out.push('','Positive render savings favor overlap. Compare late counts and both orders. Camera changes can affect timing. No automatic performance verdict.');
+ return [useful?'READY FOR REVIEW':'NEEDS MORE MATCHED HOLDS',...out].join('\n');
+}
+el('file').onchange=async e=>{
+ const file=e.target.files[0];
+ el('out').textContent='Waiting for a readable log';
+ if(file)try{el('out').textContent=review(await file.text());}
+ catch{el('out').textContent='Unable to read this file. Select the original log again.';}
+};
+el('save').onclick=()=>{
+ const text=['Lagi P1.4B.7E · e49d971',el('out').textContent,...Array.from(document.querySelectorAll('select'),(s,i)=>s.value+' · '+checks[i]),el('notes').value].join('\n');
+ const a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob([text],{type:'text/plain'}));
+ a.download='Lagi_P14B7_result.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+</script></html>

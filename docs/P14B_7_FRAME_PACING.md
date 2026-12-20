@@ -44,3 +44,54 @@ targets, background, texture coverage, transparency and final composition
 can still be active. A long Finish can also reflect *less* CPU work
 between submission and the fence. No specific Valley or Garil cause
 can be assigned without paired location and timing observations.
+
+## 7C–D — clear schedule and hardware candidate e49d971
+
+The shared clear submits the existing pitched transfer, runs the same
+CPU-only lighting closure at most once, then checks TransferFinish.
+Lighting touches the published CPU mesh and caches, not the surface.
+Only a successful transfer takes this route. Rejected submissions
+use the original memset and late lighting. On a failed drain abort
+before binding. Preserve BeginScene, draw order, final context Finish,
+retention, queue and scanout. No change to game tasks or light math.
+Both direct and sprite targets participate. Exclude menus, non-Full
+views, control requests and modes outside 1–3. No extra worker or
+surface. Earlier lighting may reduce useful overlap elsewhere.
+
+Trial uses floor(publication / 30) modulo four, ordinary, overlap,
+overlap, ordinary. In eligible two-vblank gameplay sample publications
+ending in 2 modulo 5 after a consecutive successful presentation in
+the same area/mode. No claim that every presented frame is sampled.
+ClearPace pre + render + post + present = observed interval in us.
+Pre includes any uncovered producer delay. Do not add tasks or publish.
+Clear excludes the intervening lighting, wait is only TransferFinish.
+Finish is the existing final context interval. Visible is the Gouraud
+counter and bbox sums sprite bounds, not actual fragment coverage.
+Unknown field halves can be 65535. Check FlightPresentOutlier for
+field context. Small geometry alone does not identify GPU cost.
+
+## 7E — live gate pending
+
+From 6J Release Full use LAGI_NATIVE_TEMPORAL_POINT=OFF,
+LAGI_NATIVE_CLEAR_OVERLAP=ON and LAGI_NATIVE_CLEAR_TRIAL=ON.
+Leave GPU lighting audits and GPU_PASS_TIMING off. Build Lagi.vpk-vpk.
+Both new options default off. Overlap alone enables the candidate
+without alternating or emitting trial records.
+
+[Offline checklist](Lagi_P14B7_validation.html). Hold the two populated
+Caravan angles and an open view. At the Valley and Garil trouble spots
+compare slow and smooth views nearby. Separate logs per launch.
+Match ordinary and overlap records 30 publications apart in the same
+block pair, mode/area, target and workload band with <=3% spread in
+visible, polygon and primary counts. Five matches per order in a group
+allow review, not automatic acceptance. Compare render savings in
+both orders, raw late shares, final wait, pre-render gaps and visual
+checks. Require fewer missed deadlines without regressions. A shorter
+clear wait alone is insufficient.
+
+14 MSVC host suites passed including schedule and error sequencing.
+Vita syntax passed for default and overlap-only paths. Trial Release
+linked and packaged. Verified 54 archive entries, SELF equality and
+trial markers. Node checker test covered both orders and ten negative
+cases. VPK SHA-256
+a4a36e5c8bc3ef0cb75516662b980d44a9b142a4003fedc1ab5970a31122dafc.
