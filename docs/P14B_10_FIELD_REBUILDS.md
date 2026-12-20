@@ -17,3 +17,31 @@ Outliers omit most fast frames, so this cannot estimate the probability
 of a miss given a rebuild. Valley missed 76/6144, only two with a
 rebuild. The same remedy may not help both. 9E contained no placement
 change classification. The phase bitmask is diagnostic only.
+
+## 10B | Reuse audit and decision
+
+Follow [field cache history](FIELD_GEOMETRY_CACHE.md), the
+[1D ownership audit](NEPTUNE_1D0_AUDIT.md) and the
+[9D source trace](P14B_9_FIXED_PACING.md).
+
+* Azel selects cell records and model offsets before the bridge. A
+  changed offset on a surviving placement is a variant signal. An
+  absent submission can reflect culling or a zero offset. Preserve
+  order, native LOD, task motion, light state and mesh ranges.
+* buildNativeSceneFrame classifies dynamic work before hashing the
+  ordered static sequence. It already retains an exact quad prefix,
+  can keep same-slot suffix vertices and eligible ordinary records,
+  and looks up prepared placement vertices on other eligible misses.
+  Do not add another transform cache. Resource epochs and mapped
+  prefix validity are independent gates.
+* prepare_vdp1_model separately checks texture residency, allocation
+  capacity and payload validity. Position slots, UV prefix, UV templates
+  and topology already have independent reuse paths. A placement hit
+  does not prove its subdivision destination or material remained valid.
+  A prepare call does not establish a texture upload.
+* Existing FIELD_CACHE_TRACE aggregates 120 builds. Its windows mix
+  changed and retained frames and cannot identify the work on a late
+  display. Join the existing classifier and counters at successful
+  presentation. Compare all eligible frames including fast controls.
+  Do not change geometry until we can distinguish variant switches,
+  membership changes, relative reorder, resource and matrix changes.
