@@ -49,6 +49,9 @@
 #endif
 #if LAGI_FIELD_PLACEMENT_CACHE
 #include "lagi/field_placement_cache.h"
+#if LAGI_FIELD_PERSISTENT_SLOTS
+#include "lagi/field_subdivision_slots.h"
+#endif
 #endif
 #if LAGI_FIELD_CACHE_TRACE
 #include "lagi/field_cache_history.h"
@@ -910,6 +913,12 @@ struct StaticPrefixPlacement {
     std::size_t vertexBegin, vertexEnd, polygonEnd, lightEnd, meshRangeEnd;
 };
 static std::vector<StaticPrefixPlacement> g_staticPrefixPlacements;
+#endif
+#if LAGI_FIELD_PERSISTENT_SLOTS
+static lagi::FieldSubdivisionSlots g_fieldSlots;
+static inline unsigned subdivisionSlot(unsigned p) { return g_fieldSlots.physical(p); }
+#else
+static constexpr unsigned subdivisionSlot(unsigned p) { return p; }
 #endif
 // Render-thread owned descriptor index. The decoded texture vector remains
 // authoritative; values are its stable indices, never pointers into storage.
@@ -7670,7 +7679,7 @@ bool prepare_vdp1_model(
                     LAGI_SUBDIV_COUNT(uvPrefixAudits);
                     for (std::size_t p = 0; p < firstUvPolygon; ++p) {
                         const auto index = model.polygonTextureIndices[p];
-                        const auto& tag = g_sceneSubdivUvStates[p];
+                        const auto& tag = g_sceneSubdivUvStates[subdivisionSlot(p)];
                         if (index < model.textureCount && tag.width && tag.height &&
                             tag.width == model.textures[index].width &&
                             tag.height == model.textures[index].height &&
@@ -7719,10 +7728,11 @@ bool prepare_vdp1_model(
                     // cell-set change frequently leaves these values unchanged
                     // at a buffer slot. Retain the existing nine UV pairs only
                     // when storage and topology for that slot already exist.
-                    auto& uvState = g_sceneSubdivUvStates[p];
+                    const unsigned slotIndex = subdivisionSlot(p);
+                    auto& uvState = g_sceneSubdivUvStates[slotIndex];
                     const unsigned int flip = record.textureFlip() & 3u;
                     if (reuseGeometry &&
-                        p * 24u < previousSubdivIndexCount &&
+                        slotIndex * 24u < previousSubdivIndexCount &&
                         uvState.width == texture.width &&
                         uvState.height == texture.height && uvState.flip == flip) {
 #if LAGI_FIELD_SUBDIV_CACHE
@@ -7819,7 +7829,7 @@ bool prepare_vdp1_model(
                         fillMidpointGrid3x3(a.z, b.z, c.z, d.z, gridZ);
                     }
 
-                    const unsigned int baseVertex = p * 9u;
+                    const unsigned int baseVertex = slotIndex * 9u;
 #if NEPTUNE_SPLIT_SUBDIV_PRIMARY
                     const bool primary=splitSubdivisionPrimary();
                     if(primary) g_splitAvoidedBytes+=9u*(reuseGeometry?8u:32u);
@@ -7859,7 +7869,7 @@ bool prepare_vdp1_model(
 #endif
                     uvState = {texture.width, texture.height, flip};
 
-                    const unsigned int quadIndexBase = p * 24u;
+                    const unsigned int quadIndexBase = slotIndex * 24u;
                     if (quadIndexBase >= previousSubdivIndexCount) {
 #if LAGI_FIELD_SUBDIV_CACHE
                         if(fieldTemplates)LAGI_SUBDIV_COUNT(topologyQuads);
@@ -15218,6 +15228,7 @@ bool submit_vdp1_model(
 
             const bool heightTarget=circleIdentified &&
                 p>=626u && p<=637u && model.polygons[p].cmdColr==0x2100u;
+            const unsigned slotIndex = subdivisionSlot(p);
             bool updatePosition =
                 (heightTarget && circleHeightMode!=0u) ||
                 (g_liveTownStaticRebuilt &&
@@ -15234,7 +15245,7 @@ bool submit_vdp1_model(
             // Never read the mapped buffer to decide, and never use stale
             // tags for a dynamic overwrite or a diagnostic height offset.
             if(fieldSlotReuse && updatePosition) {
-                auto& slot=g_fieldSubdivPositionSlots[p];
+                auto& slot=g_fieldSubdivPositionSlots[slotIndex];
                 if(p<g_liveTownStaticPolygonCount) {
                     LAGI_SUBDIV_COUNT(positionCandidates);
                     const std::array<float,12> corners={
@@ -15289,7 +15300,7 @@ bool submit_vdp1_model(
             std::array<std::uint32_t,12> shadeBits{};
             static_assert(sizeof(shade.corner)==sizeof(shadeBits));
             std::memcpy(shadeBits.data(),shade.corner,sizeof(shade.corner));
-            auto& shadeState=g_sceneSubdivShadeStates[p];
+            auto& shadeState=g_sceneSubdivShadeStates[slotIndex];
             const bool updateShade=!shadeState.valid ||
                 shadeState.cornerBits!=shadeBits;
             float gridR[9], gridG[9], gridB[9];
@@ -15327,7 +15338,7 @@ bool submit_vdp1_model(
                     for(float& y : gridY)y+=circleHeightOffset;
             }
 
-            const unsigned int baseVertex = p * 9u;
+            const unsigned int baseVertex = slotIndex * 9u;
             // Diagnose the actual stale XYZ payload before repairing a quad
             // first revealed on a cache-hit frame. Bounded independently of
             // the earlier probe window so a return flight can still report it.
@@ -15619,7 +15630,7 @@ bool submit_vdp1_model(
                 if(index+24u>g_vdp1SubdivIndexCapacity)return false;
                 if(!useResidentIndices)
                     std::memcpy(g_vdp1SubdivIndices+index,
-                        g_vdp1SubdivQuadIndices.data()+index,
+                        g_vdp1SubdivQuadIndices.data()+subdivisionSlot(unsigned(p))*24u,
                         24u*sizeof(std::uint16_t));
                 if(texture!=lastTexture)++textureTransitions;
                 lastTexture=texture;
@@ -16771,7 +16782,7 @@ bool submit_vdp1_model(
                     continue;
                 unsigned int& write = batchWrite[bucket];
                 const unsigned int quadIndexBase =
-                    static_cast<unsigned int>(p) * 24u;
+                    subdivisionSlot(unsigned(p)) * 24u;
                 std::memcpy(
                     g_vdp1SubdivIndices + write,
                     g_vdp1SubdivQuadIndices.data() + quadIndexBase,
