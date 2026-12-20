@@ -56,3 +56,29 @@ points needs 4 + 8 + 4 original samples without sharing. A persistent
 normal stream alone leaves new deltas, falloff and per-light uniforms.
 This is a cost model for that layout, not a limit on GXM. Defer a
 live direct variant until shared results can avoid that repetition.
+
+## J.4 — persistent input choice
+
+The earlier E5_CAMP_CARAVAN_MORPH_AUDIO_AUDIT.md records zero full
+key repeats across 18966 pairs. The light range changed every time.
+6I NativePointKeyAudit at publication 2889 likewise found 302 range
+changes and zero view changes in 302 paired slots. Reject persistent
+final colors and light vectors. Leave existing geometry, shade and
+material ownership intact. Reuse only the rounded world-to-view
+position on a primary frame-cache miss. No extra position hash or
+cross-slot lookup as in the earlier common-view experiment.
+
+Require a consecutive traversal, same slot, identical world XYZ bits
+and all 12 view words. Clear generation stamps on wrap. Bounds,
+attenuation, basis, normals, current color and falloff remain live.
+A changing camera can eliminate reuse. Added storage is 12 bytes
+per 8192 entries (96 KiB per cache), plus per-slot view and validity.
+NativeTemporalReuse partitions the existing misses into reused and
+transformed positions, sampled alongside NativeFrameCornerCache.
+The opt-in path leaves the default unchanged.
+
+Host differential test native_temporal_point_test.cpp compared
+152218 accepted and 110050 rejected results with the original
+evaluator, including moving views, changing basis, range and color,
+signed zero, dropped slots and overwrites. 25068 reuses in the
+collision stress loop. This is correctness evidence only.

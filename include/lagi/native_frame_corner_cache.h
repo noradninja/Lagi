@@ -11,10 +11,18 @@ class NativeFrameCornerCache {
     struct Entry {
         std::uint32_t frame=0, slot=0;
         std::array<std::uint32_t,3> position{};
+#if LAGI_NATIVE_TEMPORAL_POINT
+        std::int32_t rounded[3]{};
+#endif
         AdditionalModelLight result{};
         bool accepted=false;
     };
     struct Basis {
+#if LAGI_NATIVE_TEMPORAL_POINT
+        // Only the transform persists. Fire range can change every frame.
+        std::int32_t view[12]{};
+        bool unchanged=false;
+#endif
         std::uint32_t frame=0;
         PreparedPointCornerBasis value{};
 #if LAGI_NATIVE_POINT_VIEW_REUSE && LAGI_NATIVE_POINT_IDENTITY_EVAL
@@ -38,6 +46,9 @@ class NativeFrameCornerCache {
     std::uint32_t frame_=0;
 public:
     unsigned hits=0, misses=0;
+#if LAGI_NATIVE_TEMPORAL_POINT
+    unsigned previousHits=0;
+#endif
 #if LAGI_NATIVE_POINT_VIEW_REUSE && LAGI_NATIVE_POINT_IDENTITY_EVAL
     unsigned viewHits=0,viewMisses=0,viewBypasses=0;
 #endif
@@ -52,6 +63,9 @@ public:
         }
         bases_.resize(count);
         hits=misses=0;
+#if LAGI_NATIVE_TEMPORAL_POINT
+        previousHits=0;
+#endif
 #if LAGI_NATIVE_POINT_VIEW_REUSE && LAGI_NATIVE_POINT_IDENTITY_EVAL
         commonViewReady_=false;
         viewHits=viewMisses=viewBypasses=0;
@@ -73,6 +87,11 @@ public:
             ++misses;
             auto& b=bases_[slot];
             if(b.frame!=frame_) {
+#if LAGI_NATIVE_TEMPORAL_POINT
+                b.unchanged=frame_>1 && b.frame==frame_-1 &&
+                    !std::memcmp(b.view,view,sizeof b.view);
+                if(!b.unchanged)std::memcpy(b.view,view,sizeof b.view);
+#endif
                 b.value=prepare_point_corner_basis(basis,view);
 #if LAGI_NATIVE_POINT_VIEW_REUSE && LAGI_NATIVE_POINT_IDENTITY_EVAL
                 if(!commonViewReady_) {
@@ -105,6 +124,14 @@ public:
             } else {
                 ++viewBypasses;
                 native_corner_view_position(world,view,position);
+            }
+#elif LAGI_NATIVE_TEMPORAL_POINT
+            if(b.unchanged && e.frame==frame_-1 && e.slot==slot && e.position==bits) {
+                ++previousHits;
+                std::copy_n(e.rounded,3,position);
+            } else {
+                native_corner_view_position(world,view,position);
+                std::copy_n(position,3,e.rounded);
             }
 #else
             native_corner_view_position(world,view,position);

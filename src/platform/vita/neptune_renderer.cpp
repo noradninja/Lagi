@@ -3245,6 +3245,9 @@ bool init()
         unsigned(LAGI_NATIVE_SHADOW_PLANE_ALIGN),unsigned(LAGI_GROUND_EFFECT_DEPTH_BIAS),
         unsigned(LAGI_NATIVE_ORDERED_RANGE_INDEX),unsigned(LAGI_GPU_PASS_TIMING),
         unsigned(LAGI_NATIVE_SHADOW_TRACE),unsigned(LAGI_WORLD_SPRITE_TRACE));
+#if LAGI_NATIVE_TEMPORAL_POINT
+    logging::writef("[NativeTemporalPoint] version=1 previousOnly=1 positionOnly=1\n");
+#endif
     logging::writef("[NativeFrameCornerCandidate] enabled=%u identityEval=%u rangeReject=%u\n",
         unsigned(LAGI_NATIVE_FRAME_CORNER_CACHE),unsigned(LAGI_NATIVE_POINT_IDENTITY_EVAL),
         unsigned(LAGI_NATIVE_POINT_RANGE_REJECT));
@@ -21348,6 +21351,11 @@ static void traverseTownLighting(azel::SaturnGouraud555Quad* colors,
 #if LAGI_NATIVE_FRAME_CORNER_CACHE
     static unsigned frameCacheSample=0;
     if(metrics.tests && frameCacheSample++%60u==0u) {
+#if LAGI_NATIVE_TEMPORAL_POINT
+        logging::writef("[NativeTemporalReuse] publication=%llu misses=%u reused=%u transformed=%u\n",
+            static_cast<unsigned long long>(azel_bridge::published_frame_number()),
+            primaryCache.misses,primaryCache.previousHits,primaryCache.misses-primaryCache.previousHits);
+#endif
         logging::writef("[NativeFrameCornerCache] publication=%llu scene=%u tests=%u hits=%u misses=%u\n",
             static_cast<unsigned long long>(azel_bridge::published_frame_number()),
             unsigned(g_sceneGameMode),metrics.tests,primaryCache.hits,primaryCache.misses);
