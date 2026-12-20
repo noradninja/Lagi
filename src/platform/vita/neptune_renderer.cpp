@@ -1912,7 +1912,7 @@ static void recordFlightPresentation(
             "same=%u shifted=%u source=%u prefix=%u suffix=%u hits=%u misses=%u "
             "prepare=%u signature=%u dirty=%u count=%u cold=%u invalid=%u geomReuse=%u texReuse=%u uploaded=%u "
             "xyz=%u uv=%u classUs=%u cacheUs=%u uploadUs=%u texUs=%u subdivUs=%u copyUs=%u "
-            "buildUs=%u renderUs=%u finishUs=%u\\n",
+            "buildUs=%u renderUs=%u finishUs=%u\n",
             static_cast<unsigned long long>(pub),g_flightTimingContext.area>>16,
             g_flightTimingContext.area&65535u,g_flightTimingContext.phase,intervalVblanks,unsigned(g_liveTownStaticRebuilt),
             d.lod,d.added,d.removed,unsigned(d.reordered),d.resource,d.transform,unsigned(d.ambiguous),
@@ -3289,7 +3289,7 @@ bool init()
     logging::writef("[NativeTemporalPoint] version=1 previousOnly=1 positionOnly=1\n");
 #endif
 #if LAGI_FIELD_REBUILD_TRACE
-    logging::writef("[FieldRebuildTrace] version=1\\n");
+    logging::writef("[FieldRebuildTrace] version=1\n");
 #endif
 #if LAGI_TEXT_BANK_TRIAL
     logging::writef("[BankTrial] version=1 block=30 stride=5 overlap=1\n");
@@ -10774,7 +10774,7 @@ static bool buildNativeSceneFrame()
             logging::writef("[FieldCacheWindow] frame=%llu frames=%u rebuilds=%u baseline=%u "
                 "lodFrames=%u lod=%u entryExitFrames=%u added=%u removed=%u orderFrames=%u "
                 "resourceFrames=%u resource=%u transformFrames=%u transform=%u ambiguous=%u unclassified=%u "
-                "classificationUs=%llu rebuildMeanUs=%llu retainedMeanUs=%llu\\n",
+                "classificationUs=%llu rebuildMeanUs=%llu retainedMeanUs=%llu\n",
                 static_cast<unsigned long long>(azel_bridge::published_frame_number()),
                 w.frames,w.rebuilds,w.baseline,w.lodFrames,w.lod,w.entryExitFrames,w.added,w.removed,w.orderFrames,
                 w.resourceFrames,w.resource,w.transformFrames,w.transform,w.ambiguous,w.unclassified,
