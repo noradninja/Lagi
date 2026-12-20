@@ -1407,6 +1407,9 @@ static void* g_sceneVdp2GpuRaw = nullptr;
 static std::uint32_t g_uploadedSceneVdp2BlockGenerations[kSceneVdp2BlockCount]{};
 static bool g_sceneVdp2GpuRawInitialized = false;
 static unsigned int g_profileRbgRawUpdatedBytes = 0u;
+#if LAGI_TEXT_BANK_TRIAL
+static unsigned g_rbgPath=0, g_rbgClearUs=0;
+#endif
 static SceUID g_sceneVdp2RawUid = -1;
 static SceGxmTexture g_sceneVdp2Texture{};
 static SceGxmTexture g_sceneVdp2ByteTexture{};
@@ -3252,7 +3255,9 @@ bool init()
 #if LAGI_NATIVE_TEMPORAL_POINT
     logging::writef("[NativeTemporalPoint] version=1 previousOnly=1 positionOnly=1\n");
 #endif
-#if LAGI_NATIVE_CLEAR_TRIAL
+#if LAGI_TEXT_BANK_TRIAL
+    logging::writef("[BankTrial] version=1 block=30 stride=5 overlap=1\n");
+#elif LAGI_NATIVE_CLEAR_TRIAL
     logging::writef("[ClearTrial] version=1 block=30 stride=5\n");
 #endif
     logging::writef("[NativeFrameCornerCandidate] enabled=%u identityEval=%u rangeReject=%u\n",
@@ -17910,13 +17915,23 @@ static bool renderSceneVdp2BackgroundPass(bool frontend = false)
             reuseHits=reuseMisses=0;
         }
     }
+#if LAGI_TEXT_BANK_TRIAL
+    if(hit)g_rbgPath=1;
+#endif
     if(hit)return true;
     g_nativeRbgResolveReuse.invalidate();
 #endif
 
+#if LAGI_TEXT_BANK_TRIAL
+    g_rbgPath=2;
+    const auto clearStart=sceKernelGetProcessTimeWide();
+#endif
     std::memset(
         g_sceneRbg0ColorBuffer, 0,
         kSceneRbg0Pitch * kSceneRbg0Height * sizeof(std::uint32_t));
+#if LAGI_TEXT_BANK_TRIAL
+    g_rbgClearUs=static_cast<unsigned>(sceKernelGetProcessTimeWide()-clearStart);
+#endif
     g_overlayVertexSlot = 0;
     const int beginResult = sceGxmBeginScene(
         g_probeContext, 0, g_sceneRbg0RenderTarget,
@@ -18496,6 +18511,9 @@ static void renderBasicWingViewer()
     g_profileGxmFinishUs = 0u;
     g_profileRbgPrepareUs = 0u;
     g_profileRbgResolveUs = 0u;
+#if LAGI_TEXT_BANK_TRIAL
+    g_rbgPath=g_rbgClearUs=0;
+#endif
     g_profileNbg0ResolveUs = 0u;
     g_profileRbgRawUpdatedBytes = 0u;
     g_liveTownGouraudPrepValid = false;
@@ -19882,7 +19900,7 @@ static void renderBasicWingViewer()
         logging::writef("[NativeScenePresent] displayFailed=%08X\n",unsigned(displayResult));
         return;
     }
-#if LAGI_NATIVE_CLEAR_TRIAL
+#if LAGI_NATIVE_CLEAR_TRIAL || LAGI_TEXT_BANK_TRIAL
     const unsigned priorVcount=g_lastPresentVcount;
 #endif
     const int vblankResult=sceDisplayWaitVblankStart();
@@ -19970,7 +19988,7 @@ static void renderBasicWingViewer()
         }
     } else battleVfx.valid=battleVfx.viewValid=false;
 #endif
-#if LAGI_NATIVE_CLEAR_TRIAL
+#if LAGI_NATIVE_CLEAR_TRIAL || LAGI_TEXT_BANK_TRIAL
     // Same publication and completed display interval, no extra GPU drains.
     static std::uint64_t lastMark=0,lastPublication=0;
     static unsigned lastMode=0,lastArea=0;
@@ -19993,6 +20011,16 @@ static void renderBasicWingViewer()
             g_profileFramePublishUs,g_profileGouraudVisibleQuads,unsigned(g_sceneCpuMesh.polygonRecords.size()),
             g_profilePrimaryCornerTests,g_profileSprites.draws,
             static_cast<unsigned long long>(g_profileSprites.bboxPixels),g_profileRbgResolveUs);
+#if LAGI_TEXT_BANK_TRIAL
+        logging::writef("[BankDetail] pub=%llu swap=%u blocks=%u bridge=%u text=%u "
+            "scan=%u cache=%u append=%u edge=%u validate=%u refresh=%u upload=%u "
+            "path=%u raw=%u prepare=%u zero=%u nbg=%u\n",
+            clearPublication,unsigned(g_textExchanged),g_textBlocks,g_bridgeUs,g_textUs,
+            g_profileBuildScanUs,g_profileBuildCacheUs,g_profileObjectAppendUs,
+            g_profileBuildEdgeUs,g_profileBuildValidateUs,g_profileTextureRefreshUs,
+            g_profileBuildUploadUs,g_rbgPath,g_profileRbgRawUpdatedBytes,
+            g_profileRbgPrepareUs,g_rbgClearUs,g_profileNbg0ResolveUs);
+#endif
     }
     lastMark=paced?mark:0;
     lastPublication=clearPublication;lastMode=g_sceneGameMode;lastArea=area;
