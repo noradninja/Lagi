@@ -9084,6 +9084,11 @@ target_compile_definitions(lagi PRIVATE LAGI_RBG_LINE_COLOR_NATIVE_MAP=$<BOOL:${
 target_compile_definitions(lagi PRIVATE LAGI_RBG_LINE_ROW_COMPOSITE=$<BOOL:${LAGI_RBG_LINE_ROW_COMPOSITE}>)
 target_compile_definitions(lagi PRIVATE LAGI_RBG_SIMPLE_ADD_COMPOSITE=$<BOOL:${LAGI_RBG_SIMPLE_ADD_COMPOSITE}>)
 target_compile_definitions(lagi PRIVATE LAGI_FIELD_MOTION_TRACE=$<BOOL:${LAGI_FIELD_MOTION_TRACE}>)
+option(LAGI_NATIVE_DEFER_BASE_STREAMS "Defer redundant live Full base writes and retain identity indices" OFF)
+if(LAGI_NATIVE_DEFER_BASE_STREAMS)
+  set_property(SOURCE src/platform/vita/neptune_renderer.cpp APPEND PROPERTY
+    COMPILE_DEFINITIONS LAGI_NATIVE_DEFER_BASE_STREAMS=1)
+endif()
 option(LAGI_FIELD_REBUILD_TRACE "Join field cache and prepare work to display deadlines" OFF)
 if(LAGI_FIELD_REBUILD_TRACE)
   if(NOT LAGI_FIELD_CACHE_TRACE OR NOT LAGI_FIELD_PLACEMENT_CACHE OR NOT LAGI_FIELD_SUBDIV_CACHE

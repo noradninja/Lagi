@@ -1,4 +1,5 @@
 #include "lagi/platform.h"
+#include "lagi/native_base_streams.h"
 #include "lagi/native_clear_schedule.h"
 #include "lagi/vdp2_text_banks.h"
 #if LAGI_VDP2_NEON_BLOCK_COMPARE
@@ -1139,6 +1140,10 @@ static SceUID g_vdp1IndexUid = -1;
 static azel::DebugColorVertex* g_vdp1Vertices = nullptr;
 static azel::DebugColorVertex* g_vdp1LightingVertices = nullptr;
 static std::uint16_t* g_vdp1Indices = nullptr;
+#if LAGI_NATIVE_DEFER_BASE_STREAMS
+static lagi::NativeBaseStreams g_baseStreams;
+static unsigned long long g_baseDeferrals=0,g_baseRestores=0,g_baseSkippedBytes=0;
+#endif
 static unsigned int g_vdp1VertexCapacity = 0u;
 static unsigned int g_vdp1IndexCapacity = 0u;
 
@@ -2003,6 +2008,11 @@ static void recordFlightPresentation(
     window.lastFrame = azel_bridge::published_frame_number();
     window.lastVcount = g_lastPresentVcount;
     window.lastContext = g_flightTimingContext;
+#if LAGI_NATIVE_DEFER_BASE_STREAMS
+    if(window.intervals==120u)
+        logging::writef("[BaseStreamTotals] frame=%llu deferred=%llu skippedBytes=%llu restored=%llu\n",
+            static_cast<unsigned long long>(window.lastFrame),g_baseDeferrals,g_baseSkippedBytes,g_baseRestores);
+#endif
     if (window.intervals == 120u) {
         logging::writef(
             "[FlightPresentWindow] mode=%u intervals=%u mean=%lluus max=%lluus "
@@ -3288,6 +3298,9 @@ bool init()
 #if LAGI_NATIVE_TEMPORAL_POINT
     logging::writef("[NativeTemporalPoint] version=1 previousOnly=1 positionOnly=1\n");
 #endif
+#if LAGI_NATIVE_DEFER_BASE_STREAMS
+    logging::writef("[BaseStreams] version=1 liveFull=1 identity=1\n");
+#endif
 #if LAGI_FIELD_REBUILD_TRACE
     logging::writef("[FieldRebuildTrace] version=1\n");
 #endif
@@ -3523,6 +3536,9 @@ void shutdown()
     freeSimpleMappedProbe(g_menuCanvasMaskIndexUid, menuMaskIndices);
     g_menuCanvasMaskIndices = nullptr;
 
+#if LAGI_NATIVE_DEFER_BASE_STREAMS
+    g_baseStreams.reset();
+#endif
     void* basicWingVertexPtr = g_vdp1Vertices;
     freeSimpleMappedProbe(g_vdp1VertexUid, basicWingVertexPtr);
     g_vdp1Vertices = nullptr;
@@ -7241,6 +7257,9 @@ static void releaseResidentVdp1Model(bool preserveTextures = false)
         ptr = nullptr;
     };
 
+#if LAGI_NATIVE_DEFER_BASE_STREAMS
+    g_baseStreams.reset();
+#endif
     void* p = g_vdp1Vertices;
     freeMapped(g_vdp1VertexUid, p);
     g_vdp1Vertices = nullptr;
@@ -7458,6 +7477,9 @@ bool prepare_vdp1_model(
 
     if (!reuseGeometry) {
         const std::uint64_t baseAllocStartUs = sceKernelGetProcessTimeWide();
+#if LAGI_NATIVE_DEFER_BASE_STREAMS
+        g_baseStreams.reset();
+#endif
         g_vdp1Vertices = static_cast<azel::DebugColorVertex*>(
             probeGpuAlloc(
                 allocationVertices * sizeof(azel::DebugColorVertex),
@@ -7879,22 +7901,42 @@ bool prepare_vdp1_model(
     }
     // A retained CPU prefix also retains its mapped base positions when
     // this preparation reuses the same LiveTown geometry allocation.
-    const auto retainedVertices = reuseGeometry && g_viewMode==7 &&
+    auto retainedVertices = reuseGeometry && g_viewMode==7 &&
         g_residentVdp1Model==ResidentVdp1Model::LiveTown &&
         model.vertices==g_sceneCpuMesh.vertices.data() &&
         model.lightingVertices==model.vertices
         ? std::min(g_liveTownRetainedPrefixVertices,model.vertexCount) : 0u;
-    const auto copyBytes=(model.vertexCount-retainedVertices)*sizeof(*model.vertices);
-    if(copyBytes) {
-        std::memcpy(g_vdp1Vertices+retainedVertices,model.vertices+retainedVertices,copyBytes);
-        std::memcpy(g_vdp1LightingVertices+retainedVertices,
-            model.lightingVertices+retainedVertices,copyBytes);
+#if LAGI_NATIVE_DEFER_BASE_STREAMS
+    const bool defer=lagi::NativeBaseStreams::eligible(g_viewMode==7,
+        lagi::native_scene_mode(g_sceneGameMode),g_residentVdp1Model==ResidentVdp1Model::LiveTown,
+        skipBaseTexturedPayload,model.vertices==g_sceneCpuMesh.vertices.data() &&
+        model.lightingVertices==model.vertices);
+    if(defer) {
+        ++g_baseDeferrals;
+        g_baseSkippedBytes+=2ull*(model.vertexCount-retainedVertices)*sizeof(*model.vertices);
     }
-    if(retainedVertices && g_profileAppendSample)
-        logging::writef("[NativeStaticMappedPrefix] vertices=%u savedBytes=%u\n",
-            unsigned(retainedVertices),unsigned(2u*retainedVertices*sizeof(*model.vertices)));
-    for (unsigned int i = 0; i < vertexCount; ++i)
-        g_vdp1Indices[i] = static_cast<std::uint16_t>(i);
+    retainedVertices=g_baseStreams.prepare(defer,retainedVertices);
+#else
+    constexpr bool defer=false;
+#endif
+    if(!defer) {
+        const auto copyBytes=(model.vertexCount-retainedVertices)*sizeof(*model.vertices);
+        if(copyBytes) {
+            std::memcpy(g_vdp1Vertices+retainedVertices,model.vertices+retainedVertices,copyBytes);
+            std::memcpy(g_vdp1LightingVertices+retainedVertices,
+                model.lightingVertices+retainedVertices,copyBytes);
+        }
+        if(retainedVertices && g_profileAppendSample)
+            logging::writef("[NativeStaticMappedPrefix] vertices=%u savedBytes=%u\n",
+                unsigned(retainedVertices),unsigned(2u*retainedVertices*sizeof(*model.vertices)));
+#if LAGI_NATIVE_DEFER_BASE_STREAMS
+        if(!g_baseStreams.identity(g_vdp1Indices,vertexCount,g_vdp1IndexCapacity))
+            return false;
+#else
+        for (unsigned int i = 0; i < vertexCount; ++i)
+            g_vdp1Indices[i] = static_cast<std::uint16_t>(i);
+#endif
+    }
     g_profilePrepareCopyUs = static_cast<unsigned int>(
         sceKernelGetProcessTimeWide() - copyStartUs);
 
@@ -14487,6 +14529,15 @@ bool submit_vdp1_model(
                 : (textured ? g_textureWvpParam : g_probeWvpParam)),
         0, 16, drawState.wvp);
 
+#if LAGI_NATIVE_DEFER_BASE_STREAMS
+    // Use the final stream decision, including loss of texture readiness.
+    // A retained prefix may be stale even after a dynamic-only sync.
+    if(!gouraudPath && !textured && g_baseStreams.deferred()) {
+        if(!g_baseStreams.restore(g_vdp1Vertices,model.vertices,model.vertexCount,g_vdp1VertexCapacity))
+            return false;
+        ++g_baseRestores;
+    }
+#endif
     const void* vertexStream =
         subdividedGouraud
             ? static_cast<const void*>(g_vdp1SubdivVertices)
@@ -17069,6 +17120,9 @@ bool submit_vdp1_model(
         g_liveTownGouraudPrepValid &&
         g_liveTownGouraudPrepPolygonCount == model.polygonCount &&
         g_liveTownGouraudPrep.size() == model.polygonCount) {
+#if LAGI_NATIVE_DEFER_BASE_STREAMS
+        g_baseStreams.scratchIndices();
+#endif
         // The CPU model expands each original Saturn quad to:
         //     A,B,C / A,C,D
         // so triangle wireframe exposes an artificial A-C diagonal. Wires is
@@ -17191,6 +17245,9 @@ bool submit_vdp1_model(
         g_authFlatVisibleQuads = 0u;
         g_authFlatDrawCalls = 0u;
 
+#if LAGI_NATIVE_DEFER_BASE_STREAMS
+        g_baseStreams.scratchIndices();
+#endif
         // Keep both index lists in the GXM-mapped index buffer. Passing a
         // std::vector's host pointer directly to sceGxmDraw is invalid on Vita
         // and can crash the GPU driver.
@@ -17263,6 +17320,10 @@ bool submit_vdp1_model(
         return true;
     }
 
+#if LAGI_NATIVE_DEFER_BASE_STREAMS
+    if(!g_baseStreams.identity(g_vdp1Indices,model.vertexCount,g_vdp1IndexCapacity))
+        return false;
+#endif
     sceGxmDraw(
         g_probeContext,
         SCE_GXM_PRIMITIVE_TRIANGLES,
