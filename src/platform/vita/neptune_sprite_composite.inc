@@ -478,7 +478,8 @@ static void releaseSpriteComposite() {
         sceGxmShaderPatcherUnregisterProgram(g_probeShaderPatcher,g_spriteCompositeId);
     g_spriteCompositeRegistered=false;
 }
-static bool prepareSpriteComposite(bool native,bool menu,NeptuneVdp1FrameScope& frame) {
+template<class Clear>
+static bool prepareSpriteComposite(bool native,bool menu,NeptuneVdp1FrameScope& frame,Clear clear) {
     g_spriteUiPriorityActive=g_spriteUiPriorityFrame=false;
     g_rbgRatioCompositeFrame=false;
     const bool rbgRatio=lagi::rbgLayerCompositeSupported(g_spriteColor) &&
@@ -688,7 +689,7 @@ static bool prepareSpriteComposite(bool native,bool menu,NeptuneVdp1FrameScope& 
     const auto clearStart=g_battleVfxMeasure && !skipClear?sceKernelGetProcessTimeWide():0u;
     if(g_battleVfxMeasure)g_battleVfxClearSkipped=skipClear;
 #endif
-    const bool cleared=skipClear || clearNativeSceneColorBuffer(
+    const bool cleared=skipClear || clear(
         static_cast<std::uint32_t*>(g_spriteLayerBank->pixels),kWidth,kHeight,kGxmPitch);
 #if LAGI_BATTLE_VFX_TRACE
     if(g_battleVfxMeasure && !skipClear)g_battleVfxClearUs=static_cast<unsigned>(sceKernelGetProcessTimeWide()-clearStart);

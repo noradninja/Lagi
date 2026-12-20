@@ -1,4 +1,5 @@
 #include "lagi/platform.h"
+#include "lagi/native_clear_schedule.h"
 #if LAGI_VDP2_NEON_BLOCK_COMPARE
 #include "lagi/vdp2_block_equal.h"
 #endif
@@ -3247,6 +3248,9 @@ bool init()
         unsigned(LAGI_NATIVE_SHADOW_TRACE),unsigned(LAGI_WORLD_SPRITE_TRACE));
 #if LAGI_NATIVE_TEMPORAL_POINT
     logging::writef("[NativeTemporalPoint] version=1 previousOnly=1 positionOnly=1\n");
+#endif
+#if LAGI_NATIVE_CLEAR_TRIAL
+    logging::writef("[ClearTrial] version=1 block=30 stride=5\n");
 #endif
     logging::writef("[NativeFrameCornerCandidate] enabled=%u identityEval=%u rangeReject=%u\n",
         unsigned(LAGI_NATIVE_FRAME_CORNER_CACHE),unsigned(LAGI_NATIVE_POINT_IDENTITY_EVAL),
@@ -17184,7 +17188,9 @@ bool submit_vdp1_model(
     return true;
 }
 
-static bool clearNativeSceneColorBuffer(std::uint32_t* pixels, int width, int height, int pitch)
+template<class Work,class Finish>
+static bool transferSceneClear(std::uint32_t* pixels,int width,int height,int pitch,
+                               bool overlap,Work work,Finish finish)
 {
     if (!pixels || width <= 0 || height <= 0 || pitch < width) return false;
     // Transfer engine writes uncached color storage without a 2 MiB CPU
@@ -17193,9 +17199,14 @@ static bool clearNativeSceneColorBuffer(std::uint32_t* pixels, int width, int he
     const int submitted = sceGxmTransferFill(0, SCE_GXM_TRANSFER_FORMAT_U8U8U8U8_ABGR,
         pixels, 0, 0, static_cast<unsigned>(pitch), static_cast<unsigned>(height),
         pitch * static_cast<int>(sizeof(std::uint32_t)), nullptr, 0, nullptr);
-    if (submitted >= 0) return sceGxmTransferFinish() >= 0;
+    if (submitted >= 0) return lagi::retire_native_clear(overlap,work,finish);
     std::memset(pixels, 0, static_cast<std::size_t>(pitch) * height * sizeof(std::uint32_t));
     return true;
+}
+
+static bool clearNativeSceneColorBuffer(std::uint32_t* pixels, int width, int height, int pitch)
+{
+    return transferSceneClear(pixels,width,height,pitch,false,[]{},[]{return sceGxmTransferFinish();});
 }
 
 static void drawColorOffsetPass(
@@ -19019,15 +19030,98 @@ static void renderBasicWingViewer()
         }
     }
 
+    const auto lightRoom=[&](){
+        static std::vector<azel::SaturnGouraud555Quad> grayModeColorBackup;
+        static bool previousGrayMode = false;
+        if (previousGrayMode && !g_liveTownStaticRebuilt &&
+            grayModeColorBackup.size() == g_sceneCpuMesh.gouraud555.size())
+            g_sceneCpuMesh.gouraud555 = grayModeColorBackup;
+        const std::uint64_t lightingStartUs = sceKernelGetProcessTimeWide();
+        traceFieldPolygonStage("before");
+#if LAGI_NATIVE_GPU_LIGHTING_AB
+        if(!useIndependentLighting())
+#endif
+            updateLiveTownAzelLighting();
+        previousGrayMode = g_viewMode == 10;
+        if (previousGrayMode) {
+            grayModeColorBackup = g_sceneCpuMesh.gouraud555;
+            for (auto& quad : g_sceneCpuMesh.gouraud555)
+                for (auto& corner : quad.corner) {
+                    const float gray = (corner[0] + corner[1] + corner[2]) / 3.0f;
+                    corner[0] = corner[1] = corner[2] = gray;
+                }
+        }
+        traceFieldPolygonStage("after");
+        if (g_fieldProbeActive) {
+            for (const auto& probe : g_fieldPolygonProbes) {
+                const auto p = probe.polygon;
+                logging::writef(
+                    "[FieldPolygonVisibility] frame=%u p=%u prep=%u visible=%u\n",
+                    g_fieldProbeFrames, static_cast<unsigned int>(p),
+                    g_liveTownGouraudPrepValid,
+                    p < g_liveTownGouraudPrep.size() &&
+                        g_liveTownGouraudPrep[p].visible);
+            }
+        }
+        g_profileLightingUs = static_cast<unsigned int>(
+            sceKernelGetProcessTimeWide() - lightingStartUs);
+#if LAGI_NATIVE_GPU_LIGHTING_AB
+        if(g_lightingTrial.used){
+            const auto& a=g_gpuCorners;
+            g_profileLightingUs+=a.packUs+a.uploadUs+a.submitUs+a.waitUs+g_lightingTrial.residualUs;
+        }
+#endif
+#if LAGI_NATIVE_GPU_LIGHTING_AUDIT
+        compareGpuCorners();
+#endif
+    };
+    bool litDuringClear=false;
+#if LAGI_NATIVE_CLEAR_OVERLAP
+    const auto clearPublication=static_cast<unsigned long long>(azel_bridge::published_frame_number());
+    const bool clearEligible=nativeSceneMode && roomMode && roomAuthenticLitMode &&
+        !nativeMenuFrame && g_viewMode==7 && !g_sceneVdp1Control.control.request &&
+        (g_sceneGameMode==1u || g_sceneGameMode==2u || g_sceneGameMode==3u);
+    const bool overlapClear=clearEligible &&
+        (!LAGI_NATIVE_CLEAR_TRIAL || lagi::clear_trial_overlap(clearPublication));
+    bool clearFailed=false,transferUsed=false;
+    unsigned clearWaitUs=0,clearWorkUs=0;
+    const auto clearSprite=[&](std::uint32_t* pixels,int width,int height,int pitch){
+        return transferSceneClear(pixels,width,height,pitch,overlapClear,[&](){
+            const auto start=sceKernelGetProcessTimeWide();
+            lightRoom();
+            clearWorkUs=unsigned(sceKernelGetProcessTimeWide()-start);
+            litDuringClear=true;
+        },[&](){
+            transferUsed=true;
+            const auto start=sceKernelGetProcessTimeWide();
+            const int rc=sceGxmTransferFinish();
+            clearWaitUs=unsigned(sceKernelGetProcessTimeWide()-start);
+            clearFailed=rc<0;
+            return rc;
+        });
+    };
+#else
+    const auto clearSprite=clearNativeSceneColorBuffer;
+#endif
     const std::uint64_t clearStartUs = sceKernelGetProcessTimeWide();
     const bool spriteComposite=prepareSpriteComposite(nativeSceneMode &&
-        (roomAuthenticLitMode || roomAuthenticTexturedMode),nativeMenuFrame,vdp1Frame);
+        (roomAuthenticLitMode || roomAuthenticTexturedMode),nativeMenuFrame,vdp1Frame,clearSprite);
+#if LAGI_NATIVE_CLEAR_OVERLAP
+    if(clearFailed){
+        logging::writef("[NativeClearFailure] publication=%llu\n",clearPublication);
+        return;
+    }
+#endif
     // A requested retained frame cannot silently fall back to direct drawing.
     if(g_sceneVdp1Control.control.request && !spriteComposite)return;
     // The compositor writes every final-target pixel, including transparent
     // VDP1 holes resolved to RBG0/BACK. Only its input surface needs clearing.
-    if (!spriteComposite && !clearNativeSceneColorBuffer(colorBuffer, viewerRenderWidth(), viewerRenderHeight(), gxmPitch))
+    if (!spriteComposite && !clearSprite(colorBuffer, viewerRenderWidth(), viewerRenderHeight(), gxmPitch)) {
+#if LAGI_NATIVE_CLEAR_OVERLAP
+        logging::writef("[NativeClearFailure] publication=%llu direct=1\n",clearPublication);
+#endif
         return;
+    }
     // GXM initializes tile-local depth/stencil from these background values.
     // The backing buffers are spill storage, not an input to this scene:
     // clearing them on the CPU was unused work with force-load disabled.
@@ -19037,6 +19131,10 @@ static void renderBasicWingViewer()
         depthSurface, SCE_GXM_DEPTH_STENCIL_FORCE_LOAD_DISABLED);
     g_profileClearUs = static_cast<unsigned int>(
         sceKernelGetProcessTimeWide() - clearStartUs);
+#if LAGI_NATIVE_CLEAR_OVERLAP
+    // Keep clear and lighting counters disjoint.
+    g_profileClearUs-=clearWorkUs;
+#endif
 
     const std::uint64_t beginSceneStartUs = sceKernelGetProcessTimeWide();
     g_overlayVertexSlot = 0;
@@ -19112,49 +19210,7 @@ static void renderBasicWingViewer()
 
     if (roomAuthenticCameraMode &&
         (roomAuthenticLitMode || roomAuthenticLightingOnlyMode)) {
-        static std::vector<azel::SaturnGouraud555Quad> grayModeColorBackup;
-        static bool previousGrayMode = false;
-        if (previousGrayMode && !g_liveTownStaticRebuilt &&
-            grayModeColorBackup.size() == g_sceneCpuMesh.gouraud555.size())
-            g_sceneCpuMesh.gouraud555 = grayModeColorBackup;
-        const std::uint64_t lightingStartUs = sceKernelGetProcessTimeWide();
-        traceFieldPolygonStage("before");
-#if LAGI_NATIVE_GPU_LIGHTING_AB
-        if(!useIndependentLighting())
-#endif
-            updateLiveTownAzelLighting();
-        previousGrayMode = g_viewMode == 10;
-        if (previousGrayMode) {
-            grayModeColorBackup = g_sceneCpuMesh.gouraud555;
-            for (auto& quad : g_sceneCpuMesh.gouraud555)
-                for (auto& corner : quad.corner) {
-                    const float gray = (corner[0] + corner[1] + corner[2]) / 3.0f;
-                    corner[0] = corner[1] = corner[2] = gray;
-                }
-        }
-        traceFieldPolygonStage("after");
-        if (g_fieldProbeActive) {
-            for (const auto& probe : g_fieldPolygonProbes) {
-                const auto p = probe.polygon;
-                logging::writef(
-                    "[FieldPolygonVisibility] frame=%u p=%u prep=%u visible=%u\n",
-                    g_fieldProbeFrames, static_cast<unsigned int>(p),
-                    g_liveTownGouraudPrepValid,
-                    p < g_liveTownGouraudPrep.size() &&
-                        g_liveTownGouraudPrep[p].visible);
-            }
-        }
-        g_profileLightingUs = static_cast<unsigned int>(
-            sceKernelGetProcessTimeWide() - lightingStartUs);
-#if LAGI_NATIVE_GPU_LIGHTING_AB
-        if(g_lightingTrial.used){
-            const auto& a=g_gpuCorners;
-            g_profileLightingUs+=a.packUs+a.uploadUs+a.submitUs+a.waitUs+g_lightingTrial.residualUs;
-        }
-#endif
-#if LAGI_NATIVE_GPU_LIGHTING_AUDIT
-        compareGpuCorners();
-#endif
+        if(!litDuringClear)lightRoom();
     } else if (roomDiagnosticLitMode) {
         updateStaticRoomAzelLighting(false);
     }
@@ -19817,6 +19873,9 @@ static void renderBasicWingViewer()
         logging::writef("[NativeScenePresent] displayFailed=%08X\n",unsigned(displayResult));
         return;
     }
+#if LAGI_NATIVE_CLEAR_TRIAL
+    const unsigned priorVcount=g_lastPresentVcount;
+#endif
     const int vblankResult=sceDisplayWaitVblankStart();
     if(spriteComposite && vblankResult>=0) {
         const bool retained=vdp1Frame.accept();
@@ -19901,6 +19960,33 @@ static void renderBasicWingViewer()
             for(auto& totals:battleVfx.buckets)totals={};
         }
     } else battleVfx.valid=battleVfx.viewValid=false;
+#endif
+#if LAGI_NATIVE_CLEAR_TRIAL
+    // Same publication and completed display interval, no extra GPU drains.
+    static std::uint64_t lastMark=0,lastPublication=0;
+    static unsigned lastMode=0,lastArea=0;
+    const auto mark=presentStartUs+g_profilePresentUs;
+    const unsigned area=g_sceneGameMode==3u?g_flightTimingContext.area:0;
+    const bool paced=clearEligible && transferUsed &&
+        vblankResult>=0 && g_nativeFrameVblanks==2u;
+    if(paced && lastMark && clearPublication==lastPublication+1 &&
+       lastMode==g_sceneGameMode && lastArea==area && clearPublication%5==2){
+        logging::writef("[ClearPace] pub=%llu mode=%u area=%u sub=%u composite=%u overlap=%u ticks=%u "
+            "interval=%llu pre=%llu render=%u post=%llu present=%u clear=%u wait=%u light=%u "
+            "build=%u submit=%u finish=%u tasks=%u publish=%u visible=%u polys=%u tests=%u "
+            "sprites=%u bbox=%llu rbg=%u\n",
+            clearPublication,unsigned(g_sceneGameMode),area>>16,area&65535u,unsigned(spriteComposite),unsigned(litDuringClear),
+            unsigned(g_lastPresentVcount-priorVcount),static_cast<unsigned long long>(mark-lastMark),
+            static_cast<unsigned long long>(renderStartUs-lastMark),g_profileRenderUs,
+            static_cast<unsigned long long>(presentStartUs-renderStartUs-g_profileRenderUs),
+            g_profilePresentUs,g_profileClearUs,clearWaitUs,g_profileLightingUs,
+            g_profileBuildUs,g_profileSubmitUs,g_profileGxmFinishUs,g_profileTasksUs,
+            g_profileFramePublishUs,g_profileGouraudVisibleQuads,unsigned(g_sceneCpuMesh.polygonRecords.size()),
+            g_profilePrimaryCornerTests,g_profileSprites.draws,
+            static_cast<unsigned long long>(g_profileSprites.bboxPixels),g_profileRbgResolveUs);
+    }
+    lastMark=paced?mark:0;
+    lastPublication=clearPublication;lastMode=g_sceneGameMode;lastArea=area;
 #endif
     recordFlightPresentation(
         nativeSceneMode && g_sceneGameMode == 3u,
