@@ -3,6 +3,11 @@
 #include <cstring>
 
 int main() {
+    using lagi::vdp2_snapshot::exchangeEligible;
+    for(unsigned mode=0;mode<6;++mode)
+        for(unsigned mask=0;mask<16;++mask)
+            assert(exchangeEligible(mode,mask&1,mask&2,mask&4,mask&8)==
+                   (mode>=1 && mode<=3 && mask==0));
     lagi::vdp2_snapshot::TextBanks<16,4> b;
     auto stage=[&](unsigned value){
         b.beginStage(true);
@@ -42,4 +47,9 @@ int main() {
     b.restore();
     b.front()=b.pending(); // movie or full copy
     check(123);
+    for(unsigned i=0;i<240;++i){
+        stage(i);
+        assert(b.exchange(exchangeEligible(3,false,0,false,0),true));
+        check(i);
+    }
 }

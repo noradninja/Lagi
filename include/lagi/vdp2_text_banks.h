@@ -3,6 +3,11 @@
 #include <cstdint>
 
 namespace lagi::vdp2_snapshot {
+constexpr bool exchangeEligible(unsigned mode, bool retention, unsigned menu,
+                                bool saveLayout, unsigned scope) {
+    return mode>=1 && mode<=3 && !retention && !menu && !saveLayout && !scope;
+}
+
 // Only the producer changes indices, under the existing frame slot.
 // The renderer reads front() until it returns that slot.
 template<std::size_t Vram, std::size_t Cram>

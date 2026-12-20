@@ -3257,6 +3257,8 @@ bool init()
 #endif
 #if LAGI_TEXT_BANK_TRIAL
     logging::writef("[BankTrial] version=1 block=30 stride=5 overlap=1\n");
+#elif LAGI_TEXT_BANK_EXCHANGE && LAGI_NATIVE_CLEAR_OVERLAP
+    logging::writef("[FixedPacing] version=1 exchange=1 overlap=1\n");
 #elif LAGI_NATIVE_CLEAR_TRIAL
     logging::writef("[ClearTrial] version=1 block=30 stride=5\n");
 #endif
@@ -4174,7 +4176,7 @@ static void publishMovieOverlaySnapshot()
     g_vdp2TextValid = g_pendingVdp2TextValid;
     if (!g_vdp2TextValid)
         return;
-#if LAGI_TEXT_BANK_TRIAL
+#if LAGI_TEXT_BANK_EXCHANGE
     g_textBanks.restore();
 #endif
     std::memcpy(g_textBanks.front().vram, g_textBanks.pending().vram, sizeof(g_textBanks.front().vram));
@@ -4940,7 +4942,7 @@ bool frontend_present_vdp2(
                   "front-end CRAM snapshot exceeds uploaded CRAM");
     static_assert(sizeof(g_textBanks.front().vram) <= vramBytes,
                   "front-end text snapshot exceeds uploaded VRAM");
-#if LAGI_TEXT_BANK_TRIAL
+#if LAGI_TEXT_BANK_EXCHANGE
     g_textBanks.restore();
 #endif
     std::memcpy(g_textBanks.front().cram, cram, sizeof(g_textBanks.front().cram));
@@ -21723,11 +21725,19 @@ void presentation_publish_frame()
 #if LAGI_VDP2_INCREMENTAL_SNAPSHOT_COPY
 #if LAGI_TEXT_BANK_TRIAL
         const auto textStart=sceKernelGetProcessTimeWide();
-        const bool candidate=g_sceneGameMode>=1 && g_sceneGameMode<=3 &&
-            !control.request && !g_pendingVdp2MenuId && !g_pendingVdp2SaveLayout &&
-            !g_textScanPolicy.previousScope && lagi::clear_trial_overlap(g_sceneVdp1Control.publication);
-        g_textExchanged=g_textBanks.exchange(candidate,g_textPublishDebt.isAll());
-        const unsigned publishBlocks=g_textExchanged ? 0u :
+#endif
+#if LAGI_TEXT_BANK_EXCHANGE
+        bool candidate=lagi::vdp2_snapshot::exchangeEligible(g_sceneGameMode,
+            control.request!=0,g_pendingVdp2MenuId,g_pendingVdp2SaveLayout,
+            g_textScanPolicy.previousScope);
+#if LAGI_TEXT_BANK_TRIAL
+        candidate=candidate && lagi::clear_trial_overlap(g_sceneVdp1Control.publication);
+#endif
+        const bool exchanged=g_textBanks.exchange(candidate,g_textPublishDebt.isAll());
+#if LAGI_TEXT_BANK_TRIAL
+        g_textExchanged=exchanged;
+#endif
+        const unsigned publishBlocks=exchanged ? 0u :
 #else
         const unsigned publishBlocks=
 #endif
@@ -22021,7 +22031,7 @@ void presentation_set_vdp2_text(
 #endif
 #if LAGI_VDP2_INCREMENTAL_SNAPSHOT_COPY
     using namespace lagi::vdp2_dirty;
-#if LAGI_TEXT_BANK_TRIAL
+#if LAGI_TEXT_BANK_EXCHANGE
     // Scope zero forces a full overwrite with no old-image comparison.
     g_textBanks.beginStage(incrementalScope==0);
 #endif
