@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lagi · P1.4B.10D hardware validation</title>
+<style>
+body{max-width:45rem;margin:4vh auto;padding:1.2rem;background:#0c1821;color:#efefeb;font:17px/1.55 system-ui}
+h1{line-height:1.1}small,b{color:#80e6c0}label,section,pre{display:block;background:#162937;padding:1rem;margin:.6rem 0;border-radius:.5rem}
+select,input,button,textarea{font:inherit;max-width:100%;accent-color:#80e6c0}
+select{float:right;margin-left:.5rem}label{display:flow-root}button{padding:.6rem 1rem;background:#80e6c0;color:#0c1821;border:0;border-radius:.4rem}
+pre{white-space:pre-wrap;overflow-wrap:anywhere}textarea{box-sizing:border-box;width:100%}
+</style>
+<small>NEPTUNE / P1.4B.10D &middot; 57a8dd7</small>
+<h1>Garil A5 rebuild trace</h1>
+<p>Use Full view and unchanged clocks. Fixed pacing stays on. Logging adds overhead, so use this run to identify causes. The previous Release run remains the performance baseline.</p>
+<section><b>One continuous run</b><ol>
+<li>Enter Garil A5. Hold a nearby smooth view for 15 seconds.</li>
+<li>Fly through the slow stretch and return over the same route three times. Include the approach and the turn. If possible, hold the slow view for 15 seconds and pan across it slowly.</li>
+<li>Stay in the field another 10 seconds. Note direction, landmarks and any missing geometry or texture changes. Valley is optional.</li>
+<li>Load the original log below. Save the report and return both files. Use N/T where necessary.</li>
+</ol></section>
+<section><b>Open the fresh lagi.log</b><p>The file stays on this device. Save the report below and return it with the original log.</p><input id="file" type="file" aria-label="Vita log"></section>
+<pre id="out">Waiting for the startup log</pre>
+<div id="checks"></div>
+<textarea id="notes" rows="5" placeholder="Device, clocks, locations, order, FPS at each angle and any artifacts" aria-label="Notes"></textarea>
+<p><button id="save">Save test report</button></p>
+<small>Return the original log as well. Video is only needed for a visible regression.</small>
+<script>
+const el=id=>document.getElementById(id);
+const checks=['Full view with usual clocks','Garil A5 smooth hold complete','Three out-and-back passes complete','Slow hold and camera pan complete','No geometry, texture or lighting regressions','Optional Valley comparison complete'];
+for(const item of checks){
+ const row=document.createElement('label');
+ row.innerHTML='<select><option>Pending</option><option>PASS</option><option>FAIL</option><option>N/T</option></select>'+item;
+ el('checks').append(row);
+}
+function review(log){
+ const lines=log.split(/\r?\n/);
+ const rows=name=>lines.filter(l=>l.startsWith('['+name+']')).map(l=>
+   Object.fromEntries(Array.from(l.matchAll(/(\w+)=(\S+)/g),m=>[m[1],m[2]])));
+ const once=(tag,fields)=>{
+   const r=rows(tag).filter(x=>tag!=='VDP1RetainProbe' || 'result' in x);
+   return r.length===1 && Object.entries(fields).every(([k,v])=>r[0][k]===String(v));
+ };
+ if(!once('FixedPacing',{version:1,exchange:1,overlap:1}) ||
+    !once('FieldRebuildTrace',{version:1}) || !once('VDP1RetainProbe',{result:'PASS'}) ||
+    /^\[(BankTrial|BankDetail|ClearTrial|ClearPace|NativeClearFailure|NativeScenePresent\] (displayFailed|finalEndFailed))/m.test(log))
+    return 'CHECK BUILD OR STARTUP • Return the original log.';
+ const fields='pub area sub phase ticks rebuild lod add remove order resource transform ambiguous same shifted source prefix suffix hits misses prepare signature dirty count cold invalid geomReuse texReuse uploaded xyz uv classUs cacheUs uploadUs texUs subdivUs copyUs buildUs renderUs finishUs'.split(' ');
+ const flags='rebuild order ambiguous prepare signature dirty count cold invalid geomReuse texReuse'.split(' ');
+ const groups=new Map(),seen=new Set();
+ for(const row of rows('FieldRebuild')){
+   const x=Object.fromEntries(fields.map(k=>[k,Number(row[k])]));
+   if(!fields.every(k=>/^\d+$/.test(row[k]) && Number.isSafeInteger(x[k])) ||
+      flags.some(k=>x[k]>1) || !x.ticks || !x.pub || seen.has(x.pub) ||
+      x.same+x.shifted>x.source || (!x.rebuild && (x.same || x.shifted || x.lod || x.add || x.remove || x.order || x.resource || x.transform || x.ambiguous)))
+      return 'CHECK RECORD • Incomplete or inconsistent frame '+(row.pub||'?');
+   seen.add(x.pub);
+   const name=({2:'Valley',3:'Garil'}[x.area]||'Field '+x.area)+' / sub '+x.sub+' / phase '+x.phase;
+   if(!groups.has(name))groups.set(name,[]);
+   groups.get(name).push(x);
+ }
+ const med=a=>{if(!a.length)return '—';a.sort((a,b)=>a-b);return (a[(a.length-1)>>1]+a[a.length>>1])/2};
+ const out=[seen.size+' field intervals • timing in µs','Late / total. Change types can overlap.'];
+ const rate=a=>a.filter(x=>x.ticks>2).length+' / '+a.length;
+ let ready=false;
+ for(const [name,g] of groups){
+    const rebuilt=g.filter(x=>x.rebuild);
+    const late=rebuilt.filter(x=>x.ticks>2),fast=rebuilt.filter(x=>x.ticks===2);
+    if(g[0].area===3 && g[0].sub===4 && g[0].phase===4 && fast.length && late.length)ready=true;
+    out.push('',name+'    '+rate(g),'No rebuild    '+rate(g.filter(x=>!x.rebuild)),'Rebuilt    '+rate(rebuilt));
+    for(const [label,f] of Object.entries({Variant:x=>x.lod,Membership:x=>x.add||x.remove,Reorder:x=>x.order,Resource:x=>x.resource,Transform:x=>x.transform,Ambiguous:x=>x.ambiguous,Unclassified:x=>!(x.lod||x.add||x.remove||x.order||x.resource||x.transform||x.ambiguous)}))
+       out.push(label.padEnd(15)+rate(rebuilt.filter(f)));
+    out.push('Rebuild medians • on time / late');
+    for(const k of 'classUs cacheUs uploadUs texUs subdivUs copyUs buildUs finishUs same shifted prefix suffix xyz uv'.split(' '))
+      out.push(k.padEnd(14)+[fast,late].map(a=>med(a.filter(x=>!x.ambiguous).map(x=>x[k]))).join(' / '));
+ }
+ out.push('Ambiguous identities excluded from medians. Same and shifted count unchanged source polygons by starting offset. These are not measured reusable bytes.');
+ return [ready?'A5 COMPARISON AVAILABLE':'NEED A5 ON-TIME AND LATE REBUILDS',...out].join('\n');
+}
+el('file').onchange=async e=>{
+ const file=e.target.files[0];
+ el('out').textContent='Waiting for a readable log';
+ if(file)try{el('out').textContent=review(await file.text());}
+ catch{el('out').textContent='Unable to read this file. Select the original log again.';}
+};
+el('save').onclick=()=>{
+ const text=['Lagi P1.4B.10D · 57a8dd7',el('out').textContent,...Array.from(document.querySelectorAll('select'),(s,i)=>s.value+' · '+checks[i]),el('notes').value].join('\n');
+ const a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob([text],{type:'text/plain'}));
+ a.download='Lagi_P14B10D_result.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+</script></html>
