@@ -29,12 +29,12 @@ int main(){
     check(18);check(6);check(12);check(65535);
     assert(!s.identity(indices.data(),65536,65536));
     assert(!s.identity(indices.data(),15,14));
-    s.scratchIndices(); std::fill_n(indices.begin(),24,99); // wire
+    s.scratchIndices(); std::fill_n(indices.begin(),24,std::uint16_t{99}); // wire
     check(12);check(24);
     s.scratchIndices();indices[0]=8;indices[23]=3; // flat, both ends
     check(24);
     s.prepare(true,6);s.reset();
     assert(!s.deferred());
-    std::fill(indices.begin(),indices.end(),65535);check(65535);
+    std::fill(indices.begin(),indices.end(),std::uint16_t{65535});check(65535);
     std::puts("PASS deferred base restore, prefix invalidation, index scratch and growth");
 }

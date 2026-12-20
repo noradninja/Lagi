@@ -16,7 +16,7 @@ unsigned g_vdp1SubdivVertexCapacity=18,g_vdp1SubdivIndexCapacity=48;
 bool fullSubdivMode=true,g_vdp1TexturedReady=true,g_staticRoomCpuReady=false;
 struct {bool lightingValid=false;} g_staticRoomCpuMesh;
 struct LivePolygonLightState {bool valid=false;};
-std::vector<LivePolygonLightState> g_liveTownPolygonLights{{true}};
+std::vector<LivePolygonLightState> g_liveTownLightStates{{true}};
 Vdp1ModelSource liveTownVdp1Source(){return model;}
 #include "subdivision_ready.inc"
 bool route(){
@@ -37,7 +37,7 @@ int main(){
     g_residentVdp1Model=ResidentVdp1Model::LiveTown;
     --g_vdp1SubdivVertexCapacity;assert(!route());++g_vdp1SubdivVertexCapacity;
     --g_vdp1SubdivIndexCapacity;assert(!route());++g_vdp1SubdivIndexCapacity;
-    g_liveTownPolygonLights[0].valid=false;assert(!route());
+    g_liveTownLightStates[0].valid=false;assert(!route());
     g_staticRoomCpuMesh.lightingValid=true;assert(!route());
     g_staticRoomCpuReady=true;assert(route());
     std::puts("PASS production subdivision stream gate: shaders, buffers, capacities, mode, textures, lighting and fallback");

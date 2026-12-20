@@ -4,7 +4,7 @@ $scratch=Join-Path ([IO.Path]::GetTempPath()) ('lagi-sub-stream-'+[guid]::NewGui
 New-Item -ItemType Directory $scratch | Out-Null
 $source=Get-Content -Raw "$repo/src/platform/vita/neptune_renderer.cpp"
 $a=$source.IndexOf('static bool liveSubdivisionBuffersReady(')
-$b=$source.IndexOf('static bool buildLiveTownFrame()', $a)
+$b=$source.IndexOf("`n}", $a)+2
 if($a -lt 0 -or $b -le $a){throw 'Shared readiness boundary changed'}
 [IO.File]::WriteAllText("$scratch/subdivision_ready.inc",$source.Substring($a,$b-$a))
 $a=$source.IndexOf('        const bool subdivisionOnly =')
