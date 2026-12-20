@@ -406,3 +406,9 @@ Startup retained probe PASS 17–23. Palette hash 34732ED1 persists across Camp 
 Combat: BTL_A5 overlay 1/sub10 entry at 2334. Twenty-four consecutive 120-interval presentation windows (2482–3412, 2880 intervals) report 29.969–29.970 FPS, zero over-two-vblank intervals and worst interval 33395 us, corroborating normal combat FPS. Entry/loading/exit not included in this steady-window statistic. Field morph windows include occasional missed vblanks (5043: 29.845 FPS, one over two; 6858: 29.600 FPS, three over two); distinguish user-observed 30 FPS and elimination of sustained 20 FPS from perfect frame pacing. Do not claim all frames meet deadline. No further G.45 runtime optimization required before resuming content progression; retain snapshot/publication and geometry rebuild costs as optional future optimization targets and do not introduce new changes without a measured need.
 
 Next: resume deferred E.5 Caravan progression from the repository's current native/Azel task and transition boundaries. Audit actual existing implementation and authored data before changes; keep G.45 accepted behavior as regression baseline, atomic commits until hardware gate. Documentation-only acceptance commit.
+
+## P1.4B.9 | Continuous frame pacing accepted
+
+Caravan holds and pans passed at 30 FPS with text bank exchange and
+clear overlap. Garil A5 still misses during static rebuilds. Movie
+subtitles remain open. [Device counts and follow-up](P14B_10_FIELD_REBUILDS.md).
