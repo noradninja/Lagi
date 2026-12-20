@@ -784,6 +784,14 @@ static FieldPlacementWindow g_fieldPlacementWindow;
 #endif
 #if LAGI_FIELD_CACHE_TRACE
 static lagi::FieldCacheHistory g_fieldCacheHistory;
+#if LAGI_FIELD_REBUILD_TRACE
+struct FieldRebuildSample {
+    lagi::FieldCacheDelta delta{};
+    unsigned baseline=0,classifyUs=0,prefix=0,suffix=0,hits=0,misses=0;
+    unsigned geometryReuse=0,textureReuse=0,prefixInvalid=0;
+};
+static FieldRebuildSample g_fieldRebuild;
+#endif
 struct FieldCacheWindow {
     unsigned frames=0,rebuilds=0,baseline=0,lodFrames=0,lod=0,
         entryExitFrames=0,added=0,removed=0,orderFrames=0,
@@ -1890,6 +1898,31 @@ static void recordFlightPresentation(
     const std::uint64_t accountedUs =
         static_cast<std::uint64_t>(g_profileRenderUs) + postRenderUs + g_profilePresentUs;
     const std::uint64_t preRenderUs = intervalUs > accountedUs ? intervalUs - accountedUs : 0u;
+#if LAGI_FIELD_REBUILD_TRACE
+    // This endpoint is after display. Include fast frames for the denominator.
+    const auto pub=azel_bridge::published_frame_number();
+    if(g_viewMode==7 && window.lastUs && !contextBoundary && pub==window.lastFrame+1 &&
+       g_nativeFrameVblanks==2 && intervalVblanks && !g_fieldRebuild.baseline) {
+        const auto& r=g_fieldRebuild;
+        const auto& d=r.delta;
+        const auto& p=g_fieldPrepareFrame;
+        const auto& q=g_fieldSubdivCounters;
+        logging::writef("[FieldRebuild] pub=%llu area=%u sub=%u phase=%u ticks=%u rebuild=%u "
+            "lod=%u add=%u remove=%u order=%u resource=%u transform=%u ambiguous=%u "
+            "same=%u shifted=%u source=%u prefix=%u suffix=%u hits=%u misses=%u "
+            "prepare=%u signature=%u dirty=%u count=%u cold=%u invalid=%u geomReuse=%u texReuse=%u uploaded=%u "
+            "xyz=%u uv=%u classUs=%u cacheUs=%u uploadUs=%u texUs=%u subdivUs=%u copyUs=%u "
+            "buildUs=%u renderUs=%u finishUs=%u\\n",
+            static_cast<unsigned long long>(pub),g_flightTimingContext.area>>16,
+            g_flightTimingContext.area&65535u,g_flightTimingContext.phase,intervalVblanks,unsigned(g_liveTownStaticRebuilt),
+            d.lod,d.added,d.removed,unsigned(d.reordered),d.resource,d.transform,unsigned(d.ambiguous),
+            d.samePolys,d.shiftedPolys,g_liveTownStaticSubmittedPolygons,r.prefix,r.suffix,r.hits,r.misses,
+            p.prepared,p.signature,p.dirty,p.count,p.notReady,r.prefixInvalid,r.geometryReuse,r.textureReuse,p.uploaded,
+            q.positionWrites,q.uvWrites,r.classifyUs,g_profileBuildCacheUs,g_profileBuildUploadUs,
+            g_profilePrepareTextureUploadUs,g_profilePrepareSubdivBuildUs,g_profilePrepareCopyUs,
+            g_profileBuildUs,g_profileRenderUs,g_profileGxmFinishUs);
+    }
+#endif
     if (g_profileRenderUs > 30000u || intervalVblanks > 2u) {
         logging::writef(
             "[FlightPresentOutlier] mode=%u baseline=%u render=%uus "
@@ -3254,6 +3287,9 @@ bool init()
         unsigned(LAGI_NATIVE_SHADOW_TRACE),unsigned(LAGI_WORLD_SPRITE_TRACE));
 #if LAGI_NATIVE_TEMPORAL_POINT
     logging::writef("[NativeTemporalPoint] version=1 previousOnly=1 positionOnly=1\n");
+#endif
+#if LAGI_FIELD_REBUILD_TRACE
+    logging::writef("[FieldRebuildTrace] version=1\\n");
 #endif
 #if LAGI_TEXT_BANK_TRIAL
     logging::writef("[BankTrial] version=1 block=30 stride=5 overlap=1\n");
@@ -7387,6 +7423,10 @@ bool prepare_vdp1_model(
             (g_vdp1SubdivVertices && g_vdp1SubdivIndices &&
              g_vdp1SubdivVertexCapacity >= allocationPolygons * 9u &&
              g_vdp1SubdivIndexCapacity >= allocationPolygons * 24u));
+#if LAGI_FIELD_REBUILD_TRACE
+    g_fieldRebuild.geometryReuse=reuseGeometry;
+    g_fieldRebuild.textureReuse=reuseTextures;
+#endif
 
     g_profilePrepareReleaseUs = 0u;
     g_profilePrepareBaseAllocUs = 0u;
@@ -9950,19 +9990,34 @@ static bool buildNativeSceneFrame()
     // Observe only signature changes (and the first baseline). No per-object
     // logging or per-frame hash table allocation on stable field frames.
     lagi::FieldCacheDelta fieldCacheDelta{};
+#if LAGI_FIELD_REBUILD_TRACE
+    // The same placement numbers may be reused across field boundaries.
+    static unsigned lastArea=0;
+    static std::uint64_t lastBuild=0;
+    const auto serial=azel_bridge::published_frame_number();
+    if(g_sceneGameMode!=3u || lastArea!=g_flightTimingContext.area || serial!=lastBuild+1)
+        g_fieldCacheHistory.reset();
+    lastArea=g_flightTimingContext.area;
+    lastBuild=serial;
+    g_fieldRebuild.prefixInvalid=!previousMappedPrefixValid;
+#endif
     bool fieldCacheBaseline=false;
     std::uint64_t fieldCacheClassificationUs=0;
     if(g_sceneGameMode==3u &&
        (g_liveTownStaticRebuilt || !g_fieldCacheHistory.initialized())) {
         const auto started=sceKernelGetProcessTimeWide();
         fieldCacheBaseline=!g_fieldCacheHistory.initialized();
+        std::size_t sourceFirst=0;
         g_fieldCacheHistory.begin();
         for(const auto order:staticOrders) {
             const auto& submission=orderedSubmissions[order];
-            if(!submission.state.fieldEnvironment) continue;
             const auto* model=azel_bridge::published_adapted_model(
                 static_cast<std::uint32_t>(submission.adaptedModelIndex));
+            const auto first=sourceFirst;
+            sourceFirst+=model->polygons.size();
+            if(!submission.state.fieldEnvironment) continue;
             lagi::FieldCacheVariant v{};
+            v.sourceFirst=first;
             v.placement={submission.bundleIndex,submission.cellIndex,submission.objectIndex};
             v.model=reinterpret_cast<std::uintptr_t>(submission.model);
             v.generation=submission.modelGeneration;
@@ -9975,6 +10030,11 @@ static bool buildNativeSceneFrame()
         fieldCacheDelta=g_fieldCacheHistory.finish();
         fieldCacheClassificationUs=sceKernelGetProcessTimeWide()-started;
     }
+#endif
+#if LAGI_FIELD_REBUILD_TRACE
+    g_fieldRebuild.delta=fieldCacheDelta;
+    g_fieldRebuild.baseline=fieldCacheBaseline;
+    g_fieldRebuild.classifyUs=static_cast<unsigned>(fieldCacheClassificationUs);
 #endif
     bool freshlyAppendedStaticLighting = g_liveTownStaticRebuilt;
 #if LAGI_FIELD_PLACEMENT_CACHE
@@ -10187,6 +10247,10 @@ static bool buildNativeSceneFrame()
 #if LAGI_FIELD_CACHE_TRACE
                 auto& w=g_fieldPlacementWindow;
                 w.lookupUs+=sceKernelGetProcessTimeWide()-lookupStart;
+#if LAGI_FIELD_REBUILD_TRACE
+                if(preparedVertices)++g_fieldRebuild.hits;
+                else ++g_fieldRebuild.misses;
+#endif
                 if(preparedVertices){++w.hits;w.hitVertices+=key.vertices;}
                 else {++w.misses;w.missVertices+=key.vertices;}
 #endif
@@ -10262,6 +10326,10 @@ static bool buildNativeSceneFrame()
         g_sceneCpuMesh.vertices.resize(vertexCursor);
         g_sceneCpuMesh.polygonRecords.resize(g_sceneCpuMesh.polygonTextureIndices.size());
 #if LAGI_FIELD_PLACEMENT_CACHE && !NEPTUNE_GEOMETRY_PAYLOAD_PROBE
+#if LAGI_FIELD_REBUILD_TRACE
+        g_fieldRebuild.prefix=static_cast<unsigned>(polygonEnd);
+        g_fieldRebuild.suffix=retainedSuffixRecords;
+#endif
         if((retainedSuffixVertices || suffixAudits) && g_profileAppendSample)
             logging::writef("[NativeStaticSuffix] frame=%llu vertices=%u savedBytes=%u audits=%u\n",
                 static_cast<unsigned long long>(azel_bridge::published_frame_number()),
@@ -20059,6 +20127,9 @@ static int renderThreadMain(SceSize, void*)
         // Consume them here, on LagiRender, before any movie/scene renderer
         // can observe the affected material, static-range, or GPU state.
 #if LAGI_FIELD_CACHE_TRACE
+#if LAGI_FIELD_REBUILD_TRACE
+        g_fieldRebuild={};
+#endif
         g_fieldPrepareFrame={};
 #endif
         applyPendingRendererInvalidation();
