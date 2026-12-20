@@ -16,6 +16,15 @@ struct GpuCornerAudit {
     SceUID clipUid=-1;
     void* targets=nullptr;
     unsigned uploadUs=0;
+#if LAGI_NATIVE_GPU_LIGHTING_AB
+    struct Request {
+        std::size_t polygon;
+        unsigned mode;
+        std::int16_t row[3];
+    };
+    std::vector<Request> requests;
+    unsigned gatherUs=0,emitUs=0;
+#endif
     unsigned eligible=0,unsupported=0,overflow=0,packUs=0,submitUs=0,waitUs=0;
     unsigned long long publication=0;
     std::vector<std::size_t> polygons;
@@ -36,6 +45,9 @@ struct GpuCornerAudit {
     }
     void reset() {
         polygons.clear();
+#if LAGI_NATIVE_GPU_LIGHTING_AB
+        requests.clear();
+#endif
         eligible=unsupported=overflow=0;
         batch.reset(triangle);
     }
@@ -220,6 +232,16 @@ struct GpuCornerAudit {
         if(!l.additionalLight.active || !l.additionalPointPerCorner)return;
         ++eligible;
         if(l.transientLaserLightCount || (mode!=1 && r.lightingCount<4)){++unsupported;return;}
+#if LAGI_NATIVE_GPU_LIGHTING_AB
+        requests.push_back({p,mode,{row[0],row[1],row[2]}});
+    }
+    void emit(const Request& req) {
+        const auto p=req.polygon;
+        const auto mode=req.mode;
+        const auto* row=req.row;
+        const auto& l=g_liveTownLightStates[g_liveTownPolygonLightIndices[p]];
+        const auto& r=g_sceneCpuMesh.polygonRecords[p];
+#endif
         if(batch.count()+4>glight::capacity){++overflow;return;}
         const unsigned slot=g_liveTownPolygonLightIndices[p];
         glight::LightBlock block{};

@@ -26,6 +26,12 @@ static void prepareGpuCorners() {
     a.publication=publication;
     TownLightingMetrics metrics;
     traverseTownLighting<true,true>(nullptr,nullptr,metrics);
+#if LAGI_NATIVE_GPU_LIGHTING_AB
+    const auto gathered=sceKernelGetProcessTimeWide();
+    a.gatherUs=unsigned(gathered-t);
+    for(const auto& req:a.requests)a.emit(req);
+    a.emitUs=unsigned(sceKernelGetProcessTimeWide()-gathered);
+#endif
     a.packUs=unsigned(sceKernelGetProcessTimeWide()-t);
     if(a.polygons.empty()){
         logging::writef("[GpuLightIdle] publication=%llu eligible=%u unsupported=%u overflow=%u\n",
@@ -72,6 +78,10 @@ static void compareGpuCorners() {
     }
     const unsigned verifyUs=unsigned(sceKernelGetProcessTimeWide()-t);
     const unsigned tested=unsigned(a.polygons.size());
+#if LAGI_NATIVE_GPU_LIGHTING_AB
+    logging::writef("[GpuLightPack] publication=%llu gatherUs=%u emitUs=%u requests=%u\n",
+        a.publication,a.gatherUs,a.emitUs,unsigned(a.requests.size()));
+#endif
     logging::writef("[GpuLight] publication=%llu scene=%u triangle=%u tests=%u eligible=%u tested=%u "
         "applied=%u fallback=%u unsupported=%u overflow=%u missing=%u corners=%u channels=%u peak=%u "
         "lit=%u litApplied=%u cpuUs=%u packUs=%u submitUs=%u waitUs=%u verifyUs=%u bytes=%u uploadUs=%u draws=%u uniformBytes=%u\n",
