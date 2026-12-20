@@ -78,7 +78,48 @@ void testUniforms(){
         assert(b.uniformBytes()==80*(controls+21));
     }
 }
+void testSchedule(){
+    Schedule s;
+    for(unsigned cycle=0;cycle<3;++cycle)for(unsigned step=0;step<81;++step){
+        const auto mode=s.begin(1000+cycle*81+step,2,true);
+        const char* order="CGGCGCCG";
+        assert(mode==(!step?Schedule::Check:order[(step-1)%8]=='C'?Schedule::CPU:Schedule::GPU));
+        s.end(true);
+    }
+    assert(s.begin(1243,2,true)==Schedule::Check);s.end(true);
+    assert(s.begin(1245,2,true)==Schedule::Check);s.end(true);
+    assert(s.begin(1246,1,true)==Schedule::Check);s.end(true);
+    assert(s.begin(1247,1,false)==Schedule::Off);
+    assert(s.begin(1248,1,true)==Schedule::Check);s.end(true);
+    assert(s.begin(1249,1,true)==Schedule::CPU); // interrupted render
+    assert(s.begin(1250,1,true)==Schedule::Check);s.end(false);
+    assert(s.begin(1251,1,true)==Schedule::Check);s.locked=true;s.end(true);
+    assert(s.begin(1252,1,true)==Schedule::Off);
+}
+void testDecode(){
+    Decoder d;
+    struct Q {float corner[4][3];} q{},ref{};
+    std::vector<std::uint32_t> pix(width*height);
+    for(unsigned n=controls;n<capacity;n+=4){
+        for(unsigned c=0;c<4;++c){
+            auto& pixel=pix[offset(n+c)];pixel=0xff000000u;
+            for(unsigned k=0;k<3;++k){
+                const unsigned v=((n+c)*(k+3)+k)%32;
+                ref.corner[c][k]=shade(int(v));
+                pixel|=(v*8+4)<<(8*k);
+            }
+        }
+        assert(d.read(pix.data(),n,q) && !std::memcmp(&q,&ref,sizeof(q)));
+        for(unsigned c=0;c<4;++c){
+            auto& pixel=pix[offset(n+c)];const auto saved=pixel;
+            pixel&=0xfeffffff;
+            assert(!d.read(pix.data(),n,q));
+            pixel=saved;
+        }
+    }
+}
 int main(){
+    testSchedule();testDecode();
     testUniforms();
     checkDelta<1>();checkDelta<4096>();
 }

@@ -19,10 +19,22 @@ static void prepareGpuCorners() {
         if(!a.ready)a.release();
         a.attempted=true;
     }
-    if(!a.ready)return;
+    if(!a.ready){
+#if LAGI_NATIVE_GPU_LIGHTING_AB
+        g_lightingTrial.stop("init");
+#endif
+        return;
+    }
+#if LAGI_NATIVE_GPU_LIGHTING_AB
+    if(a.pointSize!=1){g_lightingTrial.stop("coverage");return;}
+#endif
     const auto t=sceKernelGetProcessTimeWide();
     a.reset();
-    a.changed.assign(n,0);
+#if LAGI_NATIVE_GPU_LIGHTING_AB
+    if(g_lightingTrial.gpu())g_lightingTrial.omitted.assign(n,0);
+    else
+#endif
+        a.changed.assign(n,0);
     a.publication=publication;
     TownLightingMetrics metrics;
     traverseTownLighting<true,true>(nullptr,nullptr,metrics);
@@ -30,10 +42,22 @@ static void prepareGpuCorners() {
     const auto gathered=sceKernelGetProcessTimeWide();
     a.gatherUs=unsigned(gathered-t);
     for(const auto& req:a.requests)a.emit(req);
+    if(g_lightingTrial.gpu())
+        for(auto p:a.polygons)g_lightingTrial.omitted[p]=1;
     a.emitUs=unsigned(sceKernelGetProcessTimeWide()-gathered);
 #endif
     a.packUs=unsigned(sceKernelGetProcessTimeWide()-t);
+#if LAGI_NATIVE_GPU_LIGHTING_AB
+    if(a.unsupported || a.overflow){
+        g_lightingTrial.stop(a.overflow?"overflow":"unsupported");
+        return;
+    }
+#endif
     if(a.polygons.empty()){
+#if LAGI_NATIVE_GPU_LIGHTING_AB
+        static unsigned idle=0;
+        if(idle++%60u)return;
+#endif
         logging::writef("[GpuLightIdle] publication=%llu eligible=%u unsupported=%u overflow=%u\n",
             publication,a.eligible,a.unsupported,a.overflow);
         return;
@@ -45,16 +69,60 @@ static void prepareGpuCorners() {
 #endif
         logging::writef("[GpuLightSkip] publication=%llu reason=%s rc=%08x\n",publication,a.stage,unsigned(a.rc));
         a.ready=false;
+#if LAGI_NATIVE_GPU_LIGHTING_AB
+        g_lightingTrial.stop("draw");
+#endif
         return;
     }
     a.pending=true;
+#if LAGI_NATIVE_GPU_LIGHTING_AB
+    if(g_lightingTrial.gpu()){
+        // This is the only scalar pass on an independent frame. Use
+        // isolated replay caches and skip every submitted polygon.
+        const auto start=sceKernelGetProcessTimeWide();
+        TownLightingMetrics rest;
+        traverseTownLighting<true>(g_sceneCpuMesh.gouraud555.data(),
+            g_lightingTrial.omitted.data(),rest);
+        publishLightingMetrics(rest);
+        g_lightingTrial.residualUs=unsigned(sceKernelGetProcessTimeWide()-start);
+    }
+#endif
 }
+
+#if LAGI_NATIVE_GPU_LIGHTING_AB
+static bool useIndependentLighting(){
+    auto& a=g_gpuCorners;
+    auto& trial=g_lightingTrial;
+    if(!trial.gpu() || !a.pending)return false;
+    a.pending=false;
+    if(a.publication!=azel_bridge::published_frame_number()){
+        trial.stop("publication");return false;
+    }
+    const auto start=sceKernelGetProcessTimeWide();
+    const auto* data=static_cast<const volatile std::uint32_t*>(a.color);
+    unsigned index=glight::controls;
+    for(auto p:a.polygons){
+        // On failure the caller overwrites the entire visible mesh
+        // from the CPU path before subdivision or any live submission.
+        if(!trial.decoder.read(data,index,g_sceneCpuMesh.gouraud555[p])){
+            trial.stop("missing");return false;
+        }
+        index+=4;
+    }
+    trial.readUs=unsigned(sceKernelGetProcessTimeWide()-start);
+    trial.used=true;
+    return true;
+}
+#endif
 
 static void compareGpuCorners() {
     auto& a=g_gpuCorners;
     if(!a.pending)return;
     a.pending=false;
     if(a.publication!=azel_bridge::published_frame_number()){
+#if LAGI_NATIVE_GPU_LIGHTING_AB
+        g_lightingTrial.stop("publication");
+#endif
         logging::writef("[GpuLightSkip] publication=%llu reason=publication\n",a.publication);
         return;
     }
@@ -67,6 +135,12 @@ static void compareGpuCorners() {
         azel::SaturnGouraud555Quad output{};
         const auto result=glight::compareQuad(data,index,live,output);
         lit+=a.changed[p];
+#if LAGI_NATIVE_GPU_LIGHTING_AB
+        azel::SaturnGouraud555Quad decoded{};
+        if(!g_lightingTrial.decoder.read(data,index,decoded) ||
+            std::memcmp(decoded.corner,output.corner,sizeof(output.corner))!=0)
+            g_lightingTrial.stop("decode");
+#endif
         if(result.exact()){
             litApplied+=a.changed[p];
             live=output;
@@ -83,6 +157,9 @@ static void compareGpuCorners() {
     const unsigned verifyUs=unsigned(sceKernelGetProcessTimeWide()-t);
     const unsigned tested=unsigned(a.polygons.size());
 #if LAGI_NATIVE_GPU_LIGHTING_AB
+    if(applied!=tested || missing || corners || channels)
+        g_lightingTrial.stop("parity");
+    else g_lightingTrial.checked=true;
     logging::writef("[GpuLightPack] publication=%llu gatherUs=%u emitUs=%u requests=%u hits=%u misses=%u merged=%u\n",
         a.publication,a.gatherUs,a.emitUs,unsigned(a.requests.size()),a.cache.hits,a.cache.misses,a.batch.merged);
 #endif

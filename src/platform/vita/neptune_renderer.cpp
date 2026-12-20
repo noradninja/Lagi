@@ -1736,6 +1736,9 @@ static void updateLiveTownAzelLighting();
 static void releaseGpuCorners();
 static void prepareGpuCorners();
 static void compareGpuCorners();
+#if LAGI_NATIVE_GPU_LIGHTING_AB
+static bool useIndependentLighting();
+#endif
 #endif
 #if LAGI_NATIVE_INDEXED_LIGHTING_AUDIT
 static void measureIndexedLighting();
@@ -3261,7 +3264,11 @@ bool init()
     logging::writef("[NativeIndexedStart] version=1 passes=9 applied=0\n");
 #endif
 #if LAGI_NATIVE_GPU_LIGHTING_AUDIT
+#if LAGI_NATIVE_GPU_LIGHTING_AB
+    logging::writef("[GpuLightTrial] version=1 interval=81 quartet=4 stride=5 cpuFallback=1\n");
+#else
     logging::writef("[GpuLightStart] version=2 interval=60 exactQuad=1 correctedRoot=1\n");
+#endif
 #endif
     logging::writef("[NativeLightingCandidates] modelWork=%u exactQuotient=%u neonRotate=%u neonShadeGrid=%u\n",
         unsigned(LAGI_NATIVE_MODEL_WORK_AUDIT),unsigned(LAGI_NATIVE_POINT_EXACT_QUOTIENT),
@@ -18017,6 +18024,9 @@ static void drawSceneVdp2Background()
 #include "neptune_sprite_composite.inc"
 #if LAGI_NATIVE_GPU_LIGHTING_AUDIT
 #include "neptune_gpu_lighting.inc"
+#if LAGI_NATIVE_GPU_LIGHTING_AB
+#include "neptune_lighting_trial.inc"
+#endif
 #endif
 #if LAGI_VDP1_RETAIN_COLOR_PROBE
 #include "neptune_vdp1_retain_color_probe.inc"
@@ -18957,9 +18967,15 @@ static void renderBasicWingViewer()
 #endif
 #if LAGI_NATIVE_GPU_LIGHTING_AUDIT
     g_gpuCorners.pending=false;
+#if LAGI_NATIVE_GPU_LIGHTING_AB
+    g_lightingTrial.begin(nativeSceneMode && roomAuthenticCameraMode && roomAuthenticLitMode &&
+        !nativeMenuFrame && g_viewMode==7 && (g_sceneGameMode==1u || g_sceneGameMode==2u));
+    if(g_lightingTrial.gpu() || g_lightingTrial.checking())prepareGpuCorners();
+#else
     if(nativeSceneMode && roomAuthenticCameraMode && roomAuthenticLitMode &&
         !nativeMenuFrame && g_viewMode==7 && (g_sceneGameMode==1u || g_sceneGameMode==2u) &&
         azel_bridge::published_frame_number()%60u==0u)prepareGpuCorners();
+#endif
 #endif
     unsigned gpuPassRbgWaitUs=0;
     if (nativeSceneMode) {
@@ -18973,6 +18989,7 @@ static void renderBasicWingViewer()
         if(g_gpuCorners.pending && !g_gpuCorners.retire()){
             g_gpuCorners.pending=false;
             g_gpuCorners.ready=false;
+            g_lightingTrial.stop("controls");
             logging::writef("[GpuLightSkip] publication=%llu reason=controls\n",g_gpuCorners.publication);
         }
 #endif
@@ -19099,7 +19116,10 @@ static void renderBasicWingViewer()
             g_sceneCpuMesh.gouraud555 = grayModeColorBackup;
         const std::uint64_t lightingStartUs = sceKernelGetProcessTimeWide();
         traceFieldPolygonStage("before");
-        updateLiveTownAzelLighting();
+#if LAGI_NATIVE_GPU_LIGHTING_AB
+        if(!useIndependentLighting())
+#endif
+            updateLiveTownAzelLighting();
         previousGrayMode = g_viewMode == 10;
         if (previousGrayMode) {
             grayModeColorBackup = g_sceneCpuMesh.gouraud555;
@@ -19123,6 +19143,12 @@ static void renderBasicWingViewer()
         }
         g_profileLightingUs = static_cast<unsigned int>(
             sceKernelGetProcessTimeWide() - lightingStartUs);
+#if LAGI_NATIVE_GPU_LIGHTING_AB
+        if(g_lightingTrial.used){
+            const auto& a=g_gpuCorners;
+            g_profileLightingUs+=a.packUs+a.uploadUs+a.submitUs+a.waitUs+g_lightingTrial.residualUs;
+        }
+#endif
 #if LAGI_NATIVE_GPU_LIGHTING_AUDIT
         compareGpuCorners();
 #endif
@@ -19347,6 +19373,9 @@ static void renderBasicWingViewer()
     g_profileRenderUs = static_cast<unsigned int>(
         sceKernelGetProcessTimeWide() - renderStartUs);
 
+#if LAGI_NATIVE_GPU_LIGHTING_AB
+    g_lightingTrial.record();
+#endif
 #if LAGI_NATIVE_COARSE_AUDIT
     // Finish the live render interval before replaying diagnostic CPU work.
     if(g_coarse.pending && g_coarse.publication==azel_bridge::published_frame_number()) {
@@ -21298,6 +21327,16 @@ static void traverseTownLighting(azel::SaturnGouraud555Quad* colors,
             metrics.hits-hitsBeforePolygon};
 #endif
     }
+#if LAGI_NATIVE_GPU_LIGHTING_AB
+    // Match input workloads before CPU-only broad rejection. Preserve
+    // the normal evaluator counter separately for existing telemetry.
+    if constexpr(!collect){
+        g_lightingTrial.work=metrics.tests;
+#if LAGI_NATIVE_POINT_RANGE_REJECT
+        g_lightingTrial.work+=primaryRangeSkipped;
+#endif
+    }
+#endif
     if constexpr(replay)return;
 #if LAGI_NATIVE_POINT_RANGE_REJECT
     static unsigned rangeSample=0;
@@ -21340,14 +21379,13 @@ static void traverseTownLighting(azel::SaturnGouraud555Quad* colors,
         ++pointTraceLitFrames;
 }
 
+static void publishLightingMetrics(const TownLightingMetrics& metrics);
 #if LAGI_NATIVE_GPU_LIGHTING_AUDIT
 #include "neptune_gpu_lighting_compare.inc"
 #endif
 
-static void updateLiveTownAzelLighting()
+static void publishLightingMetrics(const TownLightingMetrics& metrics)
 {
-    TownLightingMetrics metrics;
-    traverseTownLighting<false>(g_sceneCpuMesh.gouraud555.data(),nullptr,metrics);
     g_profilePrimaryCornerTests=metrics.tests;
     g_profilePrimaryCornerReuses=metrics.hits;
     g_profileTransientMaxPerPolygon=metrics.maxTransient;
@@ -21355,6 +21393,13 @@ static void updateLiveTownAzelLighting()
     g_profileTransientCornerTests=metrics.transient;
     g_profileTransientCornerHits=metrics.transientHits;
     g_profileTransientCornerReuses=metrics.transientReuses;
+}
+
+static void updateLiveTownAzelLighting()
+{
+    TownLightingMetrics metrics;
+    traverseTownLighting<false>(g_sceneCpuMesh.gouraud555.data(),nullptr,metrics);
+    publishLightingMetrics(metrics);
 }
 
 #if LAGI_NATIVE_INDEXED_LIGHTING_AUDIT

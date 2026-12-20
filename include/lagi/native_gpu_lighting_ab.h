@@ -46,4 +46,45 @@ public:
         return true;
     }
 };
+// One reference check, then 20 balanced quartets. A skipped render,
+// menu, scene change or missing publication cannot bridge a quartet.
+struct Schedule {
+    enum Path { Off, Check, CPU, GPU };
+    static constexpr unsigned interval=81;
+    std::uint64_t publication=0;
+    unsigned scene=0,phase=0;
+    bool complete=false,locked=false;
+    Path path=Off;
+    unsigned group()const{return phase?(phase-1)/4:0;}
+    unsigned step()const{return phase?(phase-1)%4:0;}
+    bool reversed()const{return (group()&1)!=0;}
+    Path begin(std::uint64_t pub,unsigned mode,bool eligible){
+        if(!complete || !eligible || mode!=scene || pub!=publication+1)phase=0;
+        complete=false;scene=mode;publication=pub;
+        if(!eligible || locked)return path=Off;
+        if(!phase)return path=Check;
+        const bool middle=step()==1 || step()==2;
+        return path=(middle!=reversed()?GPU:CPU);
+    }
+    void end(bool success){
+        complete=success && path!=Off && !locked;
+        phase=complete?(phase+1)%interval:0;
+    }
+};
+
+// Each group starts at a multiple of four, never straddles a row,
+// and is read only after its scene retired. Fully overwrite every channel.
+struct Decoder {
+    float table[32];
+    Decoder(){for(int k=0;k<32;++k)table[k]=shade(k);}
+    template<class Quad>
+    bool read(const volatile std::uint32_t* pixels,unsigned first,Quad& out)const{
+        const auto* row=pixels+offset(first);
+        const std::uint32_t p[4]={row[0],row[2],row[4],row[6]};
+        if(!covered(p[0]&p[1]&p[2]&p[3]))return false;
+        for(unsigned c=0;c<4;++c)for(unsigned k=0;k<3;++k)
+            out.corner[c][k]=table[unpack(p[c],k)];
+        return true;
+    }
+};
 } // namespace lagi::gpu_light
