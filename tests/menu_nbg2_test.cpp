@@ -1,9 +1,16 @@
+#include "lagi/native_vdp2_nbg1_ui.h"
+#include "lagi/menu_backing_cache.h"
 #include "lagi/lagi_menu_nbg2.h"
 #include <cassert>
 #include <cstdio>
 #include <cstring>
 static constexpr std::size_t kVdp2TextSnapshotBytes=0x80000,kVdp2CramSnapshotBytes=0x1000;
-static unsigned char g_vdp2TextVram[kVdp2TextSnapshotBytes],g_vdp2Cram[kVdp2CramSnapshotBytes];
+static std::uint32_t decodeVdp2Chsz1Pixel(std::uint16_t,int,int,unsigned,unsigned,
+    unsigned* = nullptr,bool* = nullptr,bool = false);
+#include "lagi/vdp2_text_banks.h"
+static lagi::vdp2_snapshot::TextBanks<kVdp2TextSnapshotBytes,kVdp2CramSnapshotBytes> g_textBanks;
+static auto& g_vdp2TextVram=g_textBanks.front().vram;
+static auto& g_vdp2Cram=g_textBanks.front().cram;
 static lagi::MenuNbg2State g_menuNbg2;
 static std::uint16_t readVdp2Be16(const unsigned char* p,std::size_t offset){return (std::uint16_t(p[offset])<<8)|p[offset+1];}
 #include "menu_nbg2_rgb_production.inc"

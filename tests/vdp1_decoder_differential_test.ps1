@@ -32,7 +32,15 @@ struct DecodedMode1Texture {
     std::array<std::uint32_t,4> nativeCramDependencies{};
 };
 }
-static unsigned char vram[0x80000],g_vdp2Cram[4096];
+#include "lagi/vdp1_color_calculation.h"
+#include "lagi/ui_texture_cache_index.h"
+namespace logging { static void writef(const char*,...) {} }
+#include "lagi/vdp2_text_banks.h"
+static lagi::vdp2_snapshot::TextBanks<0x80000,4096> g_textBanks;
+static auto& g_vdp2Cram=g_textBanks.front().cram;
+// The reference predates sprite composition. Compare untagged RGBA.
+static std::uint32_t nativeSpriteMetadata(std::uint32_t rgba,unsigned){return rgba;}
+static unsigned char vram[0x80000];
 static unsigned char* getVdp1Pointer(unsigned address) {
     unsigned offset=address-0x25C00000u;
     return offset<sizeof(vram)?vram+offset:nullptr;
@@ -131,7 +139,7 @@ $exe = Join-Path $artifactDirectory 'differential.exe'
 [IO.File]::WriteAllText($cpp, $preamble + "`n" + (Select-Decoder $baseline 'decodeReference') +
     "`n" + (Select-Decoder $current 'decodeCandidate') + "`n" + $driver)
 & $DevShell -Arch amd64 -HostArch amd64 -SkipAutomaticLocation | Out-Null
-& cl.exe /nologo /std:c++17 /EHsc /O2 "/Fe:$exe" "/Fo:$artifactDirectory/" $cpp
+& cl.exe /nologo /std:c++17 /EHsc /O2 "/I$root/include" "/Fe:$exe" "/Fo:$artifactDirectory/" $cpp
 if ($LASTEXITCODE -ne 0) { throw 'Host differential compilation failed' }
 & $exe
 if ($LASTEXITCODE -ne 0) { throw 'Host decoder differential failed' }

@@ -33,7 +33,9 @@ pre=r'''
 #include <cstdint>
 #include <cstdio>
 constexpr unsigned kVdp2TextLayerWidth=352,kVdp2TextLayerHeight=224;
-std::array<uint8_t,0x80000> g_vdp2TextVram{};
+#include "lagi/vdp2_text_banks.h"
+static lagi::vdp2_snapshot::TextBanks<0x80000,4096> g_textBanks;
+static auto& g_vdp2TextVram=g_textBanks.front().vram;
 static uint16_t readVdp2Be16(const auto& buf,size_t address){return uint16_t(buf[address]*256u+buf[address+1]);}
 struct MenuRowRaster {
     std::array<uint32_t,2048> palette{};
@@ -47,7 +49,7 @@ void cell(unsigned x,unsigned y,unsigned pattern){
 }
 int main(){
     MenuRowRaster r;r.palette[0x701]=0xAABBCCDD;r.palette[0x702]=0x11223344;
-    std::fill_n(g_vdp2TextVram.begin()+32,32,0x12);cell(10,4,1);
+    std::fill_n(g_vdp2TextVram+32,32,0x12);cell(10,4,1);
     assert(r.text(out.data(),0,16)==8);
     assert(out[16*352+80]==0xAABBCCDD&&out[16*352+81]==0x11223344&&out[15*352+80]==0);
     out.fill(0);assert(r.text(out.data(),0,0)==8);
@@ -62,7 +64,7 @@ int main(){
 with tempfile.TemporaryDirectory() as tmp:
     root=Path(tmp)
     (root/'test.cpp').write_text(pre+source[start:end]+post)
-    subprocess.run([os.environ.get('CXX','g++'),'-std=c++20','-Wall','-Wextra','-Werror',
+    subprocess.run([os.environ.get('CXX','g++'),'-std=c++20','-I',str(repo/'include'),'-Wall','-Wextra','-Werror',
       '-fsanitize=address,undefined','-fno-sanitize-recover=all','-no-pie',
       str(root/'test.cpp'),'-o',str(root/'test')],check=True)
     subprocess.run([str(root/'test')],check=True)

@@ -1,3 +1,5 @@
+#include "lagi/native_vdp2_nbg1_ui.h"
+#include "lagi/menu_backing_cache.h"
 #include "lagi/lagi_menu_nbg2.h"
 #include <array>
 #include <algorithm>
@@ -7,12 +9,20 @@
 #include <cstring>
 static constexpr unsigned kVdp2TextLayerWidth=352,kVdp2TextLayerHeight=224;
 static constexpr std::size_t kVdp2TextSnapshotBytes=0x80000,kVdp2CramSnapshotBytes=0x1000;
-static unsigned char g_vdp2TextVram[kVdp2TextSnapshotBytes],g_vdp2Cram[kVdp2CramSnapshotBytes];
+static std::uint32_t decodeVdp2Chsz1Pixel(std::uint16_t,int,int,unsigned,unsigned,
+    unsigned* = nullptr,bool* = nullptr,bool = false);
+#include "lagi/vdp2_text_banks.h"
+static lagi::vdp2_snapshot::TextBanks<kVdp2TextSnapshotBytes,kVdp2CramSnapshotBytes> g_textBanks;
+static auto& g_vdp2TextVram=g_textBanks.front().vram;
+static auto& g_vdp2Cram=g_textBanks.front().cram;
 using Surface=std::array<std::uint32_t,kVdp2TextLayerWidth*kVdp2TextLayerHeight>;
 static Surface backing,text,g_menuCompositionPixels;
 static auto* g_vdp2MenuBackgroundPixels=backing.data();
 static auto* g_vdp2TextLayerPixels=text.data();
 static int g_vdp2MenuBackgroundTexture=0,g_vdp2TextLayerTexture=1;
+namespace logging { static void writef(const char*,...) {} }
+#define LAGI_MENU_BACKING_CACHE 1
+static unsigned g_vdp2MenuId=0;
 static int g_vdp2MenuScroll[6];
 static bool g_vdp2SaveLayout=false;
 static lagi::MenuNbg2State g_menuNbg2;
