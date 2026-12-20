@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lagi · P1.4B.6I.7 hardware validation</title>
+<style>
+body{max-width:45rem;margin:4vh auto;padding:1.2rem;background:#0c1821;color:#efefeb;font:17px/1.55 system-ui}
+h1{line-height:1.1}small,b{color:#80e6c0}label,section,pre{display:block;background:#162937;padding:1rem;margin:.6rem 0;border-radius:.5rem}
+select,input,button,textarea{font:inherit;max-width:100%;accent-color:#80e6c0}
+select{float:right;margin-left:.5rem}label{display:flow-root}button{padding:.6rem 1rem;background:#80e6c0;color:#0c1821;border:0;border-radius:.4rem}
+pre{white-space:pre-wrap;overflow-wrap:anywhere}textarea{box-sizing:border-box;width:100%}
+</style>
+<small>NEPTUNE / P1.4B.6I.7 &middot; fd9c442</small>
+<h1>CPU and GPU lighting trial</h1>
+<p>One build alternates lighting paths automatically. Keep the normal Full view and the same clocks throughout. Watch for alternating brightness, missing shading and shadow changes. A brief pause during a periodic comparison is possible.</p>
+<p>The timing report compares four consecutive frames with similar workloads. A positive saving favors GPU lighting. Production testing comes after the results are reviewed.</p>
+<section><b>Test route</b><ol>
+<li>Cold boot, load your save, and watch the Camp fire and character lighting for 30 seconds.</li>
+<li>Enter Caravan. Hold the entrance view for 30 seconds, then face the NPCs from the reverse angle for another 30 seconds.</li>
+<li>Make three slow pans between populated and open views. Watch for flashes, color shifts, missing surfaces or a changed viewport.</li>
+<li>Hold the flame and sky view for 30 seconds. Return the complete log even if the controls fail.</li>
+</ol></section>
+<section><b>Open the fresh lagi.log</b><p>The file stays on this device. Save the report below and return it with the original log.</p><input id="file" type="file" aria-label="Vita log"></section>
+<pre id="out">Waiting for the startup log</pre>
+<div id="checks"></div>
+<textarea id="notes" rows="5" placeholder="Device, clocks, FPS by view and observations" aria-label="Notes"></textarea>
+<p><button id="save">Save test report</button></p>
+<small>Return the original log as well. Video is only needed for a visible regression.</small>
+<script>
+const el=id=>document.getElementById(id);
+const checks=['Cold boot and existing save load','Camp fire, character lighting and shadows intact','Entrance and reverse NPC views held for 30 seconds','Three slow pans without flashes or color shifts','Screen framing, geometry and textures intact','Flame and sky view held for 30 seconds','No crash or persistent freeze'];
+for(const item of checks){
+ const row=document.createElement('label');
+ row.innerHTML='<select><option>Pending</option><option>PASS</option><option>FAIL</option><option>N/T</option></select>'+item;
+ el('checks').append(row);
+}
+function review(log){
+ const lines=log.split(/\r?\n/);
+ const rows=name=>lines.filter(l=>l.startsWith('['+name+']')).map(l=>
+   Object.fromEntries(Array.from(l.matchAll(/(\w+)=(\S+)/g),m=>[m[1],m[2]])));
+ const once=(tag,fields)=>{
+   const r=rows(tag).filter(x=>tag!=='VDP1RetainProbe' || 'result' in x);
+   return r.length===1 && Object.entries(fields).every(([k,v])=>r[0][k]===String(v));
+ };
+ const startup=once('GpuLightTrial',{version:1,interval:81,quartet:4,stride:5,cpuFallback:1}) &&
+   once('VDP1RetainProbe',{result:'PASS'}) && once('NativeOcclusionCandidate',{audit:0,applied:0}) &&
+   !rows('NativeIndexedStart').length && !rows('GpuLightStart').length;
+ const ready=once('GpuLightProbe',{result:'PASS',stage:'ready',pointSize:1,triangle:0,controls:16,stride:32,capacity:8192}) &&
+   once('GpuLightCoverage',{size:1,result:'PASS',stage:'ready',rc:'00000000'}) &&
+   once('GpuLightGrid',{size:1,cells:8192,missing:0,wrong:0,coveredPixels:8192});
+ const errors=['GpuLightControl','GpuLightSkip','GpuLightStop','GpuLightDelta'].flatMap(k=>rows(k).map(r=>k+' '+(r.reason||r.publication||'')));
+ const numeric=(r,keys)=>keys.split(' ').every(k=>/^\d+$/.test(r?.[k]) && Number.isSafeInteger(+r[k]));
+ const checks=rows('GpuLight'),packs=rows('GpuLightPack'),verified=new Map();
+ const stats={quads:0,lit:0};
+ let previous=-1,bad=0;
+ if(packs.length!==checks.length)errors.push('unpaired packing records');
+ checks.forEach((r,i)=>{
+    const p=packs[i];
+    const x=Object.fromEntries(Object.entries(r).map(([k,v])=>[k,+v]));
+    if(!numeric(r,'publication scene triangle tests eligible tested applied fallback unsupported overflow missing corners channels peak lit litApplied cpuUs packUs submitUs waitUs verifyUs bytes uploadUs draws uniformBytes') ||
+       !numeric(p,'publication gatherUs emitUs requests hits misses merged') ||
+       x.publication<=previous || p.publication!==r.publication || ![1,2].includes(x.scene) ||
+       x.triangle || x.fallback || x.missing || x.corners || x.channels || x.peak || x.unsupported || x.overflow ||
+       !x.tested || x.tested>2044 || x.eligible!==x.tested || x.applied!==x.tested ||
+       x.lit!==x.litApplied || x.lit>4*x.tested || x.bytes!==(x.tested*4+16)*32 ||
+       x.draws<=16 || x.draws+(+p.merged)>16+x.tested || x.uniformBytes!==80*x.draws ||
+       +p.requests!==x.tested || +p.hits+(+p.misses)!==4*x.tested){bad++;return;}
+    previous=x.publication;
+    verified.set(x.publication,x.scene);
+    stats.quads+=x.tested;stats.lit+=x.lit;
+ });
+ if(bad)errors.push(bad+' invalid or inexact comparisons');
+ const frames='work visible render tasks light'.split(' ');
+ const stages='gather emit upload submit wait residual read hits misses draws merged'.split(' ');
+ const trials=rows('GpuLightAB'),matched=[];
+ const stable=a=>Math.min(...a)>0 && Math.min(...a)*100>=98*Math.max(...a);
+ let dropped=0,last=-1;
+ const refs=Array.from(verified.keys());
+ let pos=-1;
+ for(const r of trials){
+    const x={};
+    const shape=(keys,n)=>keys.every(k=>{
+       if(!r[k] || !/^\d+(,\d+)*$/.test(r[k]))return false;
+       const v=x[k]=r[k].split(',').map(Number);
+       return v.length===n && v.every(Number.isSafeInteger);
+    });
+    const first=+r.first,rev=+r.reverse;
+    while(pos+1<refs.length && refs[pos+1]<first)pos++;
+    const offset=first-refs[pos]-1;
+    if(!numeric(r,'first scene reverse') || rev>1 || first<=last || verified.get(refs[pos])!==+r.scene ||
+       ![0,20,40,60].includes(offset) || rev!==(offset/20)%2 || refs[pos+1]<=first+3 ||
+       !shape(frames,4) || !shape(stages,2) ||
+       x.misses.some((n,i)=>!n || (x.hits[i]+n)%4 || x.hits[i]+n>8176 || x.draws[i]<=16 ||
+        x.draws[i]+x.merged[i]>16+(x.hits[i]+n)/4 || x.hits[i]+n!==x.work[rev?3*i:i+1])){
+       errors.push('invalid quartet at '+(r.first||'?'));continue;
+    }
+    last=first+3;
+    if(!stable(x.work) || !stable(x.visible) || Math.min(...x.render,...x.light)<=0){dropped++;continue;}
+    const gpu=rev?[0,3]:[1,2],cpu=rev?[1,2]:[0,3];
+    const mean=(a,idx)=>(a[idx[0]]+a[idx[1]])/2;
+    const total=x.render.map((v,i)=>v+x.tasks[i]);
+    x.cpu=mean(total,cpu);x.gpu=mean(total,gpu);
+    x.save=x.cpu-x.gpu;x.rev=rev;
+    x.cl=mean(x.light,cpu);x.gl=mean(x.light,gpu);
+    x.cb=cpu.filter(i=>total[i]<=33333).length;
+    x.gb=gpu.filter(i=>total[i]<=33333).length;
+    matched.push(x);
+ }
+ const median=a=>{
+    const n=a.length;
+    if(!n)return '—';
+    a.sort((l,r)=>l-r);
+    return (a[n>>1]+a[(n-1)>>1])/2;
+ };
+ const heavy=matched.filter(x=>Math.min(...x.work)>4400);
+ const light=matched.filter(x=>Math.min(...x.work)>=800 && Math.max(...x.work)<=1400);
+ const balanced=a=>[0,1].every(v=>a.filter(x=>x.rev===v).length>=5);
+ const reviewable=stats.lit>0 && verified.size>=2 && balanced(heavy) && balanced(light);
+ const out=[!startup?'CHECK BUILD OR STARTUP LOG':!ready || errors.length?'CHECK FAILED':reviewable?'READY FOR REVIEW':'NEEDS MORE DATA',
+    'Startup '+(startup?'PASS':'missing or wrong build')+'   /   one-pixel controls and grid '+(ready?'PASS':'missing or failed'),
+    'Exact comparisons   '+verified.size+'   /   quads   '+stats.quads+'   /   visibly lit corners   '+stats.lit,
+    'Matched quartets   '+matched.length+' of '+trials.length+'   /   excluded for load or timing   '+dropped,
+    ...errors.slice(0,5)];
+ if(!reviewable)out.push('Aim for two or more exact checks, lit corners and five matched quartets in each order for both loads.');
+ if(errors.length||!ready||!startup)return out.concat('Return the full log for diagnosis.').join('\n');
+ for(const [name,group] of [['Heavy · above 4,400 requests',heavy],['Light · 800–1,400 requests',light],['All matched views',matched]]){
+    out.push('',name+'   /   '+group.length+' quartets');
+    if(!group.length)continue;
+    const med=k=>median(group.map(x=>x[k]));
+    const stage=k=>median(group.flatMap(x=>x[k]));
+    const sum=k=>group.flatMap(x=>x[k]).reduce((a,b)=>a+b,0);
+    const split=[0,1].map(v=>group.filter(x=>x.rev===v));
+    out.push('Median render + tasks, CPU / GPU   '+med('cpu')+' / '+med('gpu')+' µs',
+       'Median lighting, CPU / GPU   '+med('cl')+' / '+med('gl')+' µs',
+       'Paired saving   '+med('save')+' µs   /   GPU wins   '+group.filter(x=>x.save>0).length+' of '+group.length,
+       'CPU first / GPU first   '+split.map(a=>median(a.map(x=>x.save))+' µs (n='+a.length+')').join(' / '),
+       'Within 33,333 µs, CPU / GPU   '+sum('cb')+' / '+sum('gb')+' of '+2*group.length+' frames each',
+       'GPU median gather / emit / upload / submit / wait / residual / read (µs)',
+       stages.slice(0,7).map(stage).join(' / '),
+       'Position reuse   '+(100*sum('hits')/(sum('hits')+sum('misses'))).toFixed(1)+'%   /   median draws / merges   '+stage('draws')+' / '+stage('merged'));
+ }
+ out.push('','Work and visible counts must each stay within 2% of their maximum. Positive savings favor GPU lighting. Verification frames are excluded. These timings cannot establish displayed FPS.');
+ return out.join('\n');
+}
+el('file').onchange=async e=>{
+ const file=e.target.files[0];
+ el('out').textContent='Waiting for a readable log';
+ if(file)try{el('out').textContent=review(await file.text());}
+ catch{el('out').textContent='Unable to read this file. Select the original log again.';}
+};
+el('save').onclick=()=>{
+ const text=['Lagi P1.4B.6I.7 · fd9c442',el('out').textContent,...Array.from(document.querySelectorAll('select'),(s,i)=>s.value+' · '+checks[i]),el('notes').value].join('\n');
+ const a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob([text],{type:'text/plain'}));
+ a.download='Lagi_P14B6I_result.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+</script></html>
