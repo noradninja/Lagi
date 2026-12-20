@@ -19,15 +19,19 @@ struct FieldCacheVariant {
     std::array<std::int32_t,12> matrix{};
     bool hasMatrix=false;
     std::size_t order=0;
+    // Source polygon offset in the entire static sequence, before filtering.
+    std::size_t sourceFirst=0;
 };
 struct FieldCacheDelta {
     unsigned added=0,removed=0,lod=0,resource=0,transform=0;
     bool reordered=false,ambiguous=false;
+    unsigned samePolys=0, shiftedPolys=0;
 };
 // Only explicit native field placements are compared. Never infer a
 // placement identity from a raw model pointer or classify arbitrary actors.
 class FieldCacheHistory {
     std::vector<FieldCacheVariant> prior, current;
+    std::vector<std::pair<std::size_t,std::size_t>> common;
     bool ready=false,priorAmbiguous=false;
     static bool less(const FieldCacheVariant& a,const FieldCacheVariant& b) {
         return a.placement.key()<b.placement.key();
@@ -47,7 +51,7 @@ public:
         if(ready) {
             d.ambiguous=duplicate||priorAmbiguous;
             if(!d.ambiguous) {
-                std::vector<std::pair<std::size_t,std::size_t>> common;
+                common.clear();
                 common.reserve(std::min(prior.size(),current.size()));
                 std::size_t a=0,b=0;
                 while(a<prior.size()||b<current.size()) {
@@ -56,7 +60,16 @@ public:
                     const auto& p=prior[a++];const auto& c=current[b++];
                     if(p.offset!=c.offset) ++d.lod;
                     else if(p.model!=c.model||p.generation!=c.generation||p.polygons!=c.polygons) ++d.resource;
-                    if(p.hasMatrix!=c.hasMatrix||(c.hasMatrix&&p.matrix!=c.matrix)) ++d.transform;
+                    const bool moved=p.hasMatrix!=c.hasMatrix||(c.hasMatrix&&p.matrix!=c.matrix);
+                    if(moved) ++d.transform;
+                    // Diagnostic upper bound only. Never authorize a GPU copy
+                    // from this comparison. Materials and output can change.
+                    if(!moved && c.hasMatrix && c.generation && c.model &&
+                       p.offset==c.offset && p.model==c.model &&
+                       p.generation==c.generation && p.polygons==c.polygons) {
+                        if(p.sourceFirst==c.sourceFirst)d.samePolys+=c.polygons;
+                        else d.shiftedPolys+=c.polygons;
+                    }
                     common.emplace_back(c.order,p.order);
                 }
                 std::sort(common.begin(),common.end());

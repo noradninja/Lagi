@@ -22,5 +22,25 @@ int main() {
     h.begin();h.add(v(1));h.finish();
     h.begin();h.add(v(4));h.add(v(1));d=h.finish();assert(d.added==1&&!d.reordered);
     h.begin();h.add(v(1));d=h.finish();assert(d.removed==1&&!d.reordered);
+    h.reset();
+    auto a=v(1),b=v(2),c=v(3);
+    b.sourceFirst=12;c.sourceFirst=24;
+    h.begin();h.add(a);h.add(b);h.add(c);h.finish();
+    b.offset+=4;b.polygons=8;c.sourceFirst=20;
+    h.begin();h.add(a);h.add(b);h.add(c);d=h.finish();
+    assert(d.lod==1 && d.samePolys==12 && d.shiftedPolys==12 && !d.reordered);
+    c.sourceFirst=12;
+    h.begin();h.add(a);h.add(c);d=h.finish();
+    assert(d.removed==1 && d.samePolys==12 && d.shiftedPolys==12 && !d.reordered);
+    c.sourceFirst=0;a.sourceFirst=12;
+    h.begin();h.add(c);h.add(a);d=h.finish();
+    assert(d.reordered && d.shiftedPolys==24 && !d.samePolys);
+    c.matrix[0]++;a.generation=0;
+    h.begin();h.add(c);h.add(a);d=h.finish();
+    assert(d.transform==1 && d.resource==1 && !d.shiftedPolys && !d.samePolys);
+    h.begin();h.add(c);h.add(a);d=h.finish();
+    assert(d.samePolys==12 && !d.shiftedPolys);
+    h.begin();h.add(c);h.add(c);d=h.finish();
+    assert(d.ambiguous && !d.samePolys && !d.shiftedPolys);
     std::cout<<"PASS field placement delta classification\n";
 }
