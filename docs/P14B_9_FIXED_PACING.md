@@ -78,3 +78,27 @@ Source trace in src/platform/vita/neptune_renderer.cpp follows
    Correlate changed placements, order, LOD, texture dirtiness and
    subdivision writes with outliers before changing cache keys.
    Preserve the exact static ordering and boundary rules in this test.
+
+## 9E | Device handoff
+
+Release 87c8e6b, FULLRES on. [Offline validation](Lagi_P14B9_validation.html).
+Hold both populated Caravan angles for 30 seconds, pan through them
+and record the OSD. Repeat Garil A5 and Valley trouble spots plus a
+nearby smooth angle. Test dialogue, menus, palettes, subtitles, battle
+and resume. Save a fresh log and report per launch. FixedPacing and
+the retention probe are startup checks only. FlightDeadlineContext
+counts reported field intervals, excluding boundaries, alternate
+views and overflow. It cannot report town performance or certify
+correct images. A final partial window may be missing.
+
+15 host suites passed. Vita renderer syntax passed with baseline,
+clear trial, bank trial and exchange alone. Fixed profile linked and
+packaged. 54 archive entries, CRC and SELF equality verified. Confirmed
+fixed marker, field context and retention strings inside decompressed
+SELF and absence of trial markers. The checker parsed prior field rows
+under a synthetic startup, handled missing field data and rejected
+seven invalid inputs. No 9E hardware results yet. Existing compiler
+warnings including Phantom Slashers loop UB also appeared in 8E and
+were left outside this pacing change.
+VPK SHA-256
+52585b26b610219c01af6716d17b8752b85cc70acfbb4cc242ef91a933667eb8.

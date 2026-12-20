@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lagi · P1.4B.9E hardware validation</title>
+<style>
+body{max-width:45rem;margin:4vh auto;padding:1.2rem;background:#0c1821;color:#efefeb;font:17px/1.55 system-ui}
+h1{line-height:1.1}small,b{color:#80e6c0}label,section,pre{display:block;background:#162937;padding:1rem;margin:.6rem 0;border-radius:.5rem}
+select,input,button,textarea{font:inherit;max-width:100%;accent-color:#80e6c0}
+select{float:right;margin-left:.5rem}label{display:flow-root}button{padding:.6rem 1rem;background:#80e6c0;color:#0c1821;border:0;border-radius:.4rem}
+pre{white-space:pre-wrap;overflow-wrap:anywhere}textarea{box-sizing:border-box;width:100%}
+</style>
+<small>NEPTUNE / P1.4B.9E &middot; 87c8e6b</small>
+<h1>Continuous frame pacing</h1>
+<p>Both optimizations stay on in eligible gameplay. Use Full view and the same clocks as before. Note the green FPS reading at each hold and any dips during motion.</p>
+<section><b>Test route</b><ol>
+<li>Cold boot, load a save and check Camp. In Caravan hold each populated angle for 30 seconds. Pan slowly three times, then face the open fire view.</li>
+<li>In Garil A5 repeat the slow stretch in both directions, including the transition into the slow view. Hold the slow and nearby smooth angles for 30 seconds each. Repeat at the Valley trouble spot.</li>
+<li>Check text and palette changes during dialogue, menus, movie subtitles, battle and return. Watch for stale frames, trails, flashes or a return of periodic FPS changes.</li>
+<li>Use N/T for unavailable checks. Load one fresh log before saving. For separate launches save each log and report before restarting.</li>
+</ol></section>
+<section><b>Open the fresh lagi.log</b><p>The file stays on this device. Save the report below and return it with the original log.</p><input id="file" type="file" aria-label="Vita log"></section>
+<pre id="out">Waiting for the startup log</pre>
+<div id="checks"></div>
+<textarea id="notes" rows="5" placeholder="Device, clocks, locations, order, FPS at each angle and any artifacts" aria-label="Notes"></textarea>
+<p><button id="save">Save test report</button></p>
+<small>Return the original log as well. Video is only needed for a visible regression.</small>
+<script>
+const el=id=>document.getElementById(id);
+const checks=['Cold boot, save and Camp look correct','Caravan entrance holds 30 FPS','Caravan reverse NPC angle holds 30 FPS','Caravan pans and open fire hold 30 FPS','Garil A5 slow stretch holds 30 FPS','Garil nearby smooth view holds 30 FPS','Valley slow stretch holds 30 FPS','Valley nearby smooth view holds 30 FPS','Dialogue, menu scrolling and palette updates are correct','Movie subtitles and return are correct','Battle HUD and return to gameplay are correct','No trails, flashes or lighting changes','No crashes or freezes'];
+for(const item of checks){
+ const row=document.createElement('label');
+ row.innerHTML='<select><option>Pending</option><option>PASS</option><option>FAIL</option><option>N/T</option></select>'+item;
+ el('checks').append(row);
+}
+function review(log){
+ const lines=log.split(/\r?\n/);
+ const rows=name=>lines.filter(l=>l.startsWith('['+name+']')).map(l=>
+   Object.fromEntries(Array.from(l.matchAll(/(\w+)=(\S+)/g),m=>[m[1],m[2]])));
+ const once=(tag,fields)=>{
+   const r=rows(tag).filter(x=>tag!=='VDP1RetainProbe' || 'result' in x);
+   return r.length===1 && Object.entries(fields).every(([k,v])=>r[0][k]===String(v));
+ };
+ const ok=once('FixedPacing',{version:1,exchange:1,overlap:1}) &&
+   once('VDP1RetainProbe',{result:'PASS'}) &&
+   !/^\[(?:BankTrial|BankDetail|ClearTrial|ClearPace|NativeTemporalPoint|NativeClearFailure|GpuLight|NativeScenePresent\] (?:displayFailed|finalEndFailed))/m.test(log);
+ if(!ok)return 'CHECK BUILD OR STARTUP • Return the complete original log.';
+ const stages=rows('VDP2SnapshotTextPublish');
+ if(stages.some(x=>Number(x.totalMismatch)>0 || Number(x.mismatch)>0))
+    return 'CHECK SNAPSHOT MISMATCH • Return the original log.';
+ const groups=new Map();
+ let excluded=0;
+ for(const r of rows('FlightDeadlineContext')){
+    if(!['mode','area','sub','phase','boundary','overflow','intervals','late','early','maxVblanks'].every(k=>/^\d+$/.test(r[k]) && Number.isSafeInteger(Number(r[k]))) ||
+       +r.late + +r.early > +r.intervals)return 'CHECK RECORD • Incomplete field timing.';
+    if(+r.boundary || +r.overflow || +r.mode!==7){excluded+=+r.intervals;continue;}
+    const key=({2:'Valley',3:'Garil'}[r.area]||'Field '+r.area)+' / sub '+r.sub+' / phase '+r.phase;
+    const g=groups.get(key)||{n:0,late:0,early:0,max:0};
+    g.n+=+r.intervals;g.late+=+r.late;g.early+=+r.early;g.max=Math.max(g.max,+r.maxVblanks);
+    groups.set(key,g);
+ }
+ const out=['Fixed build and retention probe confirmed', 'Snapshot publication records observed  '+stages.length,
+ 'Reported Full field intervals by phase. Late means more than two vblanks.'];
+ for(const [name,g] of groups)out.push(name+'   '+g.late+' late / '+g.n+' intervals, '+g.early+' early, peak '+g.max+' vblanks');
+ if(!groups.size)out.push('No complete field timing groups found.');
+ out.push('Excluded boundary, overflow or alternate view intervals  '+excluded,
+ 'Use the FPS display for Caravan and specific angles. Field totals can omit the final partial window. Visual checks remain manual.');
+ return out.join('\n');
+}
+el('file').onchange=async e=>{
+ const file=e.target.files[0];
+ el('out').textContent='Waiting for a readable log';
+ if(file)try{el('out').textContent=review(await file.text());}
+ catch{el('out').textContent='Unable to read this file. Select the original log again.';}
+};
+el('save').onclick=()=>{
+ const text=['Lagi P1.4B.9E · 87c8e6b',el('out').textContent,...Array.from(document.querySelectorAll('select'),(s,i)=>s.value+' · '+checks[i]),el('notes').value].join('\n');
+ const a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob([text],{type:'text/plain'}));
+ a.download='Lagi_P14B9_result.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+</script></html>
