@@ -1,5 +1,6 @@
 #include "lagi/platform.h"
 #include "lagi/native_clear_schedule.h"
+#include "lagi/vdp2_text_banks.h"
 #if LAGI_VDP2_NEON_BLOCK_COMPARE
 #include "lagi/vdp2_block_equal.h"
 #endif
@@ -1602,13 +1603,15 @@ static unsigned int g_pendingProfileGameWaitUs = 0u;
 
 static constexpr std::size_t kVdp2TextSnapshotBytes = 0x80000u;
 static constexpr std::size_t kVdp2CramSnapshotBytes = 0x1000u;
-static std::uint8_t g_pendingVdp2TextVram[kVdp2TextSnapshotBytes]{};
-static std::uint8_t g_pendingVdp2Cram[kVdp2CramSnapshotBytes]{};
-static std::uint8_t g_vdp2TextVram[kVdp2TextSnapshotBytes]{};
-static std::uint8_t g_vdp2Cram[kVdp2CramSnapshotBytes]{};
+static lagi::vdp2_snapshot::TextBanks<kVdp2TextSnapshotBytes,kVdp2CramSnapshotBytes> g_textBanks;
+#if LAGI_TEXT_BANK_TRIAL
+static bool g_textExchanged=false;
+static unsigned g_textBlocks=0, g_textUs=0, g_bridgeUs=0;
+#endif
+
 static bool g_pendingVdp2TextValid = false;
 #if LAGI_VDP2_INCREMENTAL_SNAPSHOT_COPY
-// Producer-only debt between the fixed pending and published text arrays.
+// Producer-only debt between the logical pending and published text arrays.
 // Frontend writes to published text invalidate this debt under the slot.
 static lagi::vdp2_dirty::Mask g_textPublishDebt{{~std::uint64_t{0},~std::uint64_t{0},1}};
 static lagi::vdp2_dirty::ScanPolicy g_textScanPolicy;
@@ -2432,7 +2435,7 @@ static std::uint32_t decodeStatusMenuNbgPixel(
         return 0u;
 
     const std::uint16_t patternName =
-        readVdp2Be16(g_vdp2TextVram, mapAddress);
+        readVdp2Be16(g_textBanks.front().vram, mapAddress);
     if (!patternName)
         return 0u;
 
@@ -2467,7 +2470,7 @@ static std::uint32_t decodeSaveMenuNbgPixel(
         return 0u;
 
     const std::uint16_t patternName =
-        readVdp2Be16(g_vdp2TextVram, mapAddress);
+        readVdp2Be16(g_textBanks.front().vram, mapAddress);
     int x = mapX & 15;
     int y = mapY & 15;
 
@@ -2489,7 +2492,7 @@ static std::uint32_t decodeSaveMenuNbgPixel(
     if (dotOffset >= kVdp2TextSnapshotBytes)
         return 0u;
 
-    const unsigned int colorIndex = g_vdp2TextVram[dotOffset];
+    const unsigned int colorIndex = g_textBanks.front().vram[dotOffset];
     if (!colorIndex)
         return 0u;
     const unsigned int paladdr =
@@ -2500,7 +2503,7 @@ static std::uint32_t decodeSaveMenuNbgPixel(
         static_cast<std::size_t>(paletteEntry) * 2u;
     if (cramOffset + 1u >= kVdp2CramSnapshotBytes)
         return 0u;
-    return vdp2Rgb555ToAbgr(readVdp2Be16(g_vdp2Cram, cramOffset));
+    return vdp2Rgb555ToAbgr(readVdp2Be16(g_textBanks.front().cram, cramOffset));
 }
 
 static void overlayAzelTextPlane(int scrollX, int scrollY, std::uint32_t* pixels)
@@ -2524,7 +2527,7 @@ static void overlayAzelTextPlane(int scrollX, int scrollY, std::uint32_t* pixels
             if (mapOffset + 1u >= kVdp2TextSnapshotBytes)
                 continue;
             const std::uint16_t patternName =
-                readVdp2Be16(g_vdp2TextVram, mapOffset);
+                readVdp2Be16(g_textBanks.front().vram, mapOffset);
             if (!patternName)
                 continue;
             const unsigned int palette = (patternName >> 12) & 0x0Fu;
@@ -2534,7 +2537,7 @@ static void overlayAzelTextPlane(int scrollX, int scrollY, std::uint32_t* pixels
                 static_cast<std::size_t>((mapY & 7) * 4 + (mapX & 7) / 2);
             if (dotOffset >= kVdp2TextSnapshotBytes)
                 continue;
-            const std::uint8_t packed = g_vdp2TextVram[dotOffset];
+            const std::uint8_t packed = g_textBanks.front().vram[dotOffset];
             const unsigned int colorIndex = (mapX & 1)
                 ? static_cast<unsigned int>(packed & 0x0Fu)
                 : static_cast<unsigned int>(packed >> 4);
@@ -2545,7 +2548,7 @@ static void overlayAzelTextPlane(int scrollX, int scrollY, std::uint32_t* pixels
             if (cramOffset + 1u >= kVdp2CramSnapshotBytes)
                 continue;
             pixels[sy * kVdp2TextLayerWidth + sx] =
-                vdp2Rgb555ToAbgr(readVdp2Be16(g_vdp2Cram, cramOffset));
+                vdp2Rgb555ToAbgr(readVdp2Be16(g_textBanks.front().cram, cramOffset));
         }
     }
 }
@@ -2555,7 +2558,7 @@ static std::uint32_t decodeMenuNbg2Pixel(int x,int y)
     if (!lagi::menuNbg2VisibleAt(g_menuNbg2,x,y)) return 0;
     const auto address=lagi::menuNbg2PatternAddress(g_menuNbg2,x,y);
     if (address+1>=kVdp2TextSnapshotBytes) return 0;
-    return decodeVdp2Chsz1Pixel(readVdp2Be16(g_vdp2TextVram,address),
+    return decodeVdp2Chsz1Pixel(readVdp2Be16(g_textBanks.front().vram,address),
         (x+int(g_menuNbg2.scrollX))&15,(y+int(g_menuNbg2.scrollY))&15,
         (g_menuNbg2.craofa>>8)&7,g_menuNbg2.pncn&31);
 }
@@ -2568,7 +2571,7 @@ struct MenuRowRaster {
     std::uint32_t palette[kVdp2CramSnapshotBytes / 2];
     MenuRowRaster() {
         for (std::size_t i=0;i<kVdp2CramSnapshotBytes/2;++i)
-            palette[i]=vdp2Rgb555ToAbgr(readVdp2Be16(g_vdp2Cram,i*2));
+            palette[i]=vdp2Rgb555ToAbgr(readVdp2Be16(g_textBanks.front().cram,i*2));
     }
     void backing(std::uint32_t* out,unsigned width,int logicalY,
         std::size_t mapBase,int scrollX,int scrollY,bool save,
@@ -2597,7 +2600,7 @@ struct MenuRowRaster {
                 std::fill_n(out+sx,count,0u);sx+=count;continue;
             }
             if(dependencies)dependencies->read(address,2);
-            const auto pattern=readVdp2Be16(g_vdp2TextVram,address);
+            const auto pattern=readVdp2Be16(g_textBanks.front().vram,address);
             if(!save && !map && !pattern) {
                 std::fill_n(out+sx,count,0u);sx+=count;continue;
             }
@@ -2620,7 +2623,7 @@ struct MenuRowRaster {
                 const auto offset=row+(save?px:px/2);
                 unsigned index=0;
                 if(offset<kVdp2TextSnapshotBytes) {
-                    const unsigned packed=g_vdp2TextVram[offset];
+                    const unsigned packed=g_textBanks.front().vram[offset];
                     index=save ? packed : (px&1u?packed&15u:packed>>4);
                 }
                 const bool visible=!clipWindow || lagi::menuNbg2VisibleAt(*map,int(sx+dot),logicalY);
@@ -2637,14 +2640,14 @@ struct MenuRowRaster {
                 const unsigned mx=(sx+unsigned(scrollX))&511u;
                 const unsigned count=std::min(kVdp2TextLayerWidth-sx,8u-(mx&7u));
                 const auto address=0x6000u+(((my>>3)*64+(mx>>3))*2);
-                const auto pattern=readVdp2Be16(g_vdp2TextVram,address);
+                const auto pattern=readVdp2Be16(g_textBanks.front().vram,address);
                 if(pattern) {
                     ++activeRuns;
                     const auto row=std::size_t(pattern&0xFFFu)*32+(my&7u)*4;
                     const unsigned pal=0x700u+((pattern>>12)&15u)*16;
                     for(unsigned dot=0;dot<count;++dot) {
                         const unsigned px=(mx&7u)+dot;
-                        const unsigned packed=g_vdp2TextVram[row+px/2];
+                        const unsigned packed=g_textBanks.front().vram[row+px/2];
                         const unsigned index=px&1u?packed&15u:packed>>4;
                         if(index)out[sy*kVdp2TextLayerWidth+sx+dot]=palette[pal+index];
                     }
@@ -2693,7 +2696,7 @@ static void drawAzelMenuVdp2Gpu(bool textOnly = false)
         g_vdp2MenuScroll[2],g_vdp2MenuScroll[3]};
     const auto checkStart=cacheEligible?sceKernelGetProcessTimeWide():0;
     const bool reuse=cacheEligible && g_menuBackingCache.matches(
-        key,g_vdp2TextVram,g_vdp2Cram+0xC00);
+        key,g_textBanks.front().vram,g_textBanks.front().cram+0xC00);
     const auto checkUs=cacheEligible?sceKernelGetProcessTimeWide()-checkStart:0;
     if(!textOnly && !cacheEligible)g_menuBackingCache.invalidate();
     if(!reuse) {
@@ -2733,7 +2736,7 @@ static void drawAzelMenuVdp2Gpu(bool textOnly = false)
         std::memcpy(gpuPixels,pixels,g_menuCompositionPixels.size()*sizeof(std::uint32_t));
         g_profileMenuTransferUs += static_cast<unsigned int>(
             sceKernelGetProcessTimeWide() - menuTransferStartUs);
-        if(dependencies)dependencies->seal(key,g_vdp2TextVram,g_vdp2Cram+0xC00);
+        if(dependencies)dependencies->seal(key,g_textBanks.front().vram,g_textBanks.front().cram+0xC00);
     }
     if(cacheEligible) {
         static unsigned long long checks=0,hits=0,totalCheckUs=0;
@@ -2836,7 +2839,7 @@ static void drawAzelVdp2TextLayerGpu(int outputWidth = 0, int outputHeight = 0)
                 static_cast<std::size_t>(
                     (ty * kMapColumns + tx) * 2);
             const std::uint16_t patternName =
-                readVdp2Be16(g_vdp2TextVram, mapOffset);
+                readVdp2Be16(g_textBanks.front().vram, mapOffset);
             if (!patternName)
                 continue;
             ++activeCells;
@@ -2853,7 +2856,7 @@ static void drawAzelVdp2TextLayerGpu(int outputWidth = 0, int outputHeight = 0)
             for (int py = 0; py < kTileSize; ++py) {
                 for (int px = 0; px < kTileSize; ++px) {
                     const std::uint8_t packed =
-                        g_vdp2TextVram[
+                        g_textBanks.front().vram[
                             tileOffset +
                             static_cast<std::size_t>(
                                 py * 4 + px / 2)];
@@ -2884,7 +2887,7 @@ static void drawAzelVdp2TextLayerGpu(int outputWidth = 0, int outputHeight = 0)
                         sy * kVdp2TextLayerWidth + sx] =
                         vdp2Rgb555ToAbgr(
                             readVdp2Be16(
-                                g_vdp2Cram, cramOffset));
+                                g_textBanks.front().cram, cramOffset));
                 }
             }
         }
@@ -4166,8 +4169,11 @@ static void publishMovieOverlaySnapshot()
     g_vdp2TextValid = g_pendingVdp2TextValid;
     if (!g_vdp2TextValid)
         return;
-    std::memcpy(g_vdp2TextVram, g_pendingVdp2TextVram, sizeof(g_vdp2TextVram));
-    std::memcpy(g_vdp2Cram, g_pendingVdp2Cram, sizeof(g_vdp2Cram));
+#if LAGI_TEXT_BANK_TRIAL
+    g_textBanks.restore();
+#endif
+    std::memcpy(g_textBanks.front().vram, g_textBanks.pending().vram, sizeof(g_textBanks.front().vram));
+    std::memcpy(g_textBanks.front().cram, g_textBanks.pending().cram, sizeof(g_textBanks.front().cram));
 #if LAGI_VDP2_INCREMENTAL_SNAPSHOT_COPY
     g_textPublishDebt.clear();
 #endif
@@ -4925,17 +4931,20 @@ bool frontend_present_vdp2(
     // VDP1 sprite color-bank decoding shares the same live VDP2 CRAM as the
     // front-end layers. Keep Neptune's CPU-side CRAM snapshot coherent with
     // the raw SGX upload so native D5 cursors/particles resolve their palette.
-    static_assert(sizeof(g_vdp2Cram) <= cramBytes,
+    static_assert(sizeof(g_textBanks.front().cram) <= cramBytes,
                   "front-end CRAM snapshot exceeds uploaded CRAM");
-    static_assert(sizeof(g_vdp2TextVram) <= vramBytes,
+    static_assert(sizeof(g_textBanks.front().vram) <= vramBytes,
                   "front-end text snapshot exceeds uploaded VRAM");
-    std::memcpy(g_vdp2Cram, cram, sizeof(g_vdp2Cram));
+#if LAGI_TEXT_BANK_TRIAL
+    g_textBanks.restore();
+#endif
+    std::memcpy(g_textBanks.front().cram, cram, sizeof(g_textBanks.front().cram));
 
     // The front-end NBG1/NBG3 font map uses the same Azel-authored VRAM/CRAM
     // representation as the in-game text path. Publish that snapshot to the
     // decoded RGBA text layer so SGX can bilinear-filter the final glyph image
     // instead of filtering packed Saturn memory.
-    std::memcpy(g_vdp2TextVram, vram, sizeof(g_vdp2TextVram));
+    std::memcpy(g_textBanks.front().vram, vram, sizeof(g_textBanks.front().vram));
 #if LAGI_VDP2_INCREMENTAL_SNAPSHOT_COPY
     g_textPublishDebt.all();
 #endif
@@ -5347,7 +5356,7 @@ static std::uint32_t decodeVdp2Chsz1Pixel(
         return 0u;
 
     const std::uint8_t packed =
-        g_vdp2TextVram[dotOffset];
+        g_textBanks.front().vram[dotOffset];
     const unsigned int colorIndex =
         (x & 1)
             ? static_cast<unsigned int>(packed & 0x0Fu)
@@ -5363,7 +5372,7 @@ static std::uint32_t decodeVdp2Chsz1Pixel(
     if (cramOffset + 1u >= kVdp2CramSnapshotBytes)
         return 0u;
 
-    const auto cramColor=readVdp2Be16(g_vdp2Cram, cramOffset);
+    const auto cramColor=readVdp2Be16(g_textBanks.front().cram, cramOffset);
     if(outCramMsb)*outCramMsb=(cramColor&0x8000u)!=0u;
     return vdp2Rgb555ToAbgr(cramColor);
 }
@@ -5452,7 +5461,7 @@ static void drawAzelVdp2Nbg1Gpu()
                 layout.planeBases,xTile.tile,yTile.tile);
             const std::uint16_t patternName =
                 readVdp2Be16(
-                    g_vdp2TextVram, mapAddress);
+                    g_textBanks.front().vram, mapAddress);
             if (!patternName)
                 continue;
             if (cellCount >= kVdp2Nbg1MaxCells)
@@ -5738,8 +5747,8 @@ static GpuMode1Texture* findOrUploadVdp1UiTexture(
     if (hasPalette) {
         const unsigned address=static_cast<unsigned>(command.cmdColr)<<3;
         if (address+32u>0x80000u || !lagi::capture_ui_lut_palette(
-                getVdp1Pointer(0x25C00000u+address),g_vdp2Cram,
-                sizeof(g_vdp2Cram),palette)) return nullptr;
+                getVdp1Pointer(0x25C00000u+address),g_textBanks.front().cram,
+                sizeof(g_textBanks.front().cram),palette)) return nullptr;
     }
     Vdp1UiTextureCacheEntry* refreshEntry=nullptr;
     const auto cacheKey=lagi::ui_texture_key(command.cmdPmod,command.cmdColr,
@@ -5837,9 +5846,9 @@ static GpuMode1Texture* findOrUploadVdp1UiTexture(
                         dot;
                     spriteCode=paletteIndex;
                     const unsigned int cramByte = (paletteIndex & 0x7FFu) * 2u;
-                    if (cramByte + 1u >= sizeof(g_vdp2Cram))
+                    if (cramByte + 1u >= sizeof(g_textBanks.front().cram))
                         continue;
-                    color = readVdp2Be16(g_vdp2Cram, cramByte);
+                    color = readVdp2Be16(g_textBanks.front().cram, cramByte);
                 } else {
                     // VDP1 color-LUT mode: CMDCOLR is the LUT address in
                     // 8-byte units, and each 4bpp source dot selects one BE16
@@ -5864,9 +5873,9 @@ static GpuMode1Texture* findOrUploadVdp1UiTexture(
                         spriteCode=lutValue;
                         const unsigned int cramByte =
                             (static_cast<unsigned int>(lutValue) & 0x07FFu) * 2u;
-                        if (cramByte + 1u >= sizeof(g_vdp2Cram))
+                        if (cramByte + 1u >= sizeof(g_textBanks.front().cram))
                             continue;
-                        color = readVdp2Be16(g_vdp2Cram, cramByte);
+                        color = readVdp2Be16(g_textBanks.front().cram, cramByte);
                     }
                 }
                 if (color) {
@@ -5971,13 +5980,13 @@ static GpuMode1Texture* findOrUploadVdp1UiTexture(
                 static_cast<unsigned int>(decoded.rgba.size()),
                 sourceHash, rgbaHash,
                 static_cast<unsigned int>(
-                    readVdp2Be16(g_vdp2Cram, ((base | 1u) * 2u) & 0x0FFFu)),
+                    readVdp2Be16(g_textBanks.front().cram, ((base | 1u) * 2u) & 0x0FFFu)),
                 static_cast<unsigned int>(
-                    readVdp2Be16(g_vdp2Cram, ((base | 2u) * 2u) & 0x0FFFu)),
+                    readVdp2Be16(g_textBanks.front().cram, ((base | 2u) * 2u) & 0x0FFFu)),
                 static_cast<unsigned int>(
-                    readVdp2Be16(g_vdp2Cram, ((base | 3u) * 2u) & 0x0FFFu)),
+                    readVdp2Be16(g_textBanks.front().cram, ((base | 3u) * 2u) & 0x0FFFu)),
                 static_cast<unsigned int>(
-                    readVdp2Be16(g_vdp2Cram, ((base | 4u) * 2u) & 0x0FFFu)));
+                    readVdp2Be16(g_textBanks.front().cram, ((base | 4u) * 2u) & 0x0FFFu)));
             reportedLiveUiSprite = true;
         }
 
@@ -8389,7 +8398,7 @@ static bool decodeLiveVdp1Texture(
     auto cramColor = [&](unsigned index,bool retainZero=false) -> std::uint32_t {
         const unsigned byte = (index * 2u) & 0x0FFFu;
         trackCramRead(byte);
-        const std::uint16_t c = readVdp2Be16(g_vdp2Cram, byte);
+        const std::uint16_t c = readVdp2Be16(g_textBanks.front().cram, byte);
         return (c || retainZero) ? nativeSpriteMetadata(vdp2Rgb555ToAbgr(c),index) : 0u;
     };
 
@@ -21559,6 +21568,9 @@ lagi::NativeVdp1RetentionReceipt presentation_wait_vdp1_retention_receipt(lagi::
 
 void presentation_publish_frame()
 {
+#if LAGI_TEXT_BANK_TRIAL
+    g_bridgeUs=g_pendingPublishStartUs ? static_cast<unsigned>(sceKernelGetProcessTimeWide()-g_pendingPublishStartUs) : 0;
+#endif
 #if LAGI_GROUND_PROJECTION_TRACE
     // Consume once even if this publication is rejected. No stale capture
     // can be inherited by a successor without a fresh producer sample.
@@ -21675,18 +21687,36 @@ void presentation_publish_frame()
             unsigned(control.inhibitSwap),unsigned(control.retain));
     }
     previousVdp1Control=control;
+#if LAGI_TEXT_BANK_TRIAL
+    g_textExchanged=false;
+    g_textBlocks=g_textUs=0;
+#endif
     if (g_pendingVdp2TextValid) {
 #if LAGI_VDP2_INCREMENTAL_SNAPSHOT_COPY
-        const unsigned publishBlocks=lagi::vdp2_snapshot::copyMarked(
-            g_vdp2TextVram,g_pendingVdp2TextVram,g_textPublishDebt,0,128)+
-            lagi::vdp2_snapshot::copyMarked(g_vdp2Cram,g_pendingVdp2Cram,g_textPublishDebt,128,1);
+#if LAGI_TEXT_BANK_TRIAL
+        const auto textStart=sceKernelGetProcessTimeWide();
+        const bool candidate=g_sceneGameMode>=1 && g_sceneGameMode<=3 &&
+            !control.request && !g_pendingVdp2MenuId && !g_pendingVdp2SaveLayout &&
+            !g_textScanPolicy.previousScope && lagi::clear_trial_overlap(g_sceneVdp1Control.publication);
+        g_textExchanged=g_textBanks.exchange(candidate,g_textPublishDebt.isAll());
+        const unsigned publishBlocks=g_textExchanged ? 0u :
+#else
+        const unsigned publishBlocks=
+#endif
+            lagi::vdp2_snapshot::copyMarked(
+            g_textBanks.front().vram,g_textBanks.pending().vram,g_textPublishDebt,0,128)+
+            lagi::vdp2_snapshot::copyMarked(g_textBanks.front().cram,g_textBanks.pending().cram,g_textPublishDebt,128,1);
         unsigned verifyMismatch=0;
         if(LAGI_VDP2_INCREMENTAL_VERIFY){
-            verifyMismatch+=lagi::vdp2_snapshot::repairMismatch(g_vdp2TextVram,g_pendingVdp2TextVram,sizeof(g_vdp2TextVram));
-            verifyMismatch+=lagi::vdp2_snapshot::repairMismatch(g_vdp2Cram,g_pendingVdp2Cram,sizeof(g_vdp2Cram));
+            verifyMismatch+=lagi::vdp2_snapshot::repairMismatch(g_textBanks.front().vram,g_textBanks.pending().vram,sizeof(g_textBanks.front().vram));
+            verifyMismatch+=lagi::vdp2_snapshot::repairMismatch(g_textBanks.front().cram,g_textBanks.pending().cram,sizeof(g_textBanks.front().cram));
             if(verifyMismatch)g_textScanPolicy.mismatch();
         }
         g_textPublishDebt.clear();
+#if LAGI_TEXT_BANK_TRIAL
+        g_textBlocks=publishBlocks;
+        g_textUs=static_cast<unsigned>(sceKernelGetProcessTimeWide()-textStart);
+#endif
         static unsigned long long publishStages=0,publishCopied=0,publishMismatch=0;
         ++publishStages;publishCopied+=publishBlocks;publishMismatch+=verifyMismatch;
         if(publishStages<=8 || publishStages%120==0 || verifyMismatch)
@@ -21694,13 +21724,13 @@ void presentation_publish_frame()
                 publishStages,publishBlocks,publishCopied,unsigned(LAGI_VDP2_INCREMENTAL_VERIFY!=0),verifyMismatch,publishMismatch);
 #else
         std::memcpy(
-            g_vdp2TextVram,
-            g_pendingVdp2TextVram,
-            sizeof(g_vdp2TextVram));
+            g_textBanks.front().vram,
+            g_textBanks.pending().vram,
+            sizeof(g_textBanks.front().vram));
         std::memcpy(
-            g_vdp2Cram,
-            g_pendingVdp2Cram,
-            sizeof(g_vdp2Cram));
+            g_textBanks.front().cram,
+            g_textBanks.pending().cram,
+            sizeof(g_textBanks.front().cram));
 #endif
         std::memcpy(
             g_vdp2LineScroll,
@@ -21726,13 +21756,13 @@ void presentation_publish_frame()
             constexpr unsigned int kTextCells = 64u * 28u;
             for (unsigned int i = 0; i < kNbg1Cells; ++i) {
                 if (readVdp2Be16(
-                        g_vdp2TextVram,
+                        g_textBanks.front().vram,
                         kNbg1MapOffset + i * 2u) != 0u)
                     ++publishedNbg1Cells;
             }
             for (unsigned int i = 0; i < kTextCells; ++i) {
                 if (readVdp2Be16(
-                        g_vdp2TextVram,
+                        g_textBanks.front().vram,
                         kTextMapOffset + i * 2u) != 0u)
                     ++publishedTextCells;
             }
@@ -21963,6 +21993,10 @@ void presentation_set_vdp2_text(
 #endif
 #if LAGI_VDP2_INCREMENTAL_SNAPSHOT_COPY
     using namespace lagi::vdp2_dirty;
+#if LAGI_TEXT_BANK_TRIAL
+    // Scope zero forces a full overwrite with no old-image comparison.
+    g_textBanks.beginStage(incrementalScope==0);
+#endif
     const auto candidates=textCandidates;
     const bool sameScope=g_textScanPolicy.frameValid &&
         (producerFrame==g_textScanPolicy.previousFrame || producerFrame==g_textScanPolicy.previousFrame+1u) &&
@@ -21978,7 +22012,7 @@ void presentation_set_vdp2_text(
         for(unsigned b=0;b<blockCount;++b){
             if(candidates.has(b) && !verifyCopy)continue;
             const auto* src=b<128?vram+b*blockBytes:cram;
-            const auto* old=b<128?g_pendingVdp2TextVram+b*blockBytes:g_pendingVdp2Cram;
+            const auto* old=b<128?g_textBanks.pending().vram+b*blockBytes:g_textBanks.pending().cram;
 #if LAGI_VDP2_NEON_BLOCK_COMPARE
             const bool different=!lagi::vdp2BlockEqual(old,src,blockBytes);
 #else
@@ -21992,23 +22026,23 @@ void presentation_set_vdp2_text(
     if(verifyCopy)copy=referenceChanges;
     else if(full)copy.all();
     const unsigned textVramBlocks=lagi::vdp2_snapshot::copyMarked(
-        g_pendingVdp2TextVram,vram,copy,0,128);
+        g_textBanks.pending().vram,vram,copy,0,128);
 #else
     std::memcpy(
-        g_pendingVdp2TextVram,
+        g_textBanks.pending().vram,
         vram,
-        sizeof(g_pendingVdp2TextVram));
+        sizeof(g_textBanks.pending().vram));
 #endif
 #if LAGI_VDP2_STAGING_TRACE
     if(measure){const auto now=sceKernelGetProcessTimeWide();trace.textVramUs+=now-stageStart;stageStart=now;}
 #endif
 #if LAGI_VDP2_INCREMENTAL_SNAPSHOT_COPY
     const unsigned textCramBlocks=lagi::vdp2_snapshot::copyMarked(
-        g_pendingVdp2Cram,cram,copy,128,1);
+        g_textBanks.pending().cram,cram,copy,128,1);
     unsigned verifyMismatch=0;
     if(verifyCopy){
-        verifyMismatch+=lagi::vdp2_snapshot::repairMismatch(g_pendingVdp2TextVram,vram,sizeof(g_pendingVdp2TextVram));
-        verifyMismatch+=lagi::vdp2_snapshot::repairMismatch(g_pendingVdp2Cram,cram,sizeof(g_pendingVdp2Cram));
+        verifyMismatch+=lagi::vdp2_snapshot::repairMismatch(g_textBanks.pending().vram,vram,sizeof(g_textBanks.pending().vram));
+        verifyMismatch+=lagi::vdp2_snapshot::repairMismatch(g_textBanks.pending().cram,cram,sizeof(g_textBanks.pending().cram));
         if(verifyMismatch){copy.all();g_textScanPolicy.mismatch();}
     }
     lagi::vdp2_snapshot::merge(g_textPublishDebt,copy);
@@ -22026,9 +22060,9 @@ void presentation_set_vdp2_text(
     }
 #else
     std::memcpy(
-        g_pendingVdp2Cram,
+        g_textBanks.pending().cram,
         cram,
-        sizeof(g_pendingVdp2Cram));
+        sizeof(g_textBanks.pending().cram));
 #endif
 #if LAGI_VDP2_STAGING_TRACE
     if(measure){const auto now=sceKernelGetProcessTimeWide();trace.textCramUs+=now-stageStart;stageStart=now;}
@@ -22054,8 +22088,8 @@ void presentation_set_vdp2_text(
     if ((setVdp2TraceHeartbeat++ % 60u) == 0u) {
         logging::writef(
             "[PresentationTrace][SetVDP2] snapshot staged vram=%u cram=%u lineScroll=%u\n",
-            static_cast<unsigned int>(sizeof(g_pendingVdp2TextVram)),
-            static_cast<unsigned int>(sizeof(g_pendingVdp2Cram)),
+            static_cast<unsigned int>(sizeof(g_textBanks.pending().vram)),
+            static_cast<unsigned int>(sizeof(g_textBanks.pending().cram)),
             static_cast<unsigned int>(sizeof(g_pendingVdp2LineScroll)));
     }
 }
