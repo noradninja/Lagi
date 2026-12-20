@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lagi · P1.4B.6J.5 hardware validation</title>
+<style>
+body{max-width:45rem;margin:4vh auto;padding:1.2rem;background:#0c1821;color:#efefeb;font:17px/1.55 system-ui}
+h1{line-height:1.1}small,b{color:#80e6c0}label,section,pre{display:block;background:#162937;padding:1rem;margin:.6rem 0;border-radius:.5rem}
+select,input,button,textarea{font:inherit;max-width:100%;accent-color:#80e6c0}
+select{float:right;margin-left:.5rem}label{display:flow-root}button{padding:.6rem 1rem;background:#80e6c0;color:#0c1821;border:0;border-radius:.4rem}
+pre{white-space:pre-wrap;overflow-wrap:anywhere}textarea{box-sizing:border-box;width:100%}
+</style>
+<small>NEPTUNE / P1.4B.6J.5 &middot; 8a0ebc3</small>
+<h1>Production lighting test</h1>
+<p>CPU lighting stays active throughout. Use Full view, the same clocks and the usual FPS display. Watch for stale light on moving characters and changes in firelight during camera holds and turns.</p>
+<section><b>Test route</b><ol>
+<li>Cold boot, load your save, and watch the Camp fire and character lighting for 30 seconds.</li>
+<li>Enter Caravan. Hold the entrance view for 30 seconds, then face the NPCs from the reverse angle for another 30 seconds.</li>
+<li>Make three slow pans between populated and open views. Watch for flashes, color shifts, missing surfaces or a changed viewport.</li>
+<li>Hold the flame and sky view for 30 seconds. Walk through the glow, open and close the menu, then return to Camp.</li>
+</ol></section>
+<section><b>Open the fresh lagi.log</b><p>The file stays on this device. Save the report below and return it with the original log.</p><input id="file" type="file" aria-label="Vita log"></section>
+<pre id="out">Waiting for the startup log</pre>
+<div id="checks"></div>
+<textarea id="notes" rows="5" placeholder="Device, clocks, steady FPS and lowest FPS for each hold and pan" aria-label="Notes"></textarea>
+<p><button id="save">Save test report</button></p>
+<small>Return the original log as well. Video is only needed for a visible regression.</small>
+<script>
+const el=id=>document.getElementById(id);
+const checks=['Cold boot and existing save load','Camp fire, character lighting and shadows intact','Entrance and reverse NPC views held for 30 seconds','Three slow pans without flashes or color shifts','Screen framing, geometry and textures intact','Flame and sky view held for 30 seconds','Moving characters, fire flicker and glow crossings remain correct','Menu and return to Camp work','No crash or persistent freeze'];
+for(const item of checks){
+ const row=document.createElement('label');
+ row.innerHTML='<select><option>Pending</option><option>PASS</option><option>FAIL</option><option>N/T</option></select>'+item;
+ el('checks').append(row);
+}
+function review(log){
+ const lines=log.split(/\r?\n/);
+ const rows=name=>lines.filter(l=>l.startsWith('['+name+']')).map(l=>
+   Object.fromEntries(Array.from(l.matchAll(/(\w+)=(\S+)/g),m=>[m[1],m[2]])));
+ const once=(tag,fields)=>{
+   const r=rows(tag).filter(x=>tag!=='VDP1RetainProbe' || 'result' in x);
+   return r.length===1 && Object.entries(fields).every(([k,v])=>r[0][k]===String(v));
+ };
+ const startup=once('NativeTemporalPoint',{version:1,previousOnly:1,positionOnly:1}) &&
+    once('VDP1RetainProbe',{result:'PASS'}) &&
+    once('NativeFrameCornerCandidate',{enabled:1,identityEval:1,rangeReject:1}) &&
+    !/^\[(GpuLight|NativeIndexedStart)/m.test(log);
+ if(!startup)return 'CHECK STARTUP • Use the fresh 6J log, including cold boot.';
+ const num=(r,fields)=>fields.split(' ').every(k=>/^\d+$/.test(r?.[k]) && Number.isSafeInteger(+r[k]));
+ const cache=rows('NativeFrameCornerCache'),reuse=rows('NativeTemporalReuse');
+ const perf=rows('ScenePerf');
+ if(!reuse.length || cache.length!==reuse.length || !reuse.every((a,i)=>{
+    const b=cache[i];
+    return num(a,'publication misses reused transformed') && num(b,'publication tests hits misses') &&
+      (!i||+a.publication>+reuse[i-1].publication) && a.publication===b.publication &&
+      +a.misses>0 && a.misses===b.misses && +a.reused+(+a.transformed)===+a.misses &&
+      +b.hits+(+b.misses)===+b.tests;
+ }) || !perf.every(r=>num(r,'primaryTests light render tasks slowSample uiOnly menuId')))
+    return 'CHECK LOG • Missing or inconsistent records. Return the complete original file.';
+ const active=perf.filter(r=>r.menuId==='0' && r.uiOnly==='0' && r.slowSample==='0' && +r.primaryTests>0);
+ const med=a=>{a.sort((x,y)=>x-y);return (a[(a.length-1)>>1]+a[a.length>>1])/2};
+ const ms=a=>(med(a)/1000).toFixed(3);
+ const out=['Startup and sampled counters passed','Timing samples and reuse counters have separate schedules.'];
+ let enough=true;
+ for(const [label,band] of [['Heavy',n=>n>4400],['Light',n=>n>=800&&n<=1400],['All active',n=>n>0]]){
+    const a=active.filter(r=>band(+r.primaryTests)), b=reuse.filter((_,i)=>band(+cache[i].tests));
+    const sum=k=>b.reduce((s,r)=>s+Number(r[k]),0);
+    if(a.length<5||b.length<5)enough=false;
+    out.push('',label+' • '+a.length+' timings / '+b.length+' reuse samples');
+    if(a.length){
+       const total=a.map(r=>Number(r.render)+Number(r.tasks));
+       out.push('Median render + tasks   '+ms(total)+' ms',
+        'Within 33.33 ms   '+total.filter(v=>v<=33333).length+' / '+a.length,
+        'Median lighting   '+ms(a.map(r=>+r.light))+' ms');
+    }
+    if(b.length)out.push('Reused transforms   '+sum('reused')+' / '+sum('misses')+
+       ' ('+(100*sum('reused')/sum('misses')).toFixed(1)+'%)');
+ }
+ out.push('','These samples do not measure displayed FPS or prove a speedup. Record sustained FPS and dips below.');
+ return [enough?'READY FOR REVIEW':'NEEDS MORE DATA',...out].join('\n');
+}
+el('file').onchange=async e=>{
+ const file=e.target.files[0];
+ el('out').textContent='Waiting for a readable log';
+ if(file)try{el('out').textContent=review(await file.text());}
+ catch{el('out').textContent='Unable to read this file. Select the original log again.';}
+};
+el('save').onclick=()=>{
+ const text=['Lagi P1.4B.6J.5 · 8a0ebc3',el('out').textContent,...Array.from(document.querySelectorAll('select'),(s,i)=>s.value+' · '+checks[i]),el('notes').value].join('\n');
+ const a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob([text],{type:'text/plain'}));
+ a.download='Lagi_P14B6J_result.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+</script></html>

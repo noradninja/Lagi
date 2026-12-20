@@ -82,3 +82,34 @@ Host differential test native_temporal_point_test.cpp compared
 evaluator, including moving views, changing basis, range and color,
 signed zero, dropped slots and overwrites. 25068 reuses in the
 collision stress loop. This is correctness evidence only.
+
+## J.5 — production-style device test pending
+
+Implementation 8a0ebc3. Reuse the 6I full-resolution Release configuration
+with LAGI_NATIVE_GPU_LIGHTING_AB and LAGI_NATIVE_GPU_LIGHTING_AUDIT OFF,
+LAGI_NATIVE_TEMPORAL_POINT ON, LAGI_NATIVE_POINT_VIEW_REUSE OFF, and
+frame cache, identity evaluation and range rejection ON. Build Lagi.vpk-vpk.
+CPU lighting only. No GPU trial, parity frame or readback. Existing
+scene telemetry, VDP2 staging/dirty diagnostics and battle VFX trace
+remain configured as before. Set temporal point OFF for a control.
+
+All 13 MSVC suites passed. Checked final ELF position-only marker,
+absence of GPU trial and indexed audit markers, existing geometry GXP,
+54 archive entries and exact SELF. VPK SHA-256
+8cbaf61854be27255e185f66dd2d5715145ea7d389ca5c71403709781dff4af2.
+The offline checker passed a synthetic timing/reuse example and
+rejected six invalid or incomplete inputs.
+
+Use [the checklist](Lagi_P14B6J_validation.html) with a cold-start log.
+Hold Camp, both Caravan populated angles and an open view 30 seconds
+each, pan slowly three times, check firelight, shadows, menu and return.
+Record actual steady FPS and dips. The checker separates ordinary
+ScenePerf timings from sampled miss counts. It uses primaryTests
+after rejection, unlike 6I quartet work before rejection. Heavy >4400
+and light 800–1400 are descriptive bands. Five timing and five reuse
+samples per band are a review minimum. No automatic acceptance.
+
+Target sustained 30 Hz and intact visuals. Check heavy render plus
+tasks against 33333 us. Compare stationary and moving views separately.
+Insufficient reuse, slower pans or uncertain wins warrant a matched
+control before enabling this by default.
