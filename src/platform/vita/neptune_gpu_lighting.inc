@@ -1,4 +1,5 @@
-// Included in the renderer namespace. One private, synchronous scene.
+// Included in the renderer namespace. A private lighting scene can overlap
+// CPU preparation. Retire before readback, mutation or a subsequent scene.
 // Never borrow display, history, sprite or RBG storage.
 namespace glight=lagi::gpu_light;
 struct GpuCornerAudit {
@@ -63,7 +64,7 @@ struct GpuCornerAudit {
             for(unsigned k=0;k<copies;++k)clip[n*copies+k]=glight::clip(n,pointSize,k);
         return true;
     }
-    bool draw() {
+    bool draw(bool defer=false) {
         const auto upload=sceKernelGetProcessTimeWide();
         std::memcpy(vertices,batch.records.data(),batch.bytes());
         const auto begin=sceKernelGetProcessTimeWide();
@@ -116,11 +117,18 @@ struct GpuCornerAudit {
         sceGxmSetBackPointLineWidth(ctx,1);
         const int end=sceGxmEndScene(ctx,nullptr,nullptr);
         const auto wait=sceKernelGetProcessTimeWide();
-        sceGxmFinish(ctx);
         submitUs=unsigned(wait-begin);
+        if(end<0 || rc<0) {
+            sceGxmFinish(ctx);
+            if(end<0){stage="end";rc=end;}
+            return false;
+        }
+        return defer || retire();
+    }
+    bool retire(){
+        const auto wait=sceKernelGetProcessTimeWide();
+        sceGxmFinish(g_probeContext);
         waitUs=unsigned(sceKernelGetProcessTimeWide()-wait);
-        if(end<0){stage="end";rc=end;return false;}
-        if(rc<0)return false;
         stage="controls";
         const auto* data=static_cast<const volatile std::uint32_t*>(color);
         for(unsigned i=0;i<glight::controls;++i) {

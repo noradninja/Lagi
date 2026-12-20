@@ -38,7 +38,11 @@ static void prepareGpuCorners() {
             publication,a.eligible,a.unsupported,a.overflow);
         return;
     }
+#if LAGI_NATIVE_GPU_LIGHTING_AB
+    if(!a.draw(true)) {
+#else
     if(!a.draw()) {
+#endif
         logging::writef("[GpuLightSkip] publication=%llu reason=%s rc=%08x\n",publication,a.stage,unsigned(a.rc));
         a.ready=false;
         return;

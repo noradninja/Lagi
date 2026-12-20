@@ -18967,6 +18967,15 @@ static void renderBasicWingViewer()
         const bool prepared = prepareSceneVdp2Background();
         g_profileRbgPrepareUs = static_cast<unsigned int>(
             sceKernelGetProcessTimeWide() - rbgPrepStart);
+#if LAGI_NATIVE_GPU_LIGHTING_AB
+        // No return, second scene or reuse between submission and this
+        // fence, even if the independent background preparation failed.
+        if(g_gpuCorners.pending && !g_gpuCorners.retire()){
+            g_gpuCorners.pending=false;
+            g_gpuCorners.ready=false;
+            logging::writef("[GpuLightSkip] publication=%llu reason=controls\n",g_gpuCorners.publication);
+        }
+#endif
         if (!prepared)
             return;
 
