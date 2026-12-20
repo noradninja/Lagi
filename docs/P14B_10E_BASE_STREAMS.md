@@ -39,3 +39,31 @@ The same allocation can outlive the validity of its contents.
 * The separate base textured payload, subdivision slots, shade data,
   retained UV and position validity, lighting and draw order keep
   their existing contracts. No change to field selection or culling.
+
+## 10E.2 and 10E.3 implementation
+
+The opt-in path defers the ordinary and duplicate base vertex copies
+for eligible live Full preparations with reused geometry, required
+subdivision buffers and a current CPU source. A generic fallback restores
+ordinary vertices from the current mesh before binding. The next ordinary
+preparation refreshes the whole prefix if it could be stale. Steady dynamic
+synchronization stays in place. The identity index prefix grows on demand
+and loses validity on buffer replacement or either scratch writer.
+
+## 10E.4 hardware comparison
+
+Build the Release candidate at 42df1eb with the Vita toolchain and
+-C cmake/P14B9FixedPacing.cmake followed by -DLAGI_NATIVE_DEFER_BASE_STREAMS=ON.
+The profile resets the option to OFF for baseline builds. The VPK SHA-256 is
+8d80879da16ac08d0048159de3790d213c56b00ce360948376168698eb32d510.
+
+Use the [offline checker](Lagi_P14B10E_validation.html) with a fresh log.
+BaseStreamTotals samples cumulative process counts every 120 field
+intervals. skippedBytes counts gross vertex copy bytes across scenes.
+Restores are counted separately. Neither counter measures net bandwidth
+or GPU time. Compare matched Garil A5 phase 4 passes against 9E.
+Keep persistent slot changes separate until hardware results are in.
+
+Host suites and checker fixtures passed. Verified package CRCs, executable
+identity and embedded pacing, stream and deadline markers. Device performance
+and visual correctness remain pending.
