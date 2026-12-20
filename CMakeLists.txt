@@ -9089,6 +9089,16 @@ if(LAGI_NATIVE_DEFER_BASE_STREAMS)
   set_property(SOURCE src/platform/vita/neptune_renderer.cpp APPEND PROPERTY
     COMPILE_DEFINITIONS LAGI_NATIVE_DEFER_BASE_STREAMS=1)
 endif()
+option(LAGI_FIELD_PERSISTENT_SLOTS "Preserve physical field subdivision slots across static membership changes" OFF)
+if(LAGI_FIELD_PERSISTENT_SLOTS)
+  if(NOT LAGI_FIELD_PLACEMENT_CACHE OR NOT LAGI_FIELD_SUBDIV_CACHE OR NOT LAGI_NATIVE_DEFER_BASE_STREAMS
+     OR NEPTUNE_GEOMETRY_PAYLOAD_PROBE OR NEPTUNE_RESIDENT_SUBDIV_INDICES OR NEPTUNE_SPLIT_SUBDIV_STREAMS
+     OR NEPTUNE_RESIDENT_MODEL_GEOMETRY)
+    message(FATAL_ERROR "Persistent field slots require placement, subdivision and deferred base paths with canonical indices and interleaved geometry")
+  endif()
+  set_property(SOURCE src/platform/vita/neptune_renderer.cpp APPEND PROPERTY
+    COMPILE_DEFINITIONS LAGI_FIELD_PERSISTENT_SLOTS=1)
+endif()
 option(LAGI_FIELD_REBUILD_TRACE "Join field cache and prepare work to display deadlines" OFF)
 if(LAGI_FIELD_REBUILD_TRACE)
   if(NOT LAGI_FIELD_CACHE_TRACE OR NOT LAGI_FIELD_PLACEMENT_CACHE OR NOT LAGI_FIELD_SUBDIV_CACHE

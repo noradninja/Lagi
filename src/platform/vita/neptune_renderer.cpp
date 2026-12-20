@@ -916,6 +916,9 @@ static std::vector<StaticPrefixPlacement> g_staticPrefixPlacements;
 #endif
 #if LAGI_FIELD_PERSISTENT_SLOTS
 static lagi::FieldSubdivisionSlots g_fieldSlots;
+static struct {
+    unsigned long long plans, fallback, quads, kept, shifted, uvHits, xyzHits;
+} g_slotTotals{};
 static inline unsigned subdivisionSlot(unsigned p) { return g_fieldSlots.physical(p); }
 #else
 static constexpr unsigned subdivisionSlot(unsigned p) { return p; }
@@ -2018,6 +2021,12 @@ static void recordFlightPresentation(
     window.lastVcount = g_lastPresentVcount;
     window.lastContext = g_flightTimingContext;
 #if LAGI_NATIVE_DEFER_BASE_STREAMS
+#if LAGI_FIELD_PERSISTENT_SLOTS
+    if(window.intervals==120u)
+        logging::writef("[FieldSlotTotals] frame=%llu plans=%llu fallback=%llu quads=%llu kept=%llu shifted=%llu uvHits=%llu xyzHits=%llu\n",
+            static_cast<unsigned long long>(window.lastFrame),g_slotTotals.plans,g_slotTotals.fallback,
+            g_slotTotals.quads,g_slotTotals.kept,g_slotTotals.shifted,g_slotTotals.uvHits,g_slotTotals.xyzHits);
+#endif
     if(window.intervals==120u)
         logging::writef("[BaseStreamTotals] frame=%llu deferred=%llu skippedBytes=%llu restored=%llu\n",
             static_cast<unsigned long long>(window.lastFrame),g_baseDeferrals,g_baseSkippedBytes,g_baseRestores);
@@ -3308,6 +3317,9 @@ bool init()
     logging::writef("[NativeTemporalPoint] version=1 previousOnly=1 positionOnly=1\n");
 #endif
 #if LAGI_NATIVE_DEFER_BASE_STREAMS
+#if LAGI_FIELD_PERSISTENT_SLOTS
+    logging::writef("[FieldSlots] version=1 staticOnly=1\n");
+#endif
     logging::writef("[BaseStreams] version=1 liveFull=1 identity=1\n");
 #endif
 #if LAGI_FIELD_REBUILD_TRACE
@@ -3576,6 +3588,9 @@ void shutdown()
     g_vdp1SubdivVertexCapacity = 0u;
     g_vdp1SubdivIndexCapacity = 0u;
     g_vdp1SubdivQuadIndices.clear();
+#if LAGI_FIELD_PERSISTENT_SLOTS
+    g_fieldSlots.clear();
+#endif
 #if NEPTUNE_SPLIT_SUBDIV_STREAMS
     g_splitMirrorsReady=false;
 #endif
@@ -7307,6 +7322,9 @@ static void releaseResidentVdp1Model(bool preserveTextures = false)
     g_vdp1SubdivVertexCapacity = 0u;
     g_vdp1SubdivIndexCapacity = 0u;
     g_vdp1SubdivQuadIndices.clear();
+#if LAGI_FIELD_PERSISTENT_SLOTS
+    g_fieldSlots.clear();
+#endif
 #if NEPTUNE_SPLIT_SUBDIV_STREAMS
     g_splitMirrorsReady=false;
 #endif
@@ -7664,6 +7682,30 @@ bool prepare_vdp1_model(
                 const bool fieldTemplates=g_sceneGameMode==3u && g_viewMode==7;
                 const bool liveFullMesh = g_viewMode == 7 &&
                     model.vertices == g_sceneCpuMesh.vertices.data();
+#if LAGI_FIELD_PERSISTENT_SLOTS
+                // Replan only at preparation, before UV writes. Old physical
+                // tags remain useful even when logical ownership changes.
+                const bool eligible=fieldTemplates && liveFullMesh && !g_fieldProbeActive &&
+                    g_liveTownStaticPolygonCount && g_liveTownStaticPolygonCount<=model.polygonCount;
+                if (eligible ? (!reuseGeometry || !retainPositions || g_liveTownStaticRebuilt ||
+                                 g_fieldSlots.size()!=g_liveTownStaticPolygonCount)
+                             : g_fieldSlots.size()!=0) {
+                    if (!eligible || !reuseGeometry || !retainPositions)
+                        g_fieldSlots.clear();
+                    if (eligible) {
+                        if (g_fieldSlots.plan(g_staticPrefixPlacements,g_liveTownStaticPolygonCount)) {
+                            ++g_slotTotals.plans;
+                            g_slotTotals.quads+=g_fieldSlots.size();
+                            g_slotTotals.kept+=g_fieldSlots.kept;
+                            g_slotTotals.shifted+=g_fieldSlots.shifted;
+                        } else ++g_slotTotals.fallback;
+                    }
+                    const std::size_t common=g_fieldSlots.common;
+                    g_liveTownRetainedUvPolygons=std::min(g_liveTownRetainedUvPolygons,common);
+                    g_liveTownRetainedSubdivPolygons=std::min(g_liveTownRetainedSubdivPolygons,common);
+                    g_sceneSubdivPositionValid.resize(g_liveTownRetainedSubdivPolygons);
+                }
+#endif
                 static bool uvPrefixFaulted = false;
                 if (!uvPrefixFaulted && liveFullMesh && reuseGeometry && reuseTextures &&
                     preserveTexturePrefix &&
@@ -7737,6 +7779,9 @@ bool prepare_vdp1_model(
                         uvState.height == texture.height && uvState.flip == flip) {
 #if LAGI_FIELD_SUBDIV_CACHE
                         if(fieldTemplates)LAGI_SUBDIV_COUNT(uvSlotHits);
+#if LAGI_FIELD_PERSISTENT_SLOTS
+                        if(slotIndex!=p) ++g_slotTotals.uvHits;
+#endif
 #endif
                         continue;
                     }
@@ -15253,6 +15298,9 @@ bool submit_vdp1_model(
                     if(slot.matches(corners)) {
                         updatePosition=false;
                         LAGI_SUBDIV_COUNT(positionReused);
+#if LAGI_FIELD_PERSISTENT_SLOTS
+                        if(slotIndex!=p) ++g_slotTotals.xyzHits;
+#endif
                     } else {
                         slot.remember(corners);
                         LAGI_SUBDIV_COUNT(positionWrites);

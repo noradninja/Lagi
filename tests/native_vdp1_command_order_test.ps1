@@ -5,11 +5,14 @@ $required=@(
  'if(subdividedTexturedLit &&',
  'g_residentVdp1Model==ResidentVdp1Model::LiveTown',
  'p<model.polygonCount;++p',
- 'g_vdp1SubdivQuadIndices.data()+index',
+ 'g_vdp1SubdivIndices+index',
+ 'g_vdp1SubdivQuadIndices.data()+subdivisionSlot(unsigned(p))*24u',
+ 'g_vdp1SubdivQuadIndices.data() + quadIndexBase',
  'orderedRuns.back().firstIndex+orderedRuns.back().count==index',
  'g_liveTownMeshRanges.size()',
  'g_liveTownShadowPolygonCount',
- 'g_vdp1SubdivIndices+run.firstIndex,run.count',
+ 'indices=g_vdp1SubdivIndices+run.firstIndex',
+ 'SCE_GXM_INDEX_FORMAT_U16,indices,run.count',
  'nativeSourceOrder=1'
 )
 foreach($pattern in $required) {
