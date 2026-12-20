@@ -78,3 +78,31 @@ motivate avoiding forced serialization and tracking external memory.
 These are general principles. GXM call order, formats and sizes above
 come from neptune_renderer.cpp and the VitaSDK headers. No inference
 of SGX tile capacity, hardware bandwidth or GPU time from GL examples.
+
+## 8E | Hardware gate
+
+[Offline checker](Lagi_P14B8_validation.html). Release 7f841a3,
+FULLRES, NATIVE_CLEAR_OVERLAP and TEXT_BANK_TRIAL on, NATIVE_CLEAR_TRIAL,
+GPU_PASS_TIMING and VDP2_INCREMENTAL_VERIFY off (LAGI_ prefix).
+Keep Full view and clocks constant. Every 30 publications use copy,
+exchange, exchange, copy. The checker excludes fallbacks, pairs only
+within 3 percent of visible, polygon and primary counts and requires
+matching background path, mode, workload band, area and composite.
+Review both orders and recovered vs lost deadlines per location.
+Require correct text, colors, movies, transitions and battle return.
+Do not promote on a shorter copy alone. Recheck 3/4 independently
+before accepting clear overlap globally.
+
+Release linked, archive CRC passed (54 entries), eboot equals SELF,
+decompressed markers checked. VPK SHA-256
+c73cd810307a442feb2b088940818fbdb680fd268c4872de5968d19aa582df3c.
+Default renderer Vita syntax passed. 15 MSVC suites including banks
+passed, plus dirty mask, copy debt, incremental staging and portable
+block comparison (MSVC builtin memcpy mapped to memcpy). Offline
+checker passed both orders and 12 invalid/insufficient scenarios.
+
+PowerShell script execution failed authorization on this host. Used
+Python extraction and MSVC for the C++ menu, scroll and decoder cases.
+NBG2 mixer, 9213952 staging pixels, NBG3 row assertions and 5184
+untagged decoder cases passed. No disc signature or sanitizer rerun.
+Hardware cadence and visual validation remain open.
