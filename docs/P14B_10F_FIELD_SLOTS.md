@@ -32,3 +32,46 @@ See [10E](P14B_10E_BASE_STREAMS.md) for the CPU source contract.
 * A miss can reuse data only via the existing exact physical tags. Loss of
   association drops the prefix proof. Buffer replacement drops physical tags.
   Keep prior cache and draw paths available with the option off.
+
+## 10F.2 through 10F.5 | Field path
+
+The fixed table accepts up to 512 placement ranges and 7281 complete U16
+grids, subject to the existing smaller renderer bounds. It reserves surviving
+addresses within the new static extent before assigning remaining polygons.
+A duplicate cannot claim a reserved address twice. Shrinking can evict
+slots. Invalid ranges or excess placements select the identity mapping.
+After a changed mapping only the common address prefix can participate in
+the old logical prefix proofs. Neither a key match nor a common address
+alone authorizes any payload reuse.
+
+VitaSDK arm-vita-eabi/include/psp2/gxm.h documents sceGxmFinish as blocking
+the CPU until GPU rendering completes. This implementation relies on the
+existing call and never stores a mapped pointer in the planner.
+
+The fixed pacing profile resets both experimental switches. On an existing
+Vita Release build, pass these options in order to test 10F.
+
+    -C cmake/P14B9FixedPacing.cmake -DLAGI_NATIVE_DEFER_BASE_STREAMS=ON -DLAGI_FIELD_PERSISTENT_SLOTS=ON
+
+## 10F.6 | Hardware gate
+
+Release source 0a5a3da. [Offline checker](Lagi_P14B10F_validation.html).
+FieldSlotTotals samples cumulative counters at the same frame as
+BaseStreamTotals. kept counts reserved addresses. shifted is the subset
+whose placement moved logically. uvHits and xyzHits count exact comparisons
+that skipped updates at nonidentity addresses. These are different
+populations. A high kept count alone does not establish a speedup.
+
+Use the same device, clocks, A5 route, turns and dwell as 10E. Compare
+the phase 4 late fraction and worst complete 120-interval reporting window
+(10E 40/120, distinct from the sliding maximum 45/120). Check dynamic
+geometry, light, texture flips, occlusion reveals and fallback views.
+Retain 10E as the rollback until hardware validation.
+
+22 host suites including 5000 randomized placement transitions, the ordered
+command script and the offline checker passed. Vita syntax checked with
+the switch off. Checker rejects the previous build and reproduces the
+10E baseline when given synthetic slot headers and paired counters.
+Verified all 54 archive entries, SELF equality and packaged markers.
+VPK SHA-256
+f68ae174e4565554c0e4baf10e9cb2b31b11be37b9e38a06a807f372395950ac
