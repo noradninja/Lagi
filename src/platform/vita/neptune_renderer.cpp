@@ -51,6 +51,9 @@
 #include "lagi/field_placement_cache.h"
 #if LAGI_FIELD_PERSISTENT_SLOTS
 #include "lagi/field_subdivision_slots.h"
+#if LAGI_FIELD_PLACEMENT_PREP
+#include "lagi/field_placement_prep.h"
+#endif
 #endif
 #endif
 #if LAGI_FIELD_CACHE_TRACE
@@ -917,6 +920,8 @@ static std::vector<StaticPrefixPlacement> g_staticPrefixPlacements;
 #if LAGI_FIELD_PERSISTENT_SLOTS
 static lagi::FieldSubdivisionSlots g_fieldSlots;
 #if LAGI_FIELD_PLACEMENT_PREP
+static lagi::FieldPlacementPrep g_placementPrep;
+static bool g_placementFaulted=false;
 struct PlacementPrepStats {
     unsigned rebuilds, late, slotUs, materialUs, uvUs, indexUs;
     unsigned ranges, uvSkipped, xyzTransferred, audits, faults;
@@ -7742,7 +7747,11 @@ bool prepare_vdp1_model(
 #if LAGI_FIELD_PLACEMENT_PREP
                         const auto slotStart=sceKernelGetProcessTimeWide();
 #endif
-                        if (g_fieldSlots.plan(g_staticPrefixPlacements,g_liveTownStaticPolygonCount)) {
+                        if (g_fieldSlots.plan(g_staticPrefixPlacements,g_liveTownStaticPolygonCount
+#if LAGI_FIELD_PLACEMENT_PREP
+                            ,&g_placementPrep.continuity
+#endif
+                            )) {
                             ++g_slotTotals.plans;
                             g_slotTotals.quads+=g_fieldSlots.size();
                             g_slotTotals.kept+=g_fieldSlots.kept;
@@ -7805,9 +7814,69 @@ bool prepare_vdp1_model(
                 if(!fieldTemplates || model.polygonCount>g_sceneSubdivUvStates.size())
 #endif
                 g_sceneSubdivUvStates.resize(model.polygonCount);
+#if LAGI_FIELD_PLACEMENT_PREP
+                unsigned nextRange=0, rangeStart=0;
+                const bool bypass=eligible && retainPositions && reuseTextures &&
+                    preserveTexturePrefix && !uvPrefixFaulted && !g_placementFaulted &&
+                    g_liveTownStaticRebuilt && g_placementPrep.count &&
+                    g_placementPrep.count<=previousSubdivIndexCount/24u &&
+                    g_placementPrep.continuity.size==g_staticPrefixPlacements.size();
+                if (bypass) g_sceneSubdivPositionValid.resize(g_liveTownStaticPolygonCount,0);
+                const bool audit=bypass && (g_slotTotals.plans%64u==1u || g_profileAppendSample);
+#endif
 
                 for (unsigned int p = static_cast<unsigned>(firstUvPolygon);
                      p < static_cast<unsigned int>(model.polygonCount); ++p) {
+#if LAGI_FIELD_PLACEMENT_PREP
+                    // Jump only over complete placements whose old slots all
+                    // survived. Unknown keys, partial eviction and material
+                    // changes continue through the exact 10F tag checks.
+                    if (bypass && !g_placementFaulted && p>=rangeStart &&
+                        nextRange<g_placementPrep.continuity.size) {
+                        while (nextRange<g_placementPrep.continuity.size &&
+                               g_staticPrefixPlacements[nextRange].polygonEnd<=p)
+                            rangeStart=unsigned(g_staticPrefixPlacements[nextRange++].polygonEnd);
+                        if (nextRange<g_placementPrep.continuity.size) {
+                            const unsigned ordinal=nextRange++, first=rangeStart;
+                            rangeStart=unsigned(g_staticPrefixPlacements[ordinal].polygonEnd);
+                            const unsigned length=rangeStart-first;
+                            if (p==first && g_placementPrep.matches(ordinal,
+                                    model.polygonTextureIndices+p,length)) {
+                                const unsigned old=g_placementPrep.continuity.source(ordinal);
+                                if (audit) {
+                                    ++g_prepFrame.audits;
+                                    for (unsigned i=0;i<length;++i) {
+                                        const unsigned q=p+i, slot=subdivisionSlot(q);
+                                        const auto& tag=g_sceneSubdivUvStates[slot];
+                                        const auto t=model.polygonTextureIndices[q];
+                                        const auto* v=model.vertices+6*q;
+                                        if (t>=model.textureCount || !tag.width || !tag.height ||
+                                            tag.width!=model.textures[t].width ||
+                                            tag.height!=model.textures[t].height ||
+                                            tag.flip!=(model.polygons[q].textureFlip()&3u) ||
+                                            (g_placementPrep.valid[old+i] &&
+                                             !g_fieldSubdivPositionSlots[slot].matches({
+                                                v[0].x,v[0].y,v[0].z,v[1].x,v[1].y,v[1].z,
+                                                v[2].x,v[2].y,v[2].z,v[5].x,v[5].y,v[5].z}))) {
+                                            g_placementFaulted=true;
+                                            ++g_prepFrame.faults;
+                                            logging::writef("[PlacementFault] frame=%llu polygon=%u slot=%u\n",
+                                                static_cast<unsigned long long>(azel_bridge::published_frame_number()),q,slot);
+                                            break;
+                                        }
+                                    }
+                                }
+                                if (!g_placementFaulted) {
+                                    g_placementPrep.transfer(ordinal,g_sceneSubdivPositionValid.data()+p,length);
+                                    ++g_prepFrame.ranges;
+                                    g_prepFrame.uvSkipped+=length;
+                                    p=rangeStart-1;
+                                    continue;
+                                }
+                            }
+                        }
+                    }
+#endif
                     const auto& record = model.polygons[p];
                     const std::uint16_t textureIndex =
                         model.polygonTextureIndices[p];
@@ -9933,6 +10002,7 @@ static bool buildNativeSceneFrame()
     g_profileBuildEdgeUs = 0u;
 #if LAGI_FIELD_PLACEMENT_PREP
     g_prepFrame={};
+    g_placementPrep.reset();
 #endif
     g_profileBuildValidateUs = 0u;
     g_profileTextureRefreshUs = 0u;
@@ -10290,6 +10360,18 @@ static bool buildNativeSceneFrame()
             g_liveTownRetainedSubdivPolygons =
                 std::min(polygonEnd, g_sceneSubdivPositionValid.size());
         }
+#if LAGI_FIELD_PLACEMENT_PREP
+        // Capture the previous logical order before the prefix is truncated.
+        const auto prior=g_fieldSlots.size();
+        if (prior && !g_placementFaulted && previousMappedPrefixValid &&
+            g_liveTownCanonicalSubdivFull && g_viewMode==7 && g_sceneGameMode==3u &&
+            !g_fieldProbeActive && g_residentVdp1Model==ResidentVdp1Model::LiveTown &&
+            prior==g_liveTownStaticPolygonCount && prior==g_liveTownPreparedUvPolygons &&
+            prior<=g_sceneCpuMesh.polygonTextureIndices.size() &&
+            prior<=g_sceneSubdivPositionValid.size() && prior<=g_fieldSubdivPositionSlots.size())
+            g_placementPrep.capture(prior,g_sceneCpuMesh.polygonTextureIndices.data(),
+                                    g_sceneSubdivPositionValid.data());
+#endif
         // Invalidate reassigned slots, including those currently invisible.
         // A zero bit in a retained slot still requires writing canonical XYZ.
         g_sceneSubdivPositionValid.resize(g_liveTownRetainedSubdivPolygons);
@@ -15335,7 +15417,13 @@ bool submit_vdp1_model(
             bool updatePosition =
                 (heightTarget && circleHeightMode!=0u) ||
                 (g_liveTownStaticRebuilt &&
-                    (!sceneStaticPositions || p >= g_liveTownRetainedSubdivPolygons)) ||
+                    (!sceneStaticPositions || (p >= g_liveTownRetainedSubdivPolygons
+#if LAGI_FIELD_PLACEMENT_PREP
+                      // All other suffix bits were zeroed at resize. The
+                      // validity test below still catches unseen positions.
+                      && !(fieldSlotReuse && g_prepFrame.ranges)
+#endif
+                    ))) ||
                 p >= static_cast<unsigned int>(
                     g_liveTownStaticPolygonCount) ||
                 (sceneStaticPositions && !g_sceneSubdivPositionValid[p]);
@@ -15343,6 +15431,11 @@ bool submit_vdp1_model(
             if (!updatePosition && sceneStaticPositions && g_liveTownStaticRebuilt &&
                 p < g_liveTownRetainedSubdivPolygons)
                 LAGI_SUBDIV_COUNT(positionPrefixReused);
+#if LAGI_FIELD_PLACEMENT_PREP
+            if (!updatePosition && fieldSlotReuse && g_liveTownStaticRebuilt &&
+                p>=g_liveTownRetainedSubdivPolygons && g_prepFrame.ranges)
+                ++g_prepFrame.xyzTransferred;
+#endif
             // Reassigned slots lose validity. A physical slot can
             // nevertheless still contain exactly the right XYZ.
             // Never read the mapped buffer to decide, and never use stale

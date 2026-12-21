@@ -9099,6 +9099,14 @@ if(LAGI_FIELD_PERSISTENT_SLOTS)
   set_property(SOURCE src/platform/vita/neptune_renderer.cpp APPEND PROPERTY
     COMPILE_DEFINITIONS LAGI_FIELD_PERSISTENT_SLOTS=1)
 endif()
+option(LAGI_FIELD_PLACEMENT_PREP "Reuse fully preserved field placement preparation" OFF)
+if(LAGI_FIELD_PLACEMENT_PREP)
+  if(NOT LAGI_FIELD_PERSISTENT_SLOTS OR LAGI_FIELD_REBUILD_TRACE)
+    message(FATAL_ERROR "Field placement preparation requires persistent slots without rebuild tracing")
+  endif()
+  set_property(SOURCE src/platform/vita/neptune_renderer.cpp APPEND PROPERTY
+    COMPILE_DEFINITIONS LAGI_FIELD_PLACEMENT_PREP=1)
+endif()
 option(LAGI_FIELD_REBUILD_TRACE "Join field cache and prepare work to display deadlines" OFF)
 if(LAGI_FIELD_REBUILD_TRACE)
   if(NOT LAGI_FIELD_CACHE_TRACE OR NOT LAGI_FIELD_PLACEMENT_CACHE OR NOT LAGI_FIELD_SUBDIV_CACHE
