@@ -3865,6 +3865,8 @@ static void a5LightEffectSubtask_Draw(sA5LightEffectSubtask*) { Unimplemented();
   endif()
   string(REPLACE "${debris_bones_old}" "initBonesFromHierarchy(pTask, pHierarchy, boneIdx, rootMatrix, &lagiPoseModel);" source_text "${source_text}")
   set(source_text "#include \"lagi/lagi_azel_upstream_prelude.h\"\n#include \"mainMenuDebugTasks.h\"\n${source_text}")
+ elseif(LAGI_FORBIDDEN_ZONE AND relative_path MATCHES "^field/field_a7/(o_fld_a7|a7_skyTransporterSegment)[.]cpp$")
+  include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_forbidden_zone.cmake")
  elseif(relative_path STREQUAL "field/fieldHorizon.cpp")
   include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_field_horizon.cmake")
  elseif(relative_path STREQUAL "field/fieldAnimRingSubTask.cpp")
