@@ -916,6 +916,13 @@ static std::vector<StaticPrefixPlacement> g_staticPrefixPlacements;
 #endif
 #if LAGI_FIELD_PERSISTENT_SLOTS
 static lagi::FieldSubdivisionSlots g_fieldSlots;
+#if LAGI_FIELD_PLACEMENT_PREP
+struct PlacementPrepStats {
+    unsigned rebuilds, late, slotUs, materialUs, uvUs, indexUs;
+    unsigned ranges, uvSkipped, xyzTransferred, audits, faults;
+};
+static PlacementPrepStats g_prepFrame{}, g_prepWindow{};
+#endif
 static struct {
     unsigned long long plans, fallback, quads, kept, shifted, uvHits, xyzHits;
 } g_slotTotals{};
@@ -1897,6 +1904,9 @@ static void recordFlightPresentation(
     }
 #endif
     if (!nativeField || window.mode != g_viewMode) {
+#if LAGI_FIELD_PLACEMENT_PREP
+        g_prepWindow={};
+#endif
         reportContexts();
         window = {};
         window.mode = g_viewMode;
@@ -1938,6 +1948,27 @@ static void recordFlightPresentation(
             q.positionWrites,q.uvWrites,r.classifyUs,g_profileBuildCacheUs,g_profileBuildUploadUs,
             g_profilePrepareTextureUploadUs,g_profilePrepareSubdivBuildUs,g_profilePrepareCopyUs,
             g_profileBuildUs,g_profileRenderUs,g_profileGxmFinishUs);
+    }
+#endif
+#if LAGI_FIELD_PLACEMENT_PREP
+    if (g_profileGxmEndSceneUs>=10000u)
+        logging::writef("[FieldEndStall] frame=%llu mode=%u area=%u sub=%u phase=%u endUs=%u finishUs=%u rebuild=%u\n",
+            static_cast<unsigned long long>(azel_bridge::published_frame_number()),unsigned(g_viewMode),
+            g_flightTimingContext.area>>16,g_flightTimingContext.area&65535u,g_flightTimingContext.phase,
+            g_profileGxmEndSceneUs,g_profileGxmFinishUs,unsigned(g_liveTownStaticRebuilt));
+    if (window.lastUs && g_viewMode==7 && g_liveTownStaticRebuilt) {
+        auto& w=g_prepWindow;
+        ++w.rebuilds;
+        w.late+=intervalVblanks>2;
+        w.slotUs+=g_prepFrame.slotUs;
+        w.materialUs+=g_profileBuildValidateUs;
+        w.uvUs+=g_prepFrame.uvUs;
+        w.indexUs+=g_prepFrame.indexUs;
+        w.ranges+=g_prepFrame.ranges;
+        w.uvSkipped+=g_prepFrame.uvSkipped;
+        w.xyzTransferred+=g_prepFrame.xyzTransferred;
+        w.audits+=g_prepFrame.audits;
+        w.faults+=g_prepFrame.faults;
     }
 #endif
     if (g_profileRenderUs > 30000u || intervalVblanks > 2u) {
@@ -2020,6 +2051,15 @@ static void recordFlightPresentation(
     window.lastFrame = azel_bridge::published_frame_number();
     window.lastVcount = g_lastPresentVcount;
     window.lastContext = g_flightTimingContext;
+#if LAGI_FIELD_PLACEMENT_PREP
+    if(window.intervals==120u) {
+        const auto& w=g_prepWindow;
+        logging::writef("[PlacementPrep] frame=%llu rebuilds=%u late=%u slotUs=%u materialUs=%u uvUs=%u indexUs=%u ranges=%u uvSkipped=%u xyzTransferred=%u audits=%u faults=%u\n",
+            static_cast<unsigned long long>(window.lastFrame),w.rebuilds,w.late,w.slotUs,w.materialUs,
+            w.uvUs,w.indexUs,w.ranges,w.uvSkipped,w.xyzTransferred,w.audits,w.faults);
+        g_prepWindow={};
+    }
+#endif
 #if LAGI_NATIVE_DEFER_BASE_STREAMS
 #if LAGI_FIELD_PERSISTENT_SLOTS
     if(window.intervals==120u)
@@ -3318,6 +3358,9 @@ bool init()
 #endif
 #if LAGI_NATIVE_DEFER_BASE_STREAMS
 #if LAGI_FIELD_PERSISTENT_SLOTS
+#if LAGI_FIELD_PLACEMENT_PREP
+    logging::writef("[PlacementBuild] version=1\n");
+#endif
     logging::writef("[FieldSlots] version=1 staticOnly=1\n");
 #endif
     logging::writef("[BaseStreams] version=1 liveFull=1 identity=1\n");
@@ -7675,6 +7718,9 @@ bool prepare_vdp1_model(
                 constexpr auto& gridTris = neptune::kSubdivisionGridTriangles;
                 const std::size_t previousSubdivIndexCount =
                     g_vdp1SubdivQuadIndices.size();
+#if LAGI_FIELD_PLACEMENT_PREP
+                const auto uvStart=sceKernelGetProcessTimeWide();
+#endif
                 std::size_t firstUvPolygon = 0;
 #if LAGI_FIELD_SUBDIV_CACHE
                 // Absolute indices for slot p always use p*9. Keep the
@@ -7693,12 +7739,18 @@ bool prepare_vdp1_model(
                     if (!eligible || !reuseGeometry || !retainPositions)
                         g_fieldSlots.clear();
                     if (eligible) {
+#if LAGI_FIELD_PLACEMENT_PREP
+                        const auto slotStart=sceKernelGetProcessTimeWide();
+#endif
                         if (g_fieldSlots.plan(g_staticPrefixPlacements,g_liveTownStaticPolygonCount)) {
                             ++g_slotTotals.plans;
                             g_slotTotals.quads+=g_fieldSlots.size();
                             g_slotTotals.kept+=g_fieldSlots.kept;
                             g_slotTotals.shifted+=g_fieldSlots.shifted;
                         } else ++g_slotTotals.fallback;
+#if LAGI_FIELD_PLACEMENT_PREP
+                        g_prepFrame.slotUs=unsigned(sceKernelGetProcessTimeWide()-slotStart);
+#endif
                     }
                     const std::size_t common=g_fieldSlots.common;
                     g_liveTownRetainedUvPolygons=std::min(g_liveTownRetainedUvPolygons,common);
@@ -7926,6 +7978,9 @@ bool prepare_vdp1_model(
                         }
                     }
                 }
+#if LAGI_FIELD_PLACEMENT_PREP
+                g_prepFrame.uvUs=unsigned(sceKernelGetProcessTimeWide()-uvStart)-g_prepFrame.slotUs;
+#endif
                 g_profilePrepareSubdivBuildUs = static_cast<unsigned int>(
                     sceKernelGetProcessTimeWide() - subdivBuildStartUs);
 #if LAGI_FIELD_SUBDIV_CACHE
@@ -9876,6 +9931,9 @@ static bool buildNativeSceneFrame()
     g_profileBuildScanUs = 0u;
     g_profileBuildCacheUs = 0u;
     g_profileBuildEdgeUs = 0u;
+#if LAGI_FIELD_PLACEMENT_PREP
+    g_prepFrame={};
+#endif
     g_profileBuildValidateUs = 0u;
     g_profileTextureRefreshUs = 0u;
     g_profileTextureRefreshCount = 0u;
@@ -15546,7 +15604,11 @@ bool submit_vdp1_model(
             g_residentVdp1Model==ResidentVdp1Model::LiveTown) {
             // Distinguish run planning, residual setup and CPU draw time.
             // No sceGxmFinish or additional GPU dependency is introduced.
-            const auto orderedPlanStart=sampleOrderedPerf?sceKernelGetProcessTimeWide():0u;
+            bool timeOrder=sampleOrderedPerf;
+#if LAGI_FIELD_PLACEMENT_PREP
+            timeOrder |= g_viewMode==7 && g_sceneGameMode==3u && g_liveTownStaticRebuilt;
+#endif
+            const auto orderedPlanStart=timeOrder?sceKernelGetProcessTimeWide():0u;
             struct NativeOrderedRun {
                 unsigned texture,firstIndex,count;
                 bool ordered,blended,groundBias;
@@ -15818,7 +15880,10 @@ bool submit_vdp1_model(
                     }
                 }
             }
-            const auto orderedPlanEnd=sampleOrderedPerf?sceKernelGetProcessTimeWide():0u;
+            const auto orderedPlanEnd=timeOrder?sceKernelGetProcessTimeWide():0u;
+#if LAGI_FIELD_PLACEMENT_PREP
+            g_prepFrame.indexUs=unsigned(orderedPlanEnd-orderedPlanStart);
+#endif
             // Diagnostic only: replay-order / vertical-position audit of the
             // previously identified large floor-effect polygon group. These
             // indices select log subjects, never change their draw behavior.
