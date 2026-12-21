@@ -15,6 +15,7 @@ set(VITA_VERSION "00.40")
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+option(LAGI_FORBIDDEN_ZONE "Enable native WORLD Forbidden Zone field 4" OFF)
 option(LAGI_STOCHASTIC_FILTER "Use SGX stochastic filter for UI and Cinepak" ON)
 option(LAGI_DITHER_LOOKUP "Use a repeating FP16 offset texture instead of screen parity arithmetic" ON)
 option(LAGI_FULLRES "Render native Vita gameplay/movie modes at 960x544 (test only)" ON)
@@ -317,6 +318,9 @@ option(LAGI_E022_ACTIVATE "Opt in to authenticated E022 native dispatch and Camp
 option(LAGI_CARAVAN_BUILD_SERVICES "Compile and link staged Caravan services without admitting runtime dispatch" OFF)
 option(LAGI_CARAVAN_ACTIVATE "Opt in to native status57 Caravan setup0 dispatch" OFF)
 option(LAGI_CARAVAN_SHOP_ACTIVATE "Opt in to staged native Caravan shop hardware candidate" OFF)
+if(LAGI_FORBIDDEN_ZONE AND NOT LAGI_CARAVAN_ACTIVATE)
+ message(FATAL_ERROR "Forbidden Zone requires the complete WORLD and Caravan route")
+endif()
 if(LAGI_CARAVAN_SHOP_ACTIVATE AND NOT LAGI_CARAVAN_ACTIVATE)
  message(FATAL_ERROR "LAGI_CARAVAN_SHOP_ACTIVATE requires LAGI_CARAVAN_ACTIVATE")
 endif()
@@ -2555,6 +2559,26 @@ p_workArea lagiAzelCreateNativeMenuCover(p_workArea parent,
    endif()
   endif()
 
+  if(LAGI_FORBIDDEN_ZONE)
+   set(lagi_a7_anchor [=[        else if (!strcmp(pFieldDefinition->m_prg, "FLD_D5.PRG"))]=])
+   set(lagi_a7_route [=[        else if (fieldTaskPtr->m2C_currentFieldIndex == 4 &&
+                 static_cast<unsigned>(fieldTaskPtr->m2E_currentSubFieldIndex) < 3u &&
+                 !strcmp(pFieldDefinition->m_prg, "FLD_A7.PRG"))
+        {
+            gFieldOverlayFunction = overlayStart_FLD_A7;
+            lagi::platform::logging::writef("[ForbiddenZone] selected field=4 sub=%d entry=%d prevSub=%d\n",
+                fieldTaskPtr->m2E_currentSubFieldIndex, fieldTaskPtr->m30_fieldEntryPoint,
+                fieldTaskPtr->m32_previousSubField);
+        }
+]=])
+   string(REPLACE "${lagi_a7_anchor}" "${lagi_a7_route}${lagi_a7_anchor}" source_text "${source_text}")
+   string(REGEX MATCHALL "gFieldOverlayFunction = overlayStart_FLD_A7" lagi_a7_matches "${source_text}")
+   list(LENGTH lagi_a7_matches lagi_a7_count)
+   if(NOT lagi_a7_count EQUAL 1)
+    message(FATAL_ERROR "Expected one story A7 dispatch")
+   endif()
+  endif()
+
   # Do not expose the removed temporary System menu as native functionality.
   string(REPLACE
    "    pWorkArea->m3_menuButtonStates[4] = 1; // setup"
@@ -3841,6 +3865,8 @@ static void a5LightEffectSubtask_Draw(sA5LightEffectSubtask*) { Unimplemented();
   endif()
   string(REPLACE "${debris_bones_old}" "initBonesFromHierarchy(pTask, pHierarchy, boneIdx, rootMatrix, &lagiPoseModel);" source_text "${source_text}")
   set(source_text "#include \"lagi/lagi_azel_upstream_prelude.h\"\n#include \"mainMenuDebugTasks.h\"\n${source_text}")
+ elseif(relative_path STREQUAL "field/fieldHorizon.cpp")
+  include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_field_horizon.cmake")
  elseif(relative_path STREQUAL "field/fieldAnimRingSubTask.cpp")
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
    "${CMAKE_CURRENT_SOURCE_DIR}/src/integration/lagi_field_anim_ring_draw.inc")
@@ -8732,6 +8758,9 @@ if(LAGI_BATTLE_NATIVE_BUILD)
   list(APPEND LAGI_AZEL_TOWN_RUNTIME_RELATIVE_SOURCES ${LAGI_BATTLE_A5_SOURCES})
   list(APPEND LAGI_AZEL_TOWN_RUNTIME_RELATIVE_SOURCES
    field/fieldModelRender.cpp field/fieldAnimRingSubTask.cpp)
+  if(LAGI_FORBIDDEN_ZONE)
+   list(APPEND LAGI_AZEL_TOWN_RUNTIME_RELATIVE_SOURCES field/fieldHorizon.cpp)
+  endif()
  endif()
  list(APPEND LAGI_AZEL_TOWN_RUNTIME_RELATIVE_SOURCES field/fieldSpline.cpp field/fieldBeamSpark.cpp)
  list(REMOVE_DUPLICATES LAGI_AZEL_TOWN_RUNTIME_RELATIVE_SOURCES)
