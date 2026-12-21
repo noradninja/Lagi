@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lagi · P1.4B.11 hardware validation</title>
+<style>
+body{max-width:45rem;margin:4vh auto;padding:1.2rem;background:#0c1821;color:#efefeb;font:17px/1.55 system-ui}
+h1{line-height:1.1}small,b{color:#80e6c0}label,section,pre{display:block;background:#162937;padding:1rem;margin:.6rem 0;border-radius:.5rem}
+select,input,button,textarea{font:inherit;max-width:100%;accent-color:#80e6c0}
+select{float:right;margin-left:.5rem}label{display:flow-root}button{padding:.6rem 1rem;background:#80e6c0;color:#0c1821;border:0;border-radius:.4rem}
+pre{white-space:pre-wrap;overflow-wrap:anywhere}textarea{box-sizing:border-box;width:100%}
+</style>
+<small>NEPTUNE / P1.4B.11 &middot; 6d8c083</small>
+<h1>Production regression</h1>
+<p>Use Full view and the same clocks as 10G. Check the display for visible drops, especially in towns. The log measures field intervals only.</p>
+<section><b>Suggested route</b><ol>
+<li>Load an existing save. Check movie subtitles, audio and return to gameplay. Open Camp, rotate the camera, morph the dragon and exit.</li>
+<li>Travel via WORLD to Caravan. Pan across the fire and NPCs, try the shop and dialogue, then check Valley flight and radar.</li>
+<li>In Garil A5 hold a smooth view for 15 seconds, fly through the slow stretch and back three times, turn slowly, try Flat and Wire and resume Full. Open the menu and re-enter A5. The brief Green Oasis exit dip is already documented.</li>
+<li>Complete a normal encounter. If available check the boss, morph and both post-battle cinematics. Return to a field for another ten seconds before collecting the log.</li>
+<li>Use N/T for unavailable checks. Load the fresh log and save the report. Return both files. Note any visual issue and the view that triggered it.</li>
+</ol></section>
+<section><b>Open the fresh lagi.log</b><p>The file stays on this device. Save the report below and return it with the original log.</p><input id="file" type="file" aria-label="Vita log"></section>
+<pre id="out">Waiting for the startup log</pre>
+<div id="checks"></div>
+<textarea id="notes" rows="5" placeholder="Device, clocks, locations, order, FPS at each angle and any artifacts" aria-label="Notes"></textarea>
+<p><button id="save">Save test report</button></p>
+<small>Return the original log as well. Video is only needed for a visible regression.</small>
+<script>
+const el=id=>document.getElementById(id);
+const checks=[
+ 'Startup and existing save load','Movie playback, subtitles and return','Speech, music and effects',
+ 'Camp geometry, fire and shadows','Camp morph colors, motion and sound','WORLD travel and menus',
+ 'Caravan pans and holds at 30 FPS','Caravan dialogue and shop','Valley trouble spot at 30 FPS',
+ 'Flight controls and radar','Garil A5 three round trips at usual clocks','A5 remains smooth apart from brief accepted dips',
+ 'Flat and Wire show correct geometry','Full restores textures, geometry and shading','Menu transitions and A5 re-entry',
+ 'Normal battle, targeting, HUD and return','Boss, transformation and victory','E021 and E022 through return to Camp',
+ 'No new flicker, missing surfaces, stalls or freezes'];
+for(const item of checks){
+ const row=document.createElement('label');
+ row.innerHTML='<select><option>Pending</option><option>PASS</option><option>FAIL</option><option>N/T</option></select>'+item;
+ el('checks').append(row);
+}
+function review(log){
+ const lines=log.split(/\r?\n/);
+ const rows=name=>lines.filter(l=>l.startsWith('['+name+']')).map(l=>
+   Object.fromEntries(Array.from(l.matchAll(/(\w+)=(\S+)/g),m=>[m[1],m[2]])));
+ const once=(tag,fields)=>{
+   const r=rows(tag).filter(x=>tag!=='VDP1RetainProbe' || 'result' in x);
+   return r.length===1 && Object.entries(fields).every(([k,v])=>r[0][k]===String(v));
+ };
+ const ok=once('FieldProduction',{version:1,compact:1,sampledChecks:1}) &&
+   once('PlacementBuild',{version:1}) && once('FieldSlots',{version:1,staticOnly:1}) &&
+   once('BaseStreams',{version:1,liveFull:1,identity:1}) &&
+   once('FixedPacing',{version:1,exchange:1,overlap:1}) && once('VDP1RetainProbe',{result:'PASS'});
+ if(!ok || /^\[(?:PlacementPrep|FlightPresentOutlier|FieldSlotTotals|BaseStreamTotals|BankTrial|ClearTrial|FieldRebuildTrace)\]/m.test(log))
+    return 'CHECK BUILD / Load one fresh production log including startup.';
+ if(/^\[(?:PlacementFault|NativeStaticUvPrefixFault|NativeStaticSuffixFault|NativeStaticRecordFault|NativeClearFailure)\]|^\[NativeScenePresent\] (?:displayFailed|finalEndFailed)/m.test(log) ||
+    rows('VDP2SnapshotTextPublish').some(t=>+t.totalMismatch || +t.mismatch))
+    return 'CHECK RENDERER / Audit or presentation failure. Return the full log.';
+ const stalls=rows('FieldEndStall');
+ if(stalls.some(t=>!/^\d+$/.test(t.endUs)||+t.endUs<10000))
+    return 'CHECK RECORD / Invalid stall duration.';
+ const groups=new Map();
+ let excluded=0;
+ for(const r of rows('FlightDeadlineContext')){
+    if(!['mode','area','sub','phase','boundary','overflow','intervals','late','early','maxVblanks'].every(k=>/^\d+$/.test(r[k]) && Number.isSafeInteger(Number(r[k]))) ||
+       +r.late + +r.early > +r.intervals)return 'CHECK RECORD • Incomplete field timing.';
+    if(+r.boundary || +r.overflow || +r.mode!==7){excluded+=+r.intervals;continue;}
+    const key=({2:'Valley',3:'Garil'}[r.area]||'Field '+r.area)+' / sub '+r.sub+' / phase '+r.phase;
+    const g=groups.get(key)||{n:0,late:0,early:0,max:0};
+    g.n+=+r.intervals;g.late+=+r.late;g.early+=+r.early;g.max=Math.max(g.max,+r.maxVblanks);
+    groups.set(key,g);
+ }
+ const out=['Production profile and startup retention confirmed',
+    'Field EndScene calls of 10 ms or more   '+stalls.length+
+    (stalls.length?'   longest '+(stalls.reduce((m,t)=>Math.max(m,+t.endUs),0)/1000).toFixed(2)+' ms':''),
+    'Full field intervals by phase. Late means more than two vblanks.'];
+ for(const [name,g] of groups)out.push(name+'   '+g.late+' late / '+g.n+' intervals, '+g.early+' early, peak '+g.max+' vblanks');
+ const windows=rows('FlightDeadlineContext').filter(r=>+r.mode===7 && +r.area===3 && +r.sub===4 &&
+   +r.phase===4 && +r.boundary===0 && +r.overflow===0 && +r.intervals===120);
+ if(windows.length)out.push('Worst complete A5 log window   '+windows.reduce((v,r)=>Math.max(v,+r.late),0)+
+   ' / 120 late across '+windows.length+' windows. 10G worst complete window was 7 / 120.');
+ const a5=groups.get('Garil / sub 4 / phase 4');
+ if(a5 && a5.n){
+   const rate=100*a5.late/a5.n;
+   out.push('Garil A5 phase 4 missed '+rate.toFixed(2)+'% • 10G reference 0.72% (28/3910). Motion and dwell time affect the comparison.');
+ }else out.push('Need Full Garil A5 flight for comparison.');
+
+ if(!groups.size)out.push('No complete field timing groups found.');
+ out.push('Excluded boundary, overflow or alternate view intervals  '+excluded,
+ 'Use the FPS display for Caravan and specific angles. Field totals can omit the final partial window. Visual checks remain manual.');
+ return out.join('\n');
+}
+el('file').onchange=async e=>{
+ const file=e.target.files[0];
+ el('out').textContent='Waiting for a readable log';
+ if(file)try{el('out').textContent=review(await file.text());}
+ catch{el('out').textContent='Unable to read this file. Select the original log again.';}
+};
+el('save').onclick=()=>{
+ const counts={};
+ for(const input of document.querySelectorAll('select'))counts[input.value]=(counts[input.value]||0)+1;
+ const text=['Lagi P1.4B.11 · 6d8c083',Object.entries(counts).map(([k,v])=>v+' '+k).join(', '),el('out').textContent,...Array.from(document.querySelectorAll('select'),(s,i)=>s.value+' · '+checks[i]),el('notes').value].join('\n');
+ const a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob([text],{type:'text/plain'}));
+ a.download='Lagi_P14B11_result.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+</script></html>
