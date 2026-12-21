@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lagi · E.6A hardware validation</title>
+<style>
+body{max-width:45rem;margin:4vh auto;padding:1.2rem;background:#0c1821;color:#efefeb;font:17px/1.55 system-ui}
+h1{line-height:1.1}small,b{color:#80e6c0}label,section,pre{display:block;background:#162937;padding:1rem;margin:.6rem 0;border-radius:.5rem}
+select,input,button,textarea{font:inherit;max-width:100%;accent-color:#80e6c0}
+select{float:right;margin-left:.5rem}label{display:flow-root}button{padding:.6rem 1rem;background:#80e6c0;color:#0c1821;border:0;border-radius:.4rem}
+pre{white-space:pre-wrap;overflow-wrap:anywhere}textarea{box-sizing:border-box;width:100%}
+</style>
+<small>NEPTUNE / E.6A &middot; 54204ad</small>
+<h1>Forbidden Zone first flight</h1>
+<p>Use an existing save with the destination unlocked. Keep your original save intact. Record FPS in Full view at your usual clocks.</p>
+<section><b>Suggested route</b><ol>
+<li>Enter Forbidden Zone from WORLD. If it stalls or returns to WORLD, note the last image and sound and collect the log before restarting.</li>
+<li>Let the opening play. Hold still for ten seconds, then turn slowly and fly a short loop. Look up and down and check the radar.</li>
+<li>Avoid targeting transporter segments. Their camera sequence is unfinished. If a normal exit is available, try leaving and entering once more.</li>
+<li>Mark unavailable checks N/T. Setup and submission logs cannot verify visible output.</li>
+</ol></section>
+<section><b>Open the fresh lagi.log</b><p>The file stays on this device. Save the report below and return it with the original log.</p><input id="file" type="file" aria-label="Vita log"></section>
+<pre id="out">Waiting for the startup log</pre>
+<div id="checks"></div>
+<textarea id="notes" rows="5" placeholder="Device, clocks, locations, order, FPS at each angle and any artifacts" aria-label="Notes"></textarea>
+<p><button id="save">Save test report</button></p>
+<small>Return the original log as well. Video is only needed for a visible regression.</small>
+<script>
+const el=id=>document.getElementById(id);
+const checks=[
+ 'Startup and existing save load','WORLD travel to Forbidden Zone','Opening completes without a stall',
+ 'Music and effects','Sky, horizon and ground','Field objects and textures','Dragon, riders and lighting',
+ 'Radar and direction','Camera and flight controls','Slow turn and short flight without freezes',
+ 'Menu opens and returns','Natural exit','Second entry'];
+for(const item of checks){
+ const row=document.createElement('label');
+ row.innerHTML='<select><option>Pending</option><option>PASS</option><option>FAIL</option><option>N/T</option></select>'+item;
+ el('checks').append(row);
+}
+function review(log){
+ const result=[],alerts=new Set();
+ let stage=0,attempt=0;
+ const labels=['No WORLD dispatch for destination 17','WORLD dispatched, awaiting A7 selection',
+ 'A7 selected, waiting for subfield setup','Setup returned, waiting for active cells and submissions',
+ 'Active cells and submissions recorded. Verify visuals manually.'];
+ for(const line of log.split(/\r?\n/)){
+   if(line.includes('[ForbiddenZone] unsupported'))alerts.add(line);
+   if(line.includes('[WorldMapTravel] dispatch ')){
+     if(attempt && stage)result.push('Entry '+attempt+' - '+labels[stage]);
+     stage=0;
+     if(/\bselected=17 status=61\b/.test(line)){attempt++;stage=1;}
+   }else if(stage===1 && /\[ForbiddenZone\] selected field=4 sub=0\b/.test(line))stage=2;
+   else if(stage===2 && /\[ForbiddenZone\] ready field=4 sub=0\b/.test(line))stage=3;
+   else if(stage===3 && /\[LagiFieldAdapter\] field=4 sub=0 submissions=[1-9]\d*\b.*activeCells=[1-9]\d*\b/.test(line))stage=4;
+ }
+ if(stage)result.push('Entry '+attempt+' - '+labels[stage]);
+ if(!attempt)result.push(labels[0]);
+ return [...result,...alerts].join('\n');
+}
+el('file').onchange=async e=>{
+ const file=e.target.files[0];
+ el('out').textContent='Waiting for a readable log';
+ if(file)try{el('out').textContent=review(await file.text());}
+ catch{el('out').textContent='Unable to read this file. Select the original log again.';}
+};
+el('save').onclick=()=>{
+ const counts={};
+ for(const input of document.querySelectorAll('select'))counts[input.value]=(counts[input.value]||0)+1;
+ const text=['Lagi E.6A · 54204ad',Object.entries(counts).map(([k,v])=>v+' '+k).join(', '),el('out').textContent,...Array.from(document.querySelectorAll('select'),(s,i)=>s.value+' · '+checks[i]),el('notes').value].join('\n');
+ const a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob([text],{type:'text/plain'}));
+ a.download='Lagi_E6A_result.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+</script></html>

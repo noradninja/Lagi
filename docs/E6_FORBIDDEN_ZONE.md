@@ -24,3 +24,31 @@ The [older A7 link audit](GOAL7_TUTORIALS_ITEMS.md) predates the shared
 spline, ray, beam spark, ring and model context integrations. Repeat the
 live link before adding services. Keep the existing 11 production settings
 and isolate field admission from title and later overlays.
+
+## A2–A3 | Entry candidate 54204ad
+
+Build with `tools/build_vita.ps1 -ForbiddenZone -Jobs 16` in PowerShell.
+The production-forbidden-zone folder is separate. Normal builds leave
+LAGI_FORBIDDEN_ZONE off. With direct CMake, put -DLAGI_FORBIDDEN_ZONE=ON
+after -C cmake/LagiProduction.cmake. The Caravan activation chain is required.
+
+The live link required only drawHorizon. Use the shared upstream field
+routine with checked plane/bank indexing and four initialized corners.
+The transporter camera consumer remains a stub. Skip its unbounded copy
+and report the counter. Avoid transporter interactions during this test.
+No new save or unlock logic. No conclusion yet on A7 event completion.
+
+## A4 | Verification and first device run
+
+MSVC passed the clipping cases and both extracted generated dispatchers
+(fields 0 through 22, subfields -2 through 4, plus A3, A5, D5 and B2).
+The Vita release ELF contains A3, A5, D5, A7, subfieldA7_0 and drawHorizon.
+All 54 VPK entries passed CRC and eboot.bin matches the SELF.
+VPK SHA-256 fb9a68a0e2ad69cf2eef1faf685404f53a3164f206c54429a49556c60503e2b0.
+
+Use [the offline checklist](Lagi_E6A_validation.html) with a fresh log.
+The December 14 log stops after WORLD dispatch in the checker. A synthetic
+ordered trace reaches active cells and submissions. The selected marker
+precedes overlay start. Ready means the subfield initializer returned.
+A heartbeat with submissions and active cells still requires visual checks.
+Return the log and report even if entry stalls. Hardware validation pending.
