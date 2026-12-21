@@ -15,6 +15,15 @@ class FieldSubdivisionSlots {
     bool used[limit]{};
     unsigned count=0, entries=0;
 public:
+    // Optional output indexed by current placement ordinal. A partial
+    // reservation never certifies a range, even if holes later line up.
+    struct Continuity {
+        Index previous[placements]{};
+        unsigned size=0;
+        unsigned source(unsigned ordinal) const {
+            return ordinal<size ? previous[ordinal] : empty;
+        }
+    };
     unsigned kept=0, shifted=0, common=0;
     unsigned size() const { return count; }
     unsigned physical(unsigned p) const { return p<count ? slots[p] : p; }
@@ -23,7 +32,8 @@ public:
     // Each range ends at its actual emitted polygon cursor. Entries with
     // unknown keys participate in allocation but cannot reserve a slot.
     template<class Ranges>
-    bool plan(const Ranges& ranges, std::size_t n) {
+    bool plan(const Ranges& ranges, std::size_t n, Continuity* proof=nullptr) {
+        if (proof) proof->size=0;
         if (!n || n>limit || ranges.size()>placements || ranges.empty()) {
             clear();
             return false;
@@ -40,17 +50,19 @@ public:
         };
         for (unsigned i=0;i<entries;++i)
             if (old[i].key.generation) lookup(old[i].key)=Index(i);
-        unsigned start=0;
+        unsigned start=0, ordinal=0;
         for (const auto& r:ranges) {
             if (r.polygonEnd<=start || r.polygonEnd>n ||
                 (r.key.generation && r.key.polygons!=r.polygonEnd-start)) {
                 clear();
                 return false;
             }
+            if (proof) proof->previous[ordinal]=empty;
             if (r.key.generation && entries) {
                 const auto match=lookup(r.key);
                 if (match!=empty) {
                     const unsigned first=old[match].first;
+                    const unsigned before=kept;
                     for (unsigned p=start;p<r.polygonEnd;++p) {
                         const auto s=slots[first+(p-start)];
                         if (s>=n || used[s]) continue;
@@ -59,8 +71,11 @@ public:
                         ++kept;
                         shifted+=start!=first;
                     }
+                    if (proof && kept-before==r.key.polygons)
+                        proof->previous[ordinal]=Index(first);
                 }
             }
+            ++ordinal;
             start=unsigned(r.polygonEnd);
         }
         if (start!=n) { clear(); return false; }
@@ -79,6 +94,7 @@ public:
             old[entries++]={r.key,Index(start)};
             start=unsigned(r.polygonEnd);
         }
+        if (proof) proof->size=ordinal;
         count=unsigned(n);
         return true;
     }
