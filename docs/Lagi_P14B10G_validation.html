@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lagi · P1.4B.10G hardware validation</title>
+<style>
+body{max-width:45rem;margin:4vh auto;padding:1.2rem;background:#0c1821;color:#efefeb;font:17px/1.55 system-ui}
+h1{line-height:1.1}small,b{color:#80e6c0}label,section,pre{display:block;background:#162937;padding:1rem;margin:.6rem 0;border-radius:.5rem}
+select,input,button,textarea{font:inherit;max-width:100%;accent-color:#80e6c0}
+select{float:right;margin-left:.5rem}label{display:flow-root}button{padding:.6rem 1rem;background:#80e6c0;color:#0c1821;border:0;border-radius:.4rem}
+pre{white-space:pre-wrap;overflow-wrap:anywhere}textarea{box-sizing:border-box;width:100%}
+</style>
+<small>NEPTUNE / P1.4B.10G &middot; e2620db</small>
+<h1>Field placement preparation</h1>
+<p>One continuous Release candidate. Both pacing optimizations are on. Use the same clocks and route as P1.4B.10F. No A/B switching.</p>
+<section><b>Test route</b><ol>
+<li>Include the Garil subarea 2 flight. In A5 hold the nearby smooth view for 15 seconds. Fly through the slow stretch and back three times. Include the turns and pan slowly across the trouble spot.</li>
+<li>While moving, cycle through the available views including flat and wireframe, then return to Full. Check for stale triangles, missing meshes, stray lines or flashing. Fly through the same stretch again.</li>
+<li>Open and close the menu twice near the end of an A5 pass. Note any pause. Leave A5 and re-enter if practical. Inspect textures, lighting and silhouettes on the return trip. Check Caravan pans, WORLD travel, battle and return. Test Valley and movie subtitles if convenient. Spend at least another ten seconds in Full field view to flush complete timing windows.</li>
+<li>Use N/T for unavailable checks. Load the fresh log and save the report. Return both files. Note any visual issue and the view that triggered it.</li>
+</ol></section>
+<section><b>Open the fresh lagi.log</b><p>The file stays on this device. Save the report below and return it with the original log.</p><input id="file" type="file" aria-label="Vita log"></section>
+<pre id="out">Waiting for the startup log</pre>
+<div id="checks"></div>
+<textarea id="notes" rows="5" placeholder="Device, clocks, locations, order, FPS at each angle and any artifacts" aria-label="Notes"></textarea>
+<p><button id="save">Save test report</button></p>
+<small>Return the original log as well. Video is only needed for a visible regression.</small>
+<script>
+const el=id=>document.getElementById(id);
+const checks=['Full view and usual clocks','Garil A5 three out-and-back passes complete','A5 slow stretch holds 30 FPS','A5 smooth view holds 30 FPS','Flat and wireframe show correct geometry','Returning to Full restores correct geometry and colors','Garil subarea 2 flight complete','Menu opens and closes without a long stall','A5 re-entry restores the correct scene','No stale textures, shading or geometry on turns','Caravan pans and holds maintain 30 FPS','WORLD and menus look correct','Battle and return look correct','Valley trouble spot holds 30 FPS','Movie subtitles and return are correct','No flashes, stray triangles, missing surfaces or freezes'];
+for(const item of checks){
+ const row=document.createElement('label');
+ row.innerHTML='<select><option>Pending</option><option>PASS</option><option>FAIL</option><option>N/T</option></select>'+item;
+ el('checks').append(row);
+}
+function review(log){
+ const lines=log.split(/\r?\n/);
+ const rows=name=>lines.filter(l=>l.startsWith('['+name+']')).map(l=>
+   Object.fromEntries(Array.from(l.matchAll(/(\w+)=(\S+)/g),m=>[m[1],m[2]])));
+ const once=(tag,fields)=>{
+   const r=rows(tag).filter(x=>tag!=='VDP1RetainProbe' || 'result' in x);
+   return r.length===1 && Object.entries(fields).every(([k,v])=>r[0][k]===String(v));
+ };
+ const ok=once('PlacementBuild',{version:1}) && once('FieldSlots',{version:1,staticOnly:1}) && once('BaseStreams',{version:1,liveFull:1,identity:1}) && !rows('FieldRebuildTrace').length && once('FixedPacing',{version:1,exchange:1,overlap:1}) &&
+   once('VDP1RetainProbe',{result:'PASS'}) &&
+   !/^\[(?:BankTrial|BankDetail|ClearTrial|ClearPace|NativeTemporalPoint|NativeClearFailure|GpuLight|NativeScenePresent\] (?:displayFailed|finalEndFailed))/m.test(log);
+ if(!ok)return 'CHECK BUILD OR STARTUP • Return the complete original log.';
+ const stages=rows('VDP2SnapshotTextPublish');
+ if(stages.some(x=>Number(x.totalMismatch)>0 || Number(x.mismatch)>0))
+    return 'CHECK SNAPSHOT MISMATCH • Return the original log.';
+ const totals=rows('BaseStreamTotals');
+ let last={frame:0,deferred:0,skippedBytes:0,restored:0};
+ for(const t of totals){
+   if(!Object.keys(last).every(k=>/^\d+$/.test(t[k]) && Number.isSafeInteger(+t[k]) && +t[k]>=+last[k]) ||
+      +t.frame===+last.frame || +t.restored>+t.deferred)
+       return 'CHECK RECORD • Invalid base stream totals.';
+   last=t;
+ }
+ const slots=rows('FieldSlotTotals');
+ if(slots.length!==totals.length)return 'CHECK RECORD / Missing paired field slot totals.';
+ let prev={frame:0,plans:0,fallback:0,quads:0,kept:0,shifted:0,uvHits:0,xyzHits:0};
+ for(const [i,t] of slots.entries()){
+   if(!Object.keys(prev).every(k=>/^\d+$/.test(t[k]) && Number.isSafeInteger(+t[k]) && +t[k]>=+prev[k]) ||
+      t.frame!==totals[i].frame || t.shifted-prev.shifted>t.kept-prev.kept ||
+      t.kept-prev.kept>t.quads-prev.quads || t.plans-prev.plans>t.quads-prev.quads)
+      return 'CHECK RECORD / Invalid field slot totals.';
+   prev=t;
+ }
+ if(rows('PlacementFault').length || rows('NativeStaticUvPrefixFault').length)
+    return 'CHECK GEOMETRY / A placement audit failed. Return the original log.';
+ const prep=rows('PlacementPrep'), byFrame=new Map();
+ const fields=['frame','rebuilds','late','slotUs','materialUs','uvUs','indexUs','ranges','uvSkipped','xyzTransferred','audits','faults'];
+ const numeric=(v)=>/^\d+$/.test(v) && Number.isSafeInteger(+v);
+ if(prep.length!==slots.length)return 'CHECK RECORD / Missing timing window.';
+ for(const [i,t] of prep.entries()){
+   if(!fields.every(k=>numeric(t[k])) || t.frame!==slots[i].frame || +t.rebuilds>120 ||
+      +t.late>+t.rebuilds || +t.faults || +t.ranges>+t.uvSkipped || +t.xyzTransferred>+t.uvSkipped)
+      return 'CHECK RECORD / Invalid timing or failed audit.';
+   byFrame.set(t.frame,t);
+ }
+ const stalls=rows('FieldEndStall');
+ if(stalls.some(t=>!numeric(t.frame)||!numeric(t.endUs)||+t.endUs<10000))
+    return 'CHECK RECORD / Invalid EndScene stall.';
+ const groups=new Map();
+ let excluded=0;
+ for(const r of rows('FlightDeadlineContext')){
+    if(!['mode','area','sub','phase','boundary','overflow','intervals','late','early','maxVblanks'].every(k=>/^\d+$/.test(r[k]) && Number.isSafeInteger(Number(r[k]))) ||
+       +r.late + +r.early > +r.intervals)return 'CHECK RECORD • Incomplete field timing.';
+    if(+r.boundary || +r.overflow || +r.mode!==7){excluded+=+r.intervals;continue;}
+    const key=({2:'Valley',3:'Garil'}[r.area]||'Field '+r.area)+' / sub '+r.sub+' / phase '+r.phase;
+    const g=groups.get(key)||{n:0,late:0,early:0,max:0};
+    g.n+=+r.intervals;g.late+=+r.late;g.early+=+r.early;g.max=Math.max(g.max,+r.maxVblanks);
+    groups.set(key,g);
+ }
+ const out=['Release candidate and retention probe confirmed',
+   'EndScene calls at least 10 ms   '+stalls.length+
+    (stalls.length?'   longest '+(stalls.reduce((m,t)=>Math.max(m,+t.endUs),0)/1000).toFixed(2)+' ms':''),
+   'Process totals at last complete field window',
+   'Field plans   '+prev.plans+'   canonical fallbacks   '+prev.fallback,
+   'Static quads preserving an address   '+prev.kept+' / '+prev.quads,
+   'Kept despite a logical offset change   '+prev.shifted,
+   'Exact hits at remapped addresses   UV '+prev.uvHits+'   XYZ '+prev.xyzHits,
+   (+prev.shifted?'Placement movement observed.':'No shifted placement reuse recorded. Include repeated A5 crossings.'),
+   'Deferred preparations   '+last.deferred,
+   'Base vertex copies skipped   '+(+last.skippedBytes/1048576).toFixed(2)+' MiB gross',
+   'Generic vertex restores   '+last.restored,
+   'Totals include other scenes. They do not measure net savings.',
+   'Full field intervals by phase. Late means more than two vblanks.'];
+ for(const [name,g] of groups)out.push(name+'   '+g.late+' late / '+g.n+' intervals, '+g.early+' early, peak '+g.max+' vblanks');
+ const windows=rows('FlightDeadlineContext').filter(r=>+r.mode===7 && +r.area===3 && +r.sub===4 &&
+   +r.phase===4 && +r.boundary===0 && +r.overflow===0 && +r.intervals===120);
+ const matched=windows.map(r=>byFrame.get(r.frame));
+ if(matched.some((t,i)=>!t || +t.late>+windows[i].late))return 'CHECK RECORD / A5 timing window mismatch.';
+ const sum=k=>matched.reduce((a,t)=>a+Number(t[k]),0);
+ const n=sum('rebuilds');
+ if(n){
+   out.push('A5 complete windows only   '+n+' rebuilds, '+sum('late')+' late',
+     'Placement ranges bypassed   '+sum('ranges')+'   sampled audits   '+sum('audits'),
+     'UV quads skipped   '+sum('uvSkipped')+'   visible XYZ checks avoided   '+sum('xyzTransferred'),
+     'Mean microseconds per rebuild');
+   for(const [k,label] of [['slotUs','Slot planning'],['materialUs','Active material validation and refresh'],
+     ['uvUs','Subdivision preparation excluding slot planning'],['indexUs','Ordered index and run planning']])
+     out.push(label+'   '+(sum(k)/n).toFixed(1));
+   if(!sum('ranges'))out.push('No bypass observed. Return the full log.');
+   if(!sum('audits'))out.push('No sampled A5 placement checks in these windows.');
+ }
+ if(windows.length)out.push('Worst complete A5 log window   '+windows.reduce((v,r)=>Math.max(v,+r.late),0)+
+   ' / 120 late across '+windows.length+' windows. 10F worst complete window was 32 / 120.');
+ const a5=groups.get('Garil / sub 4 / phase 4');
+ if(a5 && a5.n){
+   const rate=100*a5.late/a5.n;
+   out.push('Garil A5 phase 4 missed '+rate.toFixed(2)+'% • 10F reference 7.07% (300/4241). Motion and dwell time affect the comparison.');
+ }else out.push('Need Full Garil A5 flight for comparison.');
+ if(!+last.deferred)out.push('No deferred preparations recorded. Continue in Full field view.');
+ if(!groups.size)out.push('No complete field timing groups found.');
+ out.push('Excluded boundary, overflow or alternate view intervals  '+excluded,
+ 'Use the FPS display for Caravan and specific angles. Field totals can omit the final partial window. Visual checks remain manual.');
+ return out.join('\n');
+}
+el('file').onchange=async e=>{
+ const file=e.target.files[0];
+ el('out').textContent='Waiting for a readable log';
+ if(file)try{el('out').textContent=review(await file.text());}
+ catch{el('out').textContent='Unable to read this file. Select the original log again.';}
+};
+el('save').onclick=()=>{
+ const text=['Lagi P1.4B.10G · e2620db',el('out').textContent,...Array.from(document.querySelectorAll('select'),(s,i)=>s.value+' · '+checks[i]),el('notes').value].join('\n');
+ const a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob([text],{type:'text/plain'}));
+ a.download='Lagi_P14B10G_result.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+</script></html>
