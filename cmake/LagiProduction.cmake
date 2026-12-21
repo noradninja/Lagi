@@ -44,3 +44,4 @@ foreach(option_name IN ITEMS
 )
     set(${option_name} OFF CACHE BOOL "Lagi production profile" FORCE)
 endforeach()
+set(LAGI_FIELD_COMPACT_LOG ON CACHE BOOL "Use compact field reporting" FORCE)

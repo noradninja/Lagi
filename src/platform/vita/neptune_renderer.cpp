@@ -922,14 +922,21 @@ static lagi::FieldSubdivisionSlots g_fieldSlots;
 #if LAGI_FIELD_PLACEMENT_PREP
 static lagi::FieldPlacementPrep g_placementPrep;
 static bool g_placementFaulted=false;
+// Correctness state must outlive the optional timing counters.
+static bool g_transferredPlacements=false;
+#if !LAGI_FIELD_COMPACT_LOG
 struct PlacementPrepStats {
     unsigned rebuilds, late, slotUs, materialUs, uvUs, indexUs;
     unsigned ranges, uvSkipped, xyzTransferred, audits, faults;
 };
 static PlacementPrepStats g_prepFrame{}, g_prepWindow{};
 #endif
+#endif
 static struct {
-    unsigned long long plans, fallback, quads, kept, shifted, uvHits, xyzHits;
+    unsigned long long plans; // Also sets the validation sampling cadence.
+#if !LAGI_FIELD_COMPACT_LOG
+    unsigned long long fallback, quads, kept, shifted, uvHits, xyzHits;
+#endif
 } g_slotTotals{};
 static inline unsigned subdivisionSlot(unsigned p) { return g_fieldSlots.physical(p); }
 #else
@@ -1166,7 +1173,9 @@ static azel::DebugColorVertex* g_vdp1LightingVertices = nullptr;
 static std::uint16_t* g_vdp1Indices = nullptr;
 #if LAGI_NATIVE_DEFER_BASE_STREAMS
 static lagi::NativeBaseStreams g_baseStreams;
+#if !LAGI_FIELD_COMPACT_LOG
 static unsigned long long g_baseDeferrals=0,g_baseRestores=0,g_baseSkippedBytes=0;
+#endif
 #endif
 static unsigned int g_vdp1VertexCapacity = 0u;
 static unsigned int g_vdp1IndexCapacity = 0u;
@@ -1909,7 +1918,7 @@ static void recordFlightPresentation(
     }
 #endif
     if (!nativeField || window.mode != g_viewMode) {
-#if LAGI_FIELD_PLACEMENT_PREP
+#if LAGI_FIELD_PLACEMENT_PREP && !LAGI_FIELD_COMPACT_LOG
         g_prepWindow={};
 #endif
         reportContexts();
@@ -1961,6 +1970,7 @@ static void recordFlightPresentation(
             static_cast<unsigned long long>(azel_bridge::published_frame_number()),unsigned(g_viewMode),
             g_flightTimingContext.area>>16,g_flightTimingContext.area&65535u,g_flightTimingContext.phase,
             g_profileGxmEndSceneUs,g_profileGxmFinishUs,unsigned(g_liveTownStaticRebuilt));
+#if !LAGI_FIELD_COMPACT_LOG
     if (window.lastUs && g_viewMode==7 && g_liveTownStaticRebuilt) {
         auto& w=g_prepWindow;
         ++w.rebuilds;
@@ -1976,6 +1986,8 @@ static void recordFlightPresentation(
         w.faults+=g_prepFrame.faults;
     }
 #endif
+#endif
+#if !LAGI_FIELD_COMPACT_LOG
     if (g_profileRenderUs > 30000u || intervalVblanks > 2u) {
         logging::writef(
             "[FlightPresentOutlier] mode=%u baseline=%u render=%uus "
@@ -2025,6 +2037,7 @@ static void recordFlightPresentation(
             static_cast<unsigned long long>(g_flightSubmissionProfile.restoreXYZUs),
             g_profileGouraudPayloadUs, g_profileGouraudIndexUs, g_profileGouraudDrawUs);
     }
+#endif
     if (window.lastUs != 0u) {
         const std::uint64_t intervalUs = nowUs - window.lastUs;
         const unsigned int vblanks = g_lastPresentVcount - window.lastVcount;
@@ -2056,6 +2069,7 @@ static void recordFlightPresentation(
     window.lastFrame = azel_bridge::published_frame_number();
     window.lastVcount = g_lastPresentVcount;
     window.lastContext = g_flightTimingContext;
+#if !LAGI_FIELD_COMPACT_LOG
 #if LAGI_FIELD_PLACEMENT_PREP
     if(window.intervals==120u) {
         const auto& w=g_prepWindow;
@@ -2075,6 +2089,7 @@ static void recordFlightPresentation(
     if(window.intervals==120u)
         logging::writef("[BaseStreamTotals] frame=%llu deferred=%llu skippedBytes=%llu restored=%llu\n",
             static_cast<unsigned long long>(window.lastFrame),g_baseDeferrals,g_baseSkippedBytes,g_baseRestores);
+#endif
 #endif
     if (window.intervals == 120u) {
         logging::writef(
@@ -3346,7 +3361,11 @@ bool init()
     logging::writef(
         "[NeptuneBuild] optimized=%u fieldDescriptorIndex=1 sharedRbg0=1 "
         "rbg0NativeResolve=1 pooledFieldTextures=1 coefficientRows=%u motionTrace=%u "
+#if LAGI_FIELD_COMPACT_LOG
+        "lightStateIndex=1 transientCornerPrep=1 deadlineOutlier30=0 "
+#else
         "lightStateIndex=1 transientCornerPrep=1 deadlineOutlier30=1 "
+#endif
         "spriteComposite=%u decodedPages=%u\n",
         static_cast<unsigned int>(LAGI_NEPTUNE_OPTIMIZED),
         static_cast<unsigned int>(LAGI_RBG_COEFFICIENT_ROWS),
@@ -3364,6 +3383,9 @@ bool init()
 #if LAGI_NATIVE_DEFER_BASE_STREAMS
 #if LAGI_FIELD_PERSISTENT_SLOTS
 #if LAGI_FIELD_PLACEMENT_PREP
+#if LAGI_FIELD_COMPACT_LOG
+    logging::writef("[FieldProduction] version=1 compact=1 sampledChecks=1\n");
+#endif
     logging::writef("[PlacementBuild] version=1\n");
 #endif
     logging::writef("[FieldSlots] version=1 staticOnly=1\n");
@@ -7723,7 +7745,7 @@ bool prepare_vdp1_model(
                 constexpr auto& gridTris = neptune::kSubdivisionGridTriangles;
                 const std::size_t previousSubdivIndexCount =
                     g_vdp1SubdivQuadIndices.size();
-#if LAGI_FIELD_PLACEMENT_PREP
+#if LAGI_FIELD_PLACEMENT_PREP && !LAGI_FIELD_COMPACT_LOG
                 const auto uvStart=sceKernelGetProcessTimeWide();
 #endif
                 std::size_t firstUvPolygon = 0;
@@ -7744,7 +7766,7 @@ bool prepare_vdp1_model(
                     if (!eligible || !reuseGeometry || !retainPositions)
                         g_fieldSlots.clear();
                     if (eligible) {
-#if LAGI_FIELD_PLACEMENT_PREP
+#if LAGI_FIELD_PLACEMENT_PREP && !LAGI_FIELD_COMPACT_LOG
                         const auto slotStart=sceKernelGetProcessTimeWide();
 #endif
                         if (g_fieldSlots.plan(g_staticPrefixPlacements,g_liveTownStaticPolygonCount
@@ -7753,11 +7775,16 @@ bool prepare_vdp1_model(
 #endif
                             )) {
                             ++g_slotTotals.plans;
+#if !LAGI_FIELD_COMPACT_LOG
                             g_slotTotals.quads+=g_fieldSlots.size();
                             g_slotTotals.kept+=g_fieldSlots.kept;
                             g_slotTotals.shifted+=g_fieldSlots.shifted;
-                        } else ++g_slotTotals.fallback;
-#if LAGI_FIELD_PLACEMENT_PREP
+#endif
+                        }
+#if !LAGI_FIELD_COMPACT_LOG
+                        else ++g_slotTotals.fallback;
+#endif
+#if LAGI_FIELD_PLACEMENT_PREP && !LAGI_FIELD_COMPACT_LOG
                         g_prepFrame.slotUs=unsigned(sceKernelGetProcessTimeWide()-slotStart);
 #endif
                     }
@@ -7844,7 +7871,9 @@ bool prepare_vdp1_model(
                                     model.polygonTextureIndices+p,length)) {
                                 const unsigned old=g_placementPrep.continuity.source(ordinal);
                                 if (audit) {
+#if !LAGI_FIELD_COMPACT_LOG
                                     ++g_prepFrame.audits;
+#endif
                                     for (unsigned i=0;i<length;++i) {
                                         const unsigned q=p+i, slot=subdivisionSlot(q);
                                         const auto& tag=g_sceneSubdivUvStates[slot];
@@ -7859,7 +7888,9 @@ bool prepare_vdp1_model(
                                                 v[0].x,v[0].y,v[0].z,v[1].x,v[1].y,v[1].z,
                                                 v[2].x,v[2].y,v[2].z,v[5].x,v[5].y,v[5].z}))) {
                                             g_placementFaulted=true;
+#if !LAGI_FIELD_COMPACT_LOG
                                             ++g_prepFrame.faults;
+#endif
                                             logging::writef("[PlacementFault] frame=%llu polygon=%u slot=%u\n",
                                                 static_cast<unsigned long long>(azel_bridge::published_frame_number()),q,slot);
                                             break;
@@ -7868,8 +7899,11 @@ bool prepare_vdp1_model(
                                 }
                                 if (!g_placementFaulted) {
                                     g_placementPrep.transfer(ordinal,g_sceneSubdivPositionValid.data()+p,length);
+                                    g_transferredPlacements=true;
+#if !LAGI_FIELD_COMPACT_LOG
                                     ++g_prepFrame.ranges;
                                     g_prepFrame.uvSkipped+=length;
+#endif
                                     p=rangeStart-1;
                                     continue;
                                 }
@@ -7901,7 +7935,9 @@ bool prepare_vdp1_model(
 #if LAGI_FIELD_SUBDIV_CACHE
                         if(fieldTemplates)LAGI_SUBDIV_COUNT(uvSlotHits);
 #if LAGI_FIELD_PERSISTENT_SLOTS
+#if !LAGI_FIELD_COMPACT_LOG
                         if(slotIndex!=p) ++g_slotTotals.uvHits;
+#endif
 #endif
 #endif
                         continue;
@@ -8047,7 +8083,7 @@ bool prepare_vdp1_model(
                         }
                     }
                 }
-#if LAGI_FIELD_PLACEMENT_PREP
+#if LAGI_FIELD_PLACEMENT_PREP && !LAGI_FIELD_COMPACT_LOG
                 g_prepFrame.uvUs=unsigned(sceKernelGetProcessTimeWide()-uvStart)-g_prepFrame.slotUs;
 #endif
                 g_profilePrepareSubdivBuildUs = static_cast<unsigned int>(
@@ -8090,10 +8126,12 @@ bool prepare_vdp1_model(
         lagi::native_scene_mode(g_sceneGameMode),g_residentVdp1Model==ResidentVdp1Model::LiveTown,
         skipBaseTexturedPayload,model.vertices==g_sceneCpuMesh.vertices.data() &&
         model.lightingVertices==model.vertices);
+#if !LAGI_FIELD_COMPACT_LOG
     if(defer) {
         ++g_baseDeferrals;
         g_baseSkippedBytes+=2ull*(model.vertexCount-retainedVertices)*sizeof(*model.vertices);
     }
+#endif
     retainedVertices=g_baseStreams.prepare(defer,retainedVertices);
 #else
     constexpr bool defer=false;
@@ -10001,7 +10039,10 @@ static bool buildNativeSceneFrame()
     g_profileBuildCacheUs = 0u;
     g_profileBuildEdgeUs = 0u;
 #if LAGI_FIELD_PLACEMENT_PREP
+    g_transferredPlacements=false;
+#if !LAGI_FIELD_COMPACT_LOG
     g_prepFrame={};
+#endif
     g_placementPrep.reset();
 #endif
     g_profileBuildValidateUs = 0u;
@@ -14730,7 +14771,9 @@ bool submit_vdp1_model(
     if(!gouraudPath && !textured && g_baseStreams.deferred()) {
         if(!g_baseStreams.restore(g_vdp1Vertices,model.vertices,model.vertexCount,g_vdp1VertexCapacity))
             return false;
+#if !LAGI_FIELD_COMPACT_LOG
         ++g_baseRestores;
+#endif
     }
 #endif
     const void* vertexStream =
@@ -15421,7 +15464,7 @@ bool submit_vdp1_model(
 #if LAGI_FIELD_PLACEMENT_PREP
                       // All other suffix bits were zeroed at resize. The
                       // validity test below still catches unseen positions.
-                      && !(fieldSlotReuse && g_prepFrame.ranges)
+                      && !(fieldSlotReuse && g_transferredPlacements)
 #endif
                     ))) ||
                 p >= static_cast<unsigned int>(
@@ -15431,7 +15474,7 @@ bool submit_vdp1_model(
             if (!updatePosition && sceneStaticPositions && g_liveTownStaticRebuilt &&
                 p < g_liveTownRetainedSubdivPolygons)
                 LAGI_SUBDIV_COUNT(positionPrefixReused);
-#if LAGI_FIELD_PLACEMENT_PREP
+#if LAGI_FIELD_PLACEMENT_PREP && !LAGI_FIELD_COMPACT_LOG
             if (!updatePosition && fieldSlotReuse && g_liveTownStaticRebuilt &&
                 p>=g_liveTownRetainedSubdivPolygons && g_prepFrame.ranges)
                 ++g_prepFrame.xyzTransferred;
@@ -15450,7 +15493,9 @@ bool submit_vdp1_model(
                         updatePosition=false;
                         LAGI_SUBDIV_COUNT(positionReused);
 #if LAGI_FIELD_PERSISTENT_SLOTS
+#if !LAGI_FIELD_COMPACT_LOG
                         if(slotIndex!=p) ++g_slotTotals.xyzHits;
+#endif
 #endif
                     } else {
                         slot.remember(corners);
@@ -15698,7 +15743,7 @@ bool submit_vdp1_model(
             // Distinguish run planning, residual setup and CPU draw time.
             // No sceGxmFinish or additional GPU dependency is introduced.
             bool timeOrder=sampleOrderedPerf;
-#if LAGI_FIELD_PLACEMENT_PREP
+#if LAGI_FIELD_PLACEMENT_PREP && !LAGI_FIELD_COMPACT_LOG
             timeOrder |= g_viewMode==7 && g_sceneGameMode==3u && g_liveTownStaticRebuilt;
 #endif
             const auto orderedPlanStart=timeOrder?sceKernelGetProcessTimeWide():0u;
@@ -15974,7 +16019,7 @@ bool submit_vdp1_model(
                 }
             }
             const auto orderedPlanEnd=timeOrder?sceKernelGetProcessTimeWide():0u;
-#if LAGI_FIELD_PLACEMENT_PREP
+#if LAGI_FIELD_PLACEMENT_PREP && !LAGI_FIELD_COMPACT_LOG
             g_prepFrame.indexUs=unsigned(orderedPlanEnd-orderedPlanStart);
 #endif
             // Diagnostic only: replay-order / vertical-position audit of the

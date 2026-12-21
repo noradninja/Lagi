@@ -9107,6 +9107,14 @@ if(LAGI_FIELD_PLACEMENT_PREP)
   set_property(SOURCE src/platform/vita/neptune_renderer.cpp APPEND PROPERTY
     COMPILE_DEFINITIONS LAGI_FIELD_PLACEMENT_PREP=1)
 endif()
+option(LAGI_FIELD_COMPACT_LOG "Keep field deadlines and correctness checks without detailed timing traces" OFF)
+if(LAGI_FIELD_COMPACT_LOG)
+  if(NOT LAGI_FIELD_PLACEMENT_PREP)
+    message(FATAL_ERROR "Compact field logging requires placement preparation")
+  endif()
+  set_property(SOURCE src/platform/vita/neptune_renderer.cpp APPEND PROPERTY
+    COMPILE_DEFINITIONS LAGI_FIELD_COMPACT_LOG=1)
+endif()
 option(LAGI_FIELD_REBUILD_TRACE "Join field cache and prepare work to display deadlines" OFF)
 if(LAGI_FIELD_REBUILD_TRACE)
   if(NOT LAGI_FIELD_CACHE_TRACE OR NOT LAGI_FIELD_PLACEMENT_CACHE OR NOT LAGI_FIELD_SUBDIV_CACHE
