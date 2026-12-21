@@ -412,3 +412,22 @@ Next: resume deferred E.5 Caravan progression from the repository's current nati
 Caravan holds and pans passed at 30 FPS with text bank exchange and
 clear overlap. Garil A5 still misses during static rebuilds. Movie
 subtitles remain open. [Device counts and follow-up](P14B_10_FIELD_REBUILDS.md).
+
+## P1.4B.11A | Accept 10G field performance, 21 December 2026
+
+Hardware source e2620db, log 20261221-172355. 14 PASS, 0 FAIL, 2 N/T
+(Valley trouble spot and movie subtitles). Full Garil A5 phase 4 had
+28/3910 late intervals (0.72%, 29.86 FPS), including 27 three-vblank
+rebuilds and one four-vblank retained frame. Worst complete window 7/120.
+The player accepts the brief remaining dip. Precise cell crossing unproven.
+No field EndScene waits >=10 ms. Caravan, alternate views, return to
+Full, menu, battle and re-entry passed.
+
+Keep [base deferral](P14B_10E_BASE_STREAMS.md), [physical slots](P14B_10F_FIELD_SLOTS.md)
+and [placement preparation](P14B_10G_PLACEMENT_PREP.md) together. Across
+29 complete A5 windows, 27/865 rebuilds ran late, 31472 ranges bypassed,
+651294 UV checks and 309883 visible XYZ comparisons avoided, 659 sampled
+audits with zero faults. Prior miss rates were 13.73%, 10.10%, 7.07% for
+9E, 10E and 10F. Routes and dwell differ. Preserve the existing lighting,
+order, synchronization and 960x544 resolution. Treat 11 production testing
+as a separate result.
