@@ -8,11 +8,11 @@ This is not a Saturn emulator and does not use VitaGL. Lagi uses the original ga
 
 ## Where development stands
 
-**Development update — 13 December 2026**
+**Development update — 21 December 2026**
 
 Lagi has progressed from the opening scenes through the Ruins, Excavation, the Valley and Garil Desert, including the area's boss battle and both post-boss cinematics, including the return to Camp.
 
-The latest VitaTV validation (2e321ea) confirms 30 FPS during stationary and active dragon morphing in Camp, Valley and Garil Desert, and normal combat. The report records 97 PASS, zero FAIL, two untested Urchin checks and a pending combat checkbox corroborated by the measured 30 FPS and runtime log.
+The earlier VitaTV validation (2e321ea) confirms 30 FPS during stationary and active dragon morphing in Camp, Valley and Garil Desert, and normal combat. The report records 97 PASS, zero FAIL, two untested Urchin checks and a pending combat checkbox corroborated by the measured 30 FPS and runtime log.
 
 | Disc 1 progression | Current status |
 | --- | --- |
@@ -24,16 +24,23 @@ The latest VitaTV validation (2e321ea) confirms 30 FPS during stationary and act
 | Garil Desert boss battle and rewards | Hardware validated |
 | First post-boss cinematic (E021) | Hardware validated |
 | Second post-boss cinematic (E022) and return to Camp | Hardware validated on the tested route |
-| Caravan and subsequent story progression | Next development milestone |
+| Caravan | Entry, shop and WORLD return tested |
+| Forbidden Zone | Unlocked on the tested save. Field entry pending |
 | Remaining Disc 1 story and later discs | Not yet fully implemented or validated |
 
 These milestones describe the tested progression route, not complete parity with every optional encounter, effect or interaction in the Saturn game. **Lagi is still a work in progress, and the full game is not yet playable.**
 
 ### What we are working on next
 
-The next goal is Caravan progression, following an audit of Camp interactions and the missing morph-menu looping sound. Native tasks and authored data remain authoritative.
+The next milestone is enabling and testing Forbidden Zone entry on
+`feature/forbidden-zone`. The [Caravan handoff](docs/E5_CAMP_CARAVAN_MORPH_AUDIO_AUDIT.md)
+records status 61, mode 3 with zero model submissions. Trace the existing
+field admission path and preserve the authored unlock and save state.
 
-The `main` branch contains the hardware-validated baseline. Active development continues on [`feature/field-geometry-cache`](https://github.com/noradninja/Lagi/tree/feature/field-geometry-cache).
+The [production profile](docs/BUILDING.md) on `main` includes the 10G
+field optimizations. The [11 device regression](docs/Lagi_P14B11_validation.html)
+is pending. The [graphics ledger](docs/GRAPHICS_OPTIMIZATION_LEDGER.md)
+distinguishes hardware results from build checks.
 
 ## Current capabilities
 
@@ -45,7 +52,7 @@ The `main` branch contains the hardware-validated baseline. Active development c
 
 ## Performance and known limitations
 
-The target is a consistent **30 FPS** on Vita hardware. The latest hardware test sustains 30 FPS in the tested morph and normal combat workloads. Occasional missed presentation deadlines remain possible; heavier boss transformations and later scenes require separate validation.
+The target is a consistent **30 FPS** on Vita hardware. The 10G hardware run measured 29.86 FPS across 3,910 Garil A5 gameplay intervals and passed Caravan pans at 30 FPS. Occasional missed presentation deadlines remain possible; heavier boss transformations and later scenes require separate validation.
 
 Full-resolution gameplay (960×544) is enabled by default, with a lower-resolution rendering option available for testing. Further graphics and audio optimization, missing effects and story coverage remain part of ongoing development.
 

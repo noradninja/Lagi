@@ -431,3 +431,30 @@ audits with zero faults. Prior miss rates were 13.73%, 10.10%, 7.07% for
 9E, 10E and 10F. Routes and dwell differ. Preserve the existing lighting,
 order, synchronization and 960x544 resolution. Treat 11 production testing
 as a separate result.
+
+## P1.4B.11B-E | Production handoff
+
+Source 6d8c083. [Shared build](BUILDING.md) and
+[device checklist](Lagi_P14B11_validation.html). Production matches
+all 94 Boolean settings in the 10G Release cache plus compact field
+logging. The diagnostics profile restores full field timings. Keep
+sampled checks and rare fault reporting in production. Both profiles
+configured and both renderer variants compiled. Production VPK linked,
+54 CRCs and SELF equality verified. SHA-256
+f424875e074ca5439bb8be8f44a7f7bf0356870d967e3356487ce20c7705f844.
+
+23 host suites and command ordering passed. Offline checker replayed
+10G timing rows with synthetic compact markers and rejected the original
+diagnostic log, bad counters and audit faults. Physical 11E regression
+is pending. Record actual device results separately from 10G acceptance.
+
+## P1.4B.11F | Deferred - Garil Green Oasis exit
+
+Player observation, 21 December 2026. Garil subarea 2 has a brief dip
+only during the last second or so of exiting through the targeted hole.
+The camera looks straight down at geometry over a VDP2 floor. In 10G,
+44 of 46 subarea 2 phase 4 misses clustered near the transition, including
+15 retained frames. The log shows longer GXM finish waits in this sequence.
+The cause is unproven. No special case, new trace or acceptance gate.
+Revisit only if another area exhibits a similar camera and floor interaction.
+Keep this separate from A5 placement changes and 10F's isolated EndScene wait.
