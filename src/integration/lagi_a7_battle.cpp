@@ -10,6 +10,9 @@
 #include "battle/battleFormationBase.h"
 #include "battle/battleEnemyLifeMeter.h"
 #include "battle/battleDragon.h"
+#include "battle/battleGenericData.h"
+#include "battle/homingLaser.h"
+#include "lagi/native_battle_projectiles.h"
 #include "battle/battleTargetable.h"
 #include "battle/battleTextDisplay.h"
 #include "battle/battleDamageDisplay.h"
@@ -17,6 +20,7 @@
 #include "kernel/graphicalObject.h"
 #include "kernel/fileBundle.h"
 #include "kernel/animation.h"
+#include "kernel/vdp1Allocator.h"
 #include "commonOverlay.h"
 #include "town/town.h"
 #include "audio/systemSounds.h"
@@ -24,6 +28,7 @@
 
 void battleEngine_UpdateSub1Sub0(s32);
 void increaseStatsCount(int);
+void battleEngine_PlayAttackCamera(int);
 void setupConditionalLightColor(int);
 void clearLightColor();
 
@@ -39,8 +44,11 @@ constexpr Group swarm{0x060aa1b8,0x060aa304,16,29,5,0x9c};
 constexpr Group wing{0x060aa38c,0x060aa8e8,18,31,6,0x7c};
 constexpr Group trio{0x060a85c8,0x060a8754,12,37,3,0x44};
 
+struct Actor;
 struct Formation : s_workAreaTemplateWithArgAndBase<Formation,sFormationTaskBase> {
+    Actor* actors[8]{};
     int alive=0;
+    unsigned next=0;
     int slots[2]{};
     int safe=0, danger=0;
     int interval=0;
@@ -52,6 +60,10 @@ struct Actor : s_workAreaTemplateWithCopy<Actor> {
     sEnemyLifeMeterTask* meter=nullptr;
     s16 health=0, pending=0, light=0;
     u32 flags=0;
+    int slot=0, power=0, frame=0, index=0;
+    sLaserData laser{};
+    sHomingLaserTrailData trail{};
+    sVec3_FP head{}, aim{};
     u8 count=0;
     std::vector<s_3dModel> models;
     LagiBattleModelTargetState targets{};
@@ -61,6 +73,7 @@ auto* engine() { return gBattleManager->m10_battleOverlay->m4_battleEngine; }
 
 void draw(Actor* a) {
     if (!a->meter) return;
+    if (a->frame && a->slot!=12) sHomingLaserTask_DrawSub1(&a->trail);
     if (a->flags & 0x800000) setupConditionalLightColor(a->light);
     pushCurrentMatrix();
     translateCurrentMatrix(&a->position);
@@ -83,12 +96,56 @@ void retire(Actor* a) {
     lagiRetireBattleEnemyModelTargets(a,a->flags,a->models,nullptr);
     lagiRetireBattleEnemyMeter(a->meter);
 }
+// A7 060A6388 reads the trail texture base from NPC 0. Keep all trail
+// vectors in the actor so the last segment cannot outlive its model.
+// This first device pass uses a single volley with provisional timing.
+void fire(Actor* a) {
+    auto* dragon=gBattleManager->m10_battleOverlay->m18_dragon;
+    a->head=a->position;
+    a->aim=dragon->m8_position;
+    if (a->slot!=12) {
+        auto* resource=dramAllocatorEnd[0].mC_fileBundle;
+        if (!resource || !resource->m4_vd1Allocation) return;
+        sHomingLaserTask_InitSub0(&a->trail,a,&a->head,
+            resource->m4_vd1Allocation->m4_vdp1Memory,&a->laser);
+    }
+    playSystemSoundEffect(0x67);
+    a->frame=1;
+}
+void attackStep(Actor* a) {
+    auto* dragon=gBattleManager->m10_battleOverlay->m18_dragon;
+    const bool charge=a->slot==12;
+    const int t=a->frame;
+    auto& scroll=engine()->m1A0_battleAutoScrollDelta;
+    a->head+=scroll;
+    a->aim+=scroll;
+    const auto target=t>16 && charge ? a->position : a->aim;
+    const int left=t<=16 ? 17-t : 33-t;
+    if (charge || t<=16)
+        for (int axis=0;axis<3;++axis)
+            a->head[axis]+=fixedPoint::fromS32((target[axis].asS32()-a->head[axis].asS32())/left);
+    if (charge) a->position=a->head;
+    else {
+        a->trail.mC=t>16;
+        sHomingLaserTask_shiftTrailSegments(&a->trail,&a->head,&scroll);
+    }
+    if (t==16) {
+        sVec3_FP contact{};
+        if (dragon->m8C.m8 && lagiBattleContactPoint(a->head,charge?0x3000:0x1000,
+            *dragon->m8C.m8,0x3000,contact)) {
+            const sVec3_FP zero{};
+            applyDamageToDragon(dragon->m8C,a->power,contact,2,zero,0xccc);
+            lagi::platform::logging::writef("[A7Combat] impact npc=%d power=%d\n",a->slot,a->power);
+        }
+    }
+    if (++a->frame>(charge?32:16+a->trail.m4_numLaserNodes)) a->frame=0;
+}
 void update(Actor* a) {
     if (!a->meter) return;
     const LagiBattleModelDamageHooks hooks{nullptr,
         [](void*)->u8 {return engine()->m22C_dragonCurrentQuadrant;},
         [](void*) {return bool(engine()->m188_flags.m1000);},
-        nullptr,
+        [](void*,u32,s_workAreaCopy*,sBattleTargetable&){},
         [](void*,s_workAreaCopy* owner,sBattleTargetable& t,int mode){createHitSparkEffect(owner,t,mode);},
         [](void*,s_workAreaCopy* owner,s16 n,sVec3_FP* p,int mode){createDamageDisplayTask(owner,n,p,mode);}
     };
@@ -107,6 +164,7 @@ void update(Actor* a) {
         return;
     }
     a->position=a->formation->m2C_posBlock.m0_position+a->local;
+    if (a->frame) attackStep(a);
     stepAnimation(&a->models.front());
 }
 
@@ -123,14 +181,26 @@ bool spawn(Formation* f, Group group, int i, int variant, int index) {
     a->position=engine()->mC_battleCenter+a->local;
     a->rotation.m4_Y=0x8000000;
     int type=group.type+(variant==1);
-    const int descriptor=group.slot==18 ? (variant==1 ? 0 : variant==2 ? 2 : 1) : variant;
-    auto desc=g_BTL_A7->getSaturnPtr(group.models+8*descriptor);
+    auto desc=g_BTL_A7->getSaturnPtr(group.models+8*variant);
     if (!lagiCreateBattleEnemyModels(a,a->m0_fileBundle,a->count,a->models,desc,1)) return false;
-    initAnimation(&a->models.front(),a->m0_fileBundle->getAnimation(group.animation));
+    initAnimation(&a->models.front(),a->m0_fileBundle->getAnimation(group.slot==18 && variant==2 ? 0x84 : group.animation));
     stepAnimation(&a->models.front());
     if (!lagiInitBattleEnemyModelTargets(a,index,a->models,a->targets,{})) return false;
     a->meter=createEnemyLifeMeterTask(&a->position,0,&a->health,type);
     if (!a->meter) { lagiRetireBattleEnemyModelTargets(a,a->flags,a->models,nullptr); a->getTask()->markFinished(); return false; }
+    a->slot=group.slot;
+    a->index=i;
+    switch (group.slot) {
+    case 12: a->power=30; break;
+    case 14: a->power=71; break;
+    case 16: a->power=variant==1?18:9; break;
+    case 18: a->power=variant==1?70:35; break;
+    }
+    if (group.slot!=12) {
+        const u32 address=group.slot==14 ? 0x060aa160 : group.slot==16 ? 0x060af684 : 0x060aa978;
+        BTL_GenericData::parseLaserData(a->laser,g_BTL_A7->getSaturnPtr(address));
+    }
+    f->actors[index]=a;
     ++f->alive;
     lagi::platform::logging::writef("[A7Combat] actor=%d npc=%d type=%d hp=%d targets=%d\n",
         index,group.slot,type,int(a->health),int(a->models.front().m52_targetableCount));
@@ -177,8 +247,49 @@ void tick(Formation* f) {
         break;
     case 3:
         if (!battleEngine_isPlayerTurnActive() && e->m3CC->m8==1) {
+            const int quadrant=e->m22C_dragonCurrentQuadrant & 3;
+            const int bit=1<<quadrant;
             e->m3CC->m8=0;
             e->m3CC->m0=0;
+            // OZL starts with all quadrants clear and repositions before a dive.
+            if (f->slots[0]==trio.slot) {
+                f->safe=15 ^ bit;
+                battleEngine_FlagQuadrantBitForSafety(0);
+                battleEngine_FlagQuadrantBitForSafety(f->safe);
+                f->m2C_posBlock.m78_interpRate=0xa3d;
+                for (auto* actor:f->actors)
+                    if (actor) actor->local=readSaturnVec3(g_BTL_A7->getSaturnPtr(
+                        trio.positions+36*quadrant+12*actor->index));
+            } else if (f->safe & bit) break;
+            battleEngine_PlayAttackCamera(1);
+            battleEngine_FlagQuadrantBitForAttack(bit);
+            f->m28_state=4;
+        }
+        break;
+    case 4:
+        if (e->m188_flags.m2000) {
+            for (int i=0;i<8;++i) {
+                auto* actor=f->actors[f->next++ & 7];
+                if (!actor || !actor->meter) continue;
+                fire(actor);
+                lagi::platform::logging::writef("[A7Combat] turn npc=%d quadrant=%d\n",
+                    actor->slot,int(e->m22C_dragonCurrentQuadrant));
+                break;
+            }
+            f->m28_state=5;
+        }
+        break;
+    case 5:
+        if (++f->m20==36) battleEngine_restoreCameraAfterEnemyAttack();
+        if (f->m20>50) {
+            if (f->slots[0]==trio.slot) {
+                f->safe=15;
+                battleEngine_FlagQuadrantBitForSafety(15);
+            }
+            battleEngine_FlagQuadrantBitForAttack(0);
+            e->m188_flags.m100_attackAnimationFinished=1;
+            f->m20=0;
+            f->m28_state=3;
         }
         break;
     }
@@ -196,7 +307,7 @@ void lagiA7Formation(s_workAreaCopy* parent,unsigned factory) {
     case 0x060587ac: f->safe=4; f->danger=1; f->interval=45; break;
     case 0x06059d14: g=wing; f->safe=4; f->danger=1; f->interval=102; break;
     case 0x0605b566: g.positions=0x060aaa24; g.count=4; f->safe=5; f->interval=120; break;
-    case 0x06054250: g=trio; g.positions+=36*(gBattleManager->m6_subBattleId-6); f->safe=15; f->interval=45; break;
+    case 0x06054250: g=trio; g.positions+=36*2; f->safe=15; f->interval=45; break;
     }
     f->slots[0]=g.slot;
     allocateNPC(f,g.slot);
