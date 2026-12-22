@@ -35,7 +35,30 @@ string(REPLACE "    asyncDmaCopy(g_BTL_A7->getSaturnPtr(0x060a9d38)"
         copyPalette(0x060a97ec,0x140,0x20);
     } else {
     asyncDmaCopy(g_BTL_A7->getSaturnPtr(0x060a9d38)]=] source_text "${source_text}")
-string(REPLACE "    static const sLayerConfig nbg0Setup" "    }\n    static const sLayerConfig nbg0Setup" source_text "${source_text}")
+# The PRG layer commands use the same enum numbers as Azel VDP2.h.
+string(FIND "${source_text}" "    static const sLayerConfig nbg0Setup" start)
+string(FIND "${source_text}" "    loadFile(\"FNS_A7_1.SCB\"" stop)
+if(start LESS 0 OR stop LESS start)
+  message(FATAL_ERROR "A7 VDP2 layer setup changed")
+endif()
+string(SUBSTRING "${source_text}" 0 ${start} before)
+string(SUBSTRING "${source_text}" ${stop} -1 after)
+set(layers [=[    }
+    auto apply=[](u32 address, void (*setup)(const sLayerConfig*)) {
+        sLayerConfig table[14]{};
+        auto ptr=g_BTL_A7->getSaturnPtr(address);
+        for (int i=0;i<13;++i) {
+            const auto command=readSaturnU32(ptr+i*8);
+            if (!command) { setup(table); return; }
+            table[i]={static_cast<eVdp2LayerConfig>(command),readSaturnU32(ptr+i*8+4)};
+        }
+    };
+    apply(map==2 ? 0x060a8ca0 : map==1 ? 0x060a8cfc : 0x060a9d58,setupNBG0);
+    apply(map ? 0x060a8e60 : 0x060a9e34,setupRGB0);
+    apply(map ? 0x060a8eb4 : 0x060a9e88,setupRotationParams);
+    apply(map ? 0x060a8ec0 : 0x060a9e9c,setupRotationParams2);
+]=])
+set(source_text "${before}${layers}${after}")
 foreach(prefix FNS FRS)
   foreach(ext SCB PNB)
     set(base "${prefix}_A7_")
