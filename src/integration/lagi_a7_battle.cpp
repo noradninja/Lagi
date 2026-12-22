@@ -1,0 +1,221 @@
+#include "lagi/lagi_azel_upstream_prelude.h"
+#include "lagi/native_battle_models.h"
+#include "lagi/native_task_disposal.h"
+#include "lagi/platform.h"
+#include "lagi_battle_enemy_lifecycle.h"
+#include "battle/BTL_A7/BTL_A7_data.h"
+#include "battle/battleManager.h"
+#include "battle/battleEngine.h"
+#include "battle/battleEngineSub0.h"
+#include "battle/battleFormationBase.h"
+#include "battle/battleEnemyLifeMeter.h"
+#include "battle/battleDragon.h"
+#include "battle/battleTargetable.h"
+#include "battle/battleTextDisplay.h"
+#include "battle/battleDamageDisplay.h"
+#include "battle/battleDebris.h"
+#include "kernel/graphicalObject.h"
+#include "kernel/fileBundle.h"
+#include "kernel/animation.h"
+#include "commonOverlay.h"
+#include "town/town.h"
+#include "audio/systemSounds.h"
+#include "mainMenuDebugTasks.h"
+
+void battleEngine_UpdateSub1Sub0(s32);
+void increaseStatsCount(int);
+void setupConditionalLightColor(int);
+void clearLightColor();
+
+namespace {
+// Disc 1 BTL_A7 formation factories. Each group owns a separate NPC pair,
+// COMMON enemy record, model descriptor table and local spacing table.
+struct Group {
+    u32 positions, models;
+    int slot, type, count, animation;
+};
+constexpr Group tower{0x060a9f90,0x060aa0e8,14,84,3,0x1c};
+constexpr Group swarm{0x060aa1b8,0x060aa304,16,29,5,0x9c};
+constexpr Group wing{0x060aa38c,0x060aa8e8,18,31,6,0x7c};
+constexpr Group trio{0x060a85c8,0x060a8754,12,37,3,0x44};
+
+struct Formation : s_workAreaTemplateWithArgAndBase<Formation,sFormationTaskBase> {
+    int alive=0;
+    int slots[2]{};
+    int safe=0, danger=0;
+    int interval=0;
+    bool failed=false;
+};
+struct Actor : s_workAreaTemplateWithCopy<Actor> {
+    Formation* formation=nullptr;
+    sVec3_FP local{}, position{}, rotation{};
+    sEnemyLifeMeterTask* meter=nullptr;
+    s16 health=0, pending=0, light=0;
+    u32 flags=0;
+    u8 count=0;
+    std::vector<s_3dModel> models;
+    LagiBattleModelTargetState targets{};
+};
+
+auto* engine() { return gBattleManager->m10_battleOverlay->m4_battleEngine; }
+
+void draw(Actor* a) {
+    if (!a->meter) return;
+    if (a->flags & 0x800000) setupConditionalLightColor(a->light);
+    pushCurrentMatrix();
+    translateCurrentMatrix(&a->position);
+    rotateCurrentMatrixYXZ(&a->rotation);
+    for (auto& model:a->models) {
+        model.m18_drawFunction(&model);
+        int i=0;
+        for (auto& bone:model.m44_hotpointData)
+            for (auto& point:bone)
+                if (i<model.m52_targetableCount) model.m58_targetablePositions[i++]=point;
+    }
+    popMatrix();
+    if (a->flags & 0x800000) {
+        a->flags &= ~0x800000u;
+        clearLightColor();
+    }
+}
+void retire(Actor* a) {
+    if (!a->meter) return;
+    lagiRetireBattleEnemyModelTargets(a,a->flags,a->models,nullptr);
+    lagiRetireBattleEnemyMeter(a->meter);
+}
+void update(Actor* a) {
+    if (!a->meter) return;
+    const LagiBattleModelDamageHooks hooks{nullptr,
+        [](void*)->u8 {return engine()->m22C_dragonCurrentQuadrant;},
+        [](void*) {return bool(engine()->m188_flags.m1000);},
+        nullptr,
+        [](void*,s_workAreaCopy* owner,sBattleTargetable& t,int mode){createHitSparkEffect(owner,t,mode);},
+        [](void*,s_workAreaCopy* owner,s16 n,sVec3_FP* p,int mode){createDamageDisplayTask(owner,n,p,mode);}
+    };
+    const bool hit=lagiUpdateBattleEnemyModelDamage({a,a->flags,a->health,a->targets.healthFloor,
+        a->pending,a->light,a->meter->m31,a->position,a->models,a->targets},hooks);
+    if (hit && a->health<=0) {
+        lagiRetireBattleEnemyModelTargets(a,a->flags,a->models,nullptr);
+        increaseStatsCount(8);
+        playSystemSoundEffect(0x66);
+        lagiBattleEnemyDefeated(a->meter);
+        a->meter=nullptr;
+        --a->formation->alive;
+        lagi::platform::logging::writef("[A7Combat] defeated remaining=%d\n",a->formation->alive);
+        // The dragon-owned meter reads position and HP while it fades.
+        // Keep the inert actor's storage until formation retirement.
+        return;
+    }
+    a->position=a->formation->m2C_posBlock.m0_position+a->local;
+    stepAnimation(&a->models.front());
+}
+
+bool spawn(Formation* f, Group group, int i, int variant, int index) {
+    static const Actor::TypedTaskDefinition def{nullptr,update,draw,retire};
+    const auto* file=dramAllocatorEnd[group.slot].mC_fileBundle;
+    if (!file || !file->m0_fileBundle) return false;
+    auto* a=createSubTaskWithCopy<Actor>(f,&def);
+    if (!a) return false;
+    lagi::tasks::register_work_area_disposer(a,[](void* p){delete static_cast<Actor*>(p);});
+    a->formation=f;
+    a->m0_fileBundle=file->m0_fileBundle;
+    a->local=readSaturnVec3(g_BTL_A7->getSaturnPtr(group.positions+12*i));
+    a->position=engine()->mC_battleCenter+a->local;
+    a->rotation.m4_Y=0x8000000;
+    int type=group.type+(variant==1);
+    const int descriptor=group.slot==18 ? (variant==1 ? 0 : variant==2 ? 2 : 1) : variant;
+    auto desc=g_BTL_A7->getSaturnPtr(group.models+8*descriptor);
+    if (!lagiCreateBattleEnemyModels(a,a->m0_fileBundle,a->count,a->models,desc,1)) return false;
+    initAnimation(&a->models.front(),a->m0_fileBundle->getAnimation(group.animation));
+    stepAnimation(&a->models.front());
+    if (!lagiInitBattleEnemyModelTargets(a,index,a->models,a->targets,{})) return false;
+    a->meter=createEnemyLifeMeterTask(&a->position,0,&a->health,type);
+    if (!a->meter) { lagiRetireBattleEnemyModelTargets(a,a->flags,a->models,nullptr); a->getTask()->markFinished(); return false; }
+    ++f->alive;
+    lagi::platform::logging::writef("[A7Combat] actor=%d npc=%d type=%d hp=%d targets=%d\n",
+        index,group.slot,type,int(a->health),int(a->models.front().m52_targetableCount));
+    return true;
+}
+void finish(Formation* f) {
+    for (int& slot:f->slots) if (slot) {decreaseNPCRefCount(slot);slot=0;}
+}
+void tick(Formation* f) {
+    auto* e=engine();
+    ++e->m3B2_numBattleFormationRunning;
+    formationUpdatePosition(&f->m2C_posBlock,&e->mC_battleCenter);
+    if (f->failed) {
+        // Leave through the engine's non-award exit on allocation failure.
+        e->m188_flags.m4=1;
+        return;
+    }
+    if (!f->alive) {
+        e->m3CC->m8=0;
+        e->m3CC->m0=e->m3CC->m2=e->m3CC->m4=0;
+        if (++f->m26_counter2>75) f->getTask()->markFinished();
+        return;
+    }
+    switch (f->m28_state) {
+    case 0:
+        if (battleEngine_isBattleIntroFinished()) {
+            battleEngine_SetBattleMode(eBattleModes::m7);
+            battleEngine_setupAttackCamera(&f->m2C_posBlock.m0_position,0x50000,0);
+            f->m28_state=1;
+        }
+        break;
+    case 1:
+        if (e->m188_flags.m2000) {
+            battleEngine_restoreCameraAfterEnemyAttack();
+            f->m28_state=2;
+        }
+        break;
+    case 2:
+        if (++f->m20>60) {
+            f->m20=0;
+            e->m188_flags.m100_attackAnimationFinished=1;
+            f->m28_state=3;
+        }
+        break;
+    case 3:
+        if (!battleEngine_isPlayerTurnActive() && e->m3CC->m8==1) {
+            e->m3CC->m8=0;
+            e->m3CC->m0=0;
+        }
+        break;
+    }
+}
+}
+
+void lagiA7Formation(s_workAreaCopy* parent,unsigned factory) {
+    static const Formation::TypedTaskDefinition def{nullptr,tick,nullptr,finish};
+    auto* f=createSubTaskWithCopy<Formation>(parent,&def);
+    if (!f) return;
+    Group g=swarm;
+    const bool mixed=factory==0x0605b566;
+    switch(factory) {
+    case 0x06057a2a: g=tower; f->safe=4; f->danger=11; f->interval=33; break;
+    case 0x060587ac: f->safe=4; f->danger=1; f->interval=45; break;
+    case 0x06059d14: g=wing; f->safe=4; f->danger=1; f->interval=102; break;
+    case 0x0605b566: g.positions=0x060aaa24; g.count=4; f->safe=5; f->interval=120; break;
+    case 0x06054250: g=trio; g.positions+=36*(gBattleManager->m6_subBattleId-6); f->safe=15; f->interval=45; break;
+    }
+    f->slots[0]=g.slot;
+    allocateNPC(f,g.slot);
+    if (mixed) {f->slots[1]=wing.slot;allocateNPC(f,wing.slot);}
+    battleEngine_UpdateSub1Sub0(0);
+    auto name=gCommonFile->getSaturnPtr(0x0020179c+8*g.type);
+    displayFormationName(g.slot,readSaturnS8(name+3),readSaturnS8(name+2));
+    int leader=g.slot==18 && (randomNumber()&1)==0 ? 3 : 0;
+    for (int i=0;i<g.count;++i) {
+        const int variant=!mixed && (g.slot==16 || g.slot==18) && i==leader;
+        if (!spawn(f,g,i,variant,i)) f->failed=true;
+        if (mixed) {
+            Group extra=wing;
+            extra.positions=0x060aaa84;
+            if (!spawn(f,extra,i,2,i+4)) f->failed=true;
+        }
+    }
+    battleEngine_FlagQuadrantBitForSafety(f->safe);
+    battleEngine_FlagQuadrantBitForDanger(f->danger);
+    engine()->m3CC->m2=f->interval;
+    lagi::platform::logging::writef("[A7Combat] factory=%08X alive=%d failed=%d\n",factory,f->alive,int(f->failed));
+}

@@ -1,0 +1,55 @@
+# Adapt the pinned overlay, preserving the upstream entry reader and PRG ownership.
+if(relative_path MATCHES "_data[.]cpp$")
+  set(source_text "struct s_workAreaCopy;\nvoid lagiA7Formation(s_workAreaCopy*,unsigned);\n${source_text}")
+  string(REPLACE "        BTL_A7_createFormation(pParent, arg0);"
+    [=[
+    case 0x060587ac:
+    case 0x06059d14:
+    case 0x0605b566:
+    case 0x06054250:
+        lagiA7Formation(pParent, Func.m_offset);]=] source_text "${source_text}")
+  string(FIND "${source_text}" "lagiA7Formation(pParent" pos)
+  if(pos LESS 0)
+    message(FATAL_ERROR "A7 formation dispatcher changed")
+  endif()
+  return()
+endif()
+
+# The three original setup functions use the same plane services. Select
+# palette, files and map pointers by the map callback, independently of actors.
+string(REPLACE "static void BTL_A7_env0_Init(sVdp2PlaneTask* pThis)"
+  "void BTL_A5_env_Draw(sVdp2PlaneTask*);\nstatic void lagiA7Planes(sVdp2PlaneTask* pThis, int map)" source_text "${source_text}")
+string(REPLACE "    asyncDmaCopy(g_BTL_A7->getSaturnPtr(0x060a9d38)"
+[=[    if (!pThis->m78_ptr) { pThis->getTask()->markFinished(); return; }
+    auto copyPalette=[](u32 address, int destination, int count){
+        asyncDmaCopy(g_BTL_A7->getSaturnPtr(address), getVdp2Cram(destination), count, 0);
+    };
+    if (map==2) {
+        copyPalette(0x060a8f44,0x800,0x20);
+        copyPalette(0x060a8f84,0xa00,0x200);
+        copyPalette(0x060a9184,0xc00,0x200);
+    } else if (map==1) {
+        copyPalette(0x060a95ac,0xa00,0x20);
+        copyPalette(0x060a95cc,0xc00,0x200);
+        copyPalette(0x060a97cc,0x2a0,0x20);
+        copyPalette(0x060a97ec,0x140,0x20);
+    } else {
+    asyncDmaCopy(g_BTL_A7->getSaturnPtr(0x060a9d38)]=] source_text "${source_text}")
+string(REPLACE "    static const sLayerConfig nbg0Setup" "    }\n    static const sLayerConfig nbg0Setup" source_text "${source_text}")
+foreach(prefix FNS FRS)
+  foreach(ext SCB PNB)
+    set(base "${prefix}_A7_")
+    string(REPLACE "\"${base}1.${ext}\"" "map==2 ? \"${base}0.${ext}\" : map==1 ? \"${base}2.${ext}\" : \"${base}1.${ext}\"" source_text "${source_text}")
+  endforeach()
+endforeach()
+string(REPLACE "0x060a9db4" "map==2 ? 0x060a8d60 : map==1 ? 0x060a8de0 : 0x060a9db4" source_text "${source_text}")
+string(REPLACE "0x060a9df4" "map==2 ? 0x060a8da0 : map==1 ? 0x060a8e20 : 0x060a9df4" source_text "${source_text}")
+string(REGEX REPLACE "    Unimplemented\\(\\); // cinematic bar table[^\n]*" "}\nstatic void BTL_A7_env0_Init(sVdp2PlaneTask* pThis) {\n    lagiA7Planes(pThis,0);" source_text "${source_text}")
+foreach(i 1 2)
+  math(EXPR suffix "${i}+1")
+  string(REGEX REPLACE "    Unimplemented\\(\\); // same VDP2 init pattern[^\n]*FNS_A7_${suffix}[^\n]*" "    lagiA7Planes(pThis,${i});" source_text "${source_text}")
+endforeach()
+string(REGEX REPLACE "    Unimplemented\\(\\); // VDP2 rotation scroll draw[^\n]*" "    BTL_A5_env_Draw(pThis);" source_text "${source_text}")
+if(source_text MATCHES "Unimplemented" OR NOT source_text MATCHES "static void lagiA7Planes")
+  message(FATAL_ERROR "Review A7 arena setup changes")
+endif()
