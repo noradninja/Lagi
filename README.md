@@ -106,6 +106,8 @@ Lagi uses AI-assisted development for research, implementation, debugging and do
 
 ## Credits and legal
 
-Lagi builds on **Azel**, **ATOLM**, **pds-tools**, **Yabause / Vita Yabause** and the wider Sega Saturn reverse-engineering community.
+Lagi uses **Azel** as its reconstructed runtime and credits **ATOLM**, **pds-tools**, **Yabause / Vita Yabause**, **libvita2d**, **AOSDK**, **Musashi**, **minimp3** and the wider Sega Saturn reverse-engineering community.
+
+Lagi is intended for free, noncommercial distribution. The project's original code is covered by the scoped [MIT license](LICENSE); upstream and third-party portions retain their original terms. The current linked audio dependencies carry legacy noncommercial and source-distribution requirements, so the complete VPK is not MIT-only. See [third-party notices](THIRD_PARTY_NOTICES.md), [license texts](licenses/) and the [release checklist](docs/LICENSING.md).
 
 Panzer Dragoon Saga and its assets belong to Sega and their respective rights holders. Lagi is an independent community project; users must supply game files they are entitled to use.

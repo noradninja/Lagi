@@ -66,3 +66,7 @@ Place your own discs under `ux0:data/lagi/Disc 1/` through `Disc 4/`, with match
 Our main authored test path runs from the title and Ruins through flight, Excavation, Valley, Canus/camp and Garil. See the [graphics ledger](GRAPHICS_OPTIMIZATION_LEDGER.md) for device results. A completed VPK is only a build result, not a runtime or rendering acceptance result.
 
 Shaders are in `shaders/`. Portable and original-data fixtures live in `tests/`; logging/performance tools live in `tools/`. The SCSP DSP runtime ARM backend is the default and does not require a `dsp_backend.txt` override.
+
+## License / release requirements
+
+See [Licensing and release checklist](LICENSING.md) before distributing a VPK. Every new VPK includes the scoped project license and third-party notices; publish the matching complete corresponding source and review dependency and asset provenance separately. Free, noncommercial distribution does not remove the current audio license requirements.

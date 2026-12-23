@@ -9229,6 +9229,9 @@ if(LAGI_RECORD_AZEL_INPUT)
  set_property(SOURCE src/integration/lagi_input_bridge.cpp APPEND PROPERTY COMPILE_DEFINITIONS LAGI_RECORD_AZEL_INPUT=1)
 endif()
 target_include_directories(lagi PRIVATE "${CMAKE_BINARY_DIR}" "${CMAKE_SOURCE_DIR}/src/integration")
+# Retain the legacy Musashi license notice in the executable. Metadata only.
+target_sources(lagi PRIVATE src/integration/lagi_license_notice.c)
+target_link_options(lagi PRIVATE "-Wl,--undefined=lagi_legacy_musashi_notice")
 target_link_libraries(lagi m SceAudio_stub SceCtrl_stub SceDisplay_stub SceGxm_stub SceKernelThreadMgr_stub SceProcessmgr_stub SceSysmem_stub SceSysmodule_stub)
 # VitaSDK libstdc++ uses a weak pthread_cancel reference to choose atomic
 # shared/weak ownership updates. Native sceKernel threads don't pull pthread
@@ -9325,6 +9328,29 @@ foreach(manual_page RANGE 1 26)
       "${manual_path}" "sce_sys/manual/${manual_name}.png")
 endforeach()
 
+# Include license metadata in every packaged VPK.
+set(LAGI_LICENSE_VPK_FILES
+ "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE" LICENSE
+ "${CMAKE_CURRENT_SOURCE_DIR}/THIRD_PARTY_NOTICES.md" THIRD_PARTY_NOTICES.md
+)
+foreach(license_file IN ITEMS
+ Azel-MIT.txt
+ AOSDK-license.txt
+ Musashi-3.3-notice.txt
+ AOSDK-sat_hw-BSD.txt
+ libvita2d-MIT.txt
+ minimp3-CC0-1.0.txt
+ vita-headers-MIT.txt
+ pds-tools-MIT.txt
+ Yabause-GPL-2.0-reference.txt
+)
+ if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/licenses/${license_file}")
+  message(FATAL_ERROR "Missing required license notice: ${license_file}")
+ endif()
+ list(APPEND LAGI_LICENSE_VPK_FILES
+  "${CMAKE_CURRENT_SOURCE_DIR}/licenses/${license_file}" "licenses/${license_file}")
+endforeach()
+
 vita_create_vpk(Lagi.vpk ${VITA_TITLEID} lagi.self
  VERSION ${VITA_VERSION}
  NAME ${VITA_APP_NAME}
@@ -9335,4 +9361,5 @@ vita_create_vpk(Lagi.vpk ${VITA_TITLEID} lagi.self
   "${CMAKE_CURRENT_SOURCE_DIR}/sce_sys/livearea/contents/template.xml" sce_sys/livearea/contents/template.xml
   ${LAGI_FRONTEND_VPK_FILES}
   ${LAGI_MANUAL_VPK_FILES}
+  ${LAGI_LICENSE_VPK_FILES}
 )
