@@ -20,10 +20,13 @@ if($overlay -match 'overlayStart_BTL_\w+\(pThis\)'){throw 'Unintegrated overlay 
 $generic=Get-Content -Raw "$repo/$BattleBuild/azel_upstream/battle_battleGenericData.cpp"
 if(!$generic.Contains('if (!m_data || m_dataSize < lagi::battle_generic_minimum_bytes) return;')){throw 'Missing-resource guard absent before native generic table parsing'}
 $source=Get-Content -Raw "$repo/src/integration/lagi_battle_startup_vita.cpp"
-$begin=$source.IndexOf('namespace {')
-if($begin -lt 0){throw 'Production startup service boundary changed'}
-[IO.File]::WriteAllText("$scratch/service.inc",$source.Substring($begin))
-& cl /nologo /O2 /std:c++20 /EHsc "/I$scratch" "/I$repo/include" "$PSScriptRoot/battle_startup_test.cpp" "/Fe:$scratch/test.exe" "/Fo:$scratch/test.obj"
+# Exercise the two production startup functions with host-only task services.
+$begin=$source.IndexOf('bool reject(')
+$end=$source.IndexOf('void lagiRegisterNativeVdp1Owner(')
+if($begin -lt 0 -or $end -le $begin){throw 'Production startup service boundary changed'}
+[IO.File]::WriteAllText("$scratch/service.inc","namespace {`n"+$source.Substring($begin,$end-$begin))
+$zone=[int]($cache -match 'LAGI_FORBIDDEN_ZONE:BOOL=ON')
+& cl "/DLAGI_FORBIDDEN_ZONE=$zone" /nologo /O2 /std:c++20 /EHsc "/I$scratch" "/I$repo/include" "$PSScriptRoot/battle_startup_test.cpp" "/Fe:$scratch/test.exe" "/Fo:$scratch/test.obj"
 if($LASTEXITCODE -ne 0){throw 'Battle startup test compile failed'}
 & "$scratch/test.exe"
 if($LASTEXITCODE -ne 0){throw 'Battle startup test failed'}
