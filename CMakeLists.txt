@@ -6018,21 +6018,18 @@ ${source_text}")
     message(FATAL_ERROR "Native battle overlay startup boundary changed")
    endif()
    string(REPLACE "${startup_anchor}" "        if (!lagiPrepareNativeA3Battle()) return;\n${startup_anchor}" source_text "${source_text}")
-   string(REPLACE "                overlayStart_BTL_A3(pThis);" "                if (!lagiEnterNativeA3Battle(pThis)) return;" source_text "${source_text}")
-   string(REPLACE "                overlayStart_BTL_A3_2(pThis);" "                if (!lagiEnterNativeA3Battle(pThis)) return;" source_text "${source_text}")
-   string(REPLACE "                overlayStart_BTL_T0(pThis);" "                if (!lagiEnterNativeA3Battle(pThis)) return;" source_text "${source_text}")
-   # Restore the three authored Garil battle entries. All other unsupported
-   # overlays remain disconnected by the fallback regex below.
-   foreach(a5_overlay A5 A5_2 A5_3)
-    set(a5_dispatch "                overlayStart_BTL_${a5_overlay}(pThis);")
-    string(FIND "${source_text}" "${a5_dispatch}" a5_dispatch_found)
-    if(a5_dispatch_found LESS 0)
-     message(FATAL_ERROR "Garil battle dispatch anchor missing: ${a5_overlay}")
-    endif()
-    string(REPLACE "${a5_dispatch}"
-     "                if (!lagiEnterNativeA3Battle(pThis)) return;"
-     source_text "${source_text}")
-   endforeach()
+   # The checked service already selects the factory by COMMON name.
+   # A second per-overlay list let A7 advance to running without a task.
+   string(FIND "${source_text}" [=[            if (sBattleOverlayName == std::string("BTL_A3.PRG"))]=] dispatch_begin)
+   string(FIND "${source_text}" [=[            pThis->m0++;
+        }
+    case 2: // running]=] dispatch_end)
+   if(dispatch_begin LESS 0 OR dispatch_end LESS_EQUAL dispatch_begin)
+    message(FATAL_ERROR "Native battle overlay dispatch boundary changed")
+   endif()
+   string(SUBSTRING "${source_text}" 0 ${dispatch_begin} dispatch_prefix)
+   string(SUBSTRING "${source_text}" ${dispatch_end} -1 dispatch_suffix)
+   set(source_text "${dispatch_prefix}            if (!lagiEnterNativeA3Battle(pThis)) return;\n${dispatch_suffix}")
    # A retry after main-task allocation failure must not push fonts twice.
    set(battle_fonts_old [=[        loadFnt("ITEM.FNT");
         pThis->m2_numLoadedFnt++;
@@ -6055,9 +6052,7 @@ ${source_text}")
    endif()
    string(REPLACE "${battle_fonts_old}" "${battle_fonts_new}" source_text "${source_text}")
   endif()
-  # Keep every unintegrated overlay/debug teardown disconnected. The explicit
-  # A3 execution path above has already replaced its one native call with the
-  # checked service boundary; all other overlay references are removed here.
+  # Keep direct factory calls disconnected in non-execution builds.
   string(REPLACE
    "        BattleEnd_deleteSub0();"
    "        /* Lagi 0.040: battle teardown deferred until battle milestone */"
