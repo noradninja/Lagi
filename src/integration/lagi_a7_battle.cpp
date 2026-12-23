@@ -1,5 +1,7 @@
 #include "lagi/lagi_azel_upstream_prelude.h"
 #include "lagi/native_battle_models.h"
+#include "lagi/a7_encounters.h"
+#include "battle/particleEffect.h"
 #include "lagi/native_task_disposal.h"
 #include "lagi/platform.h"
 #include "lagi_battle_enemy_lifecycle.h"
@@ -49,6 +51,10 @@ struct Formation : s_workAreaTemplateWithArgAndBase<Formation,sFormationTaskBase
     Actor* actors[8]{};
     int alive=0;
     unsigned next=0;
+    u32 factory=0;
+    int age=0;
+    int diveIndex=-1;
+    bool diving=false;
     int slots[2]{};
     int safe=0, danger=0;
     int interval=0;
@@ -61,6 +67,7 @@ struct Actor : s_workAreaTemplateWithCopy<Actor> {
     s16 health=0, pending=0, light=0;
     u32 flags=0;
     int slot=0, power=0, frame=0, index=0;
+    int depth=0, number=0;
     sLaserData laser{};
     sHomingLaserTrailData trail{};
     sVec3_FP head{}, aim{};
@@ -140,6 +147,17 @@ void attackStep(Actor* a) {
     }
     if (++a->frame>(charge?32:16+a->trail.m4_numLaserNodes)) a->frame=0;
 }
+// STK02 0605B270..B350. The particle task retains the quad list,
+// so its storage must survive the actor and subsequent battles.
+void splash(Actor* a, bool crossing) {
+    auto* owner=dramAllocatorEnd[wing.slot].mC_fileBundle;
+    if (!owner || !owner->m4_vd1Allocation) return;
+    static const auto spray=initVdp1Quad(g_BTL_A7->getSaturnPtr(0x060aa728));
+    if (spray.empty()) return;
+    auto pos=a->position;
+    pos.m4_Y=0x5666;
+    createParticleEffect(owner,&spray,&pos,nullptr,nullptr,crossing?0x60000:0x18000,nullptr,0);
+}
 void update(Actor* a) {
     if (!a->meter) return;
     const LagiBattleModelDamageHooks hooks{nullptr,
@@ -164,6 +182,18 @@ void update(Actor* a) {
         return;
     }
     a->position=a->formation->m2C_posBlock.m0_position+a->local;
+    if (a->slot==wing.slot && a->formation->factory==0x06059d14) {
+        auto& f=*a->formation;
+        const int old=a->depth;
+        a->depth=lagi::a7::depth(old,f.diving && a->number==f.diveIndex);
+        a->position.m4_Y+=fixedPoint::fromS32(a->depth);
+        const bool crossing=(old==0)!=(a->depth==0);
+        if (crossing || (a->depth==0 && ((f.age+a->index)%4)==0))
+            splash(a,crossing);
+        if (crossing)
+            lagi::platform::logging::writef("[A7Motion] actor=%d depth=%d y=%d\n",
+                a->number,a->depth,a->position.m4_Y.asS32());
+    }
     if (a->frame) attackStep(a);
     stepAnimation(&a->models.front());
 }
@@ -178,7 +208,7 @@ bool spawn(Formation* f, Group group, int i, int variant, int index) {
     a->formation=f;
     a->m0_fileBundle=file->m0_fileBundle;
     a->local=readSaturnVec3(g_BTL_A7->getSaturnPtr(group.positions+12*i));
-    a->position=engine()->mC_battleCenter+a->local;
+    a->position=f->m2C_posBlock.m0_position+a->local;
     a->rotation.m4_Y=0x8000000;
     int type=group.type+(variant==1);
     auto desc=g_BTL_A7->getSaturnPtr(group.models+8*variant);
@@ -188,6 +218,8 @@ bool spawn(Formation* f, Group group, int i, int variant, int index) {
     if (!lagiInitBattleEnemyModelTargets(a,index,a->models,a->targets,{})) return false;
     a->meter=createEnemyLifeMeterTask(&a->position,0,&a->health,type);
     if (!a->meter) { lagiRetireBattleEnemyModelTargets(a,a->flags,a->models,nullptr); a->getTask()->markFinished(); return false; }
+    a->number=index;
+    a->targets.hitboxValues=lagi::a7::weights(group.slot,variant);
     a->slot=group.slot;
     a->index=i;
     switch (group.slot) {
@@ -212,6 +244,7 @@ void finish(Formation* f) {
 void tick(Formation* f) {
     auto* e=engine();
     ++e->m3B2_numBattleFormationRunning;
+    ++f->age;
     formationUpdatePosition(&f->m2C_posBlock,&e->mC_battleCenter);
     if (f->failed) {
         // Leave through the engine's non-award exit on allocation failure.
@@ -309,6 +342,10 @@ void lagiA7Formation(s_workAreaCopy* parent,unsigned factory) {
     case 0x0605b566: g.positions=0x060aaa24; g.count=4; f->safe=5; f->interval=120; break;
     case 0x06054250: g=trio; g.positions+=36*2; f->safe=15; f->interval=45; break;
     }
+    f->factory=factory;
+    auto& pose=f->m2C_posBlock;
+    pose.m30_target.m4_Y=pose.m60_currentInterp.m4_Y=lagi::a7::centerLift(factory);
+    formationUpdatePosition(&pose,&engine()->mC_battleCenter);
     f->slots[0]=g.slot;
     allocateNPC(f,g.slot);
     if (mixed) {f->slots[1]=wing.slot;allocateNPC(f,wing.slot);}
