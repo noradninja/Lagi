@@ -52,3 +52,30 @@ scripts, detailed kill animations and some arena effects. Laser tables
 060AA160, 060AF684 and 060AA978 feed the existing homing trail renderer.
 The separate BTL_A7_2 boss, transporter camera and full story progression
 remain outside this checkpoint. Hardware results pending.
+
+## E.6C | Correct battle entry under the white loading cover
+
+In the 20261223-220707 device log the field reaches full white at line
+3435. Overlay 2 sub-battle 3 passes preflight and generic data loads at
+3444. No A7 PRG load or BattleStartup enter follows. The 119 submissions
+come from the outgoing field. The transporter warning predates this event.
+
+The generated battleOverlayTask_Draw retained an empty A7 branch after
+the CMake fallback removed its upstream factory. It incremented m0 to 2
+without a task. The runtime correctly retained white while the engine
+pointer was missing. E.6C.1 removes the duplicate dispatch list. After
+preflight and font setup the existing checked factory must succeed before
+m0 advances. No change to fade timing, boss admission or encounter rules.
+
+Build b071f2f with -ForbiddenZone. In an MSVC shell run
+tests/battle_startup_test.ps1 -BattleBuild cmake-build-vita-production-forbidden-zone
+and repeat for cmake-build-vita-production. The old generated Draw failed
+the mocked A7 factory retry check. Both corrected modes passed. The test
+covers all nine A7 entries, unsupported A7_2, fonts and cover release.
+It does not execute the real Vita battle task. The Disc 1 data test and
+VPK archive and SELF checks also passed.
+
+Use [the E.6C checklist](Lagi_E6C_validation.html). Confirm the white
+screen clears, models appear, and combat and flight resume. If stalled,
+collect the log before restarting. Look for BattleStartup enter, then
+BattleEntryPhase and A7Combat. Hardware result pending.
