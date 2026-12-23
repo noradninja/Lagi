@@ -18,7 +18,7 @@ endif()
 # The three original setup functions use the same plane services. Select
 # palette, files and map pointers by the map callback, independently of actors.
 string(REPLACE "static void BTL_A7_env0_Init(sVdp2PlaneTask* pThis)"
-  "void BTL_A5_env_Draw(sVdp2PlaneTask*);\nstatic void lagiA7Planes(sVdp2PlaneTask* pThis, int map)" source_text "${source_text}")
+  "static void lagiA7DrawWater(sVdp2PlaneTask*);\nstatic void lagiA7Planes(sVdp2PlaneTask* pThis, int map)" source_text "${source_text}")
 string(REPLACE "    asyncDmaCopy(g_BTL_A7->getSaturnPtr(0x060a9d38)"
 [=[    if (!pThis->m78_ptr) { pThis->getTask()->markFinished(); return; }
     auto copyPalette=[](u32 address, int destination, int count){
@@ -72,7 +72,53 @@ foreach(i 1 2)
   math(EXPR suffix "${i}+1")
   string(REGEX REPLACE "    Unimplemented\\(\\); // same VDP2 init pattern[^\n]*FNS_A7_${suffix}[^\n]*" "    lagiA7Planes(pThis,${i});" source_text "${source_text}")
 endforeach()
-string(REGEX REPLACE "    Unimplemented\\(\\); // VDP2 rotation scroll draw[^\n]*" "    BTL_A5_env_Draw(pThis);" source_text "${source_text}")
+string(REGEX REPLACE "    Unimplemented\\(\\); // VDP2 rotation scroll draw[^\n]*" "    lagiA7DrawWater(pThis);" source_text "${source_text}")
 if(source_text MATCHES "Unimplemented" OR NOT source_text MATCHES "static void lagiA7Planes")
   message(FATAL_ERROR "Review A7 arena setup changes")
 endif()
+
+# Battle uses +7C for line data. The field +50 union holds battle colors.
+string(REPLACE "pThis->m78_ptr" "pThis->m7C_lineScrollParams.m0_buffer" source_text "${source_text}")
+set(water [=[    auto& rows=pThis->m7C_lineScrollParams;
+    // 06056D8C / 060565B0 / 06055D00, in callback order.
+    pThis->m40_waveSpeed=map==2 ? 0x5c390 : 0xd5a6;
+    pThis->m44_waveFreq=map==2 ? -0x1eb8448 : 0x6e5d4d;
+    pThis->m48=map==2 ? -0xccd : 0xa3a;
+    rows.m4_phaseSpeed=map==2 ? 0x1ef27 : map==1 ? 0x1e572 : 0x2d81f;
+    rows.m8_freqPerLine=map==2 ? -0x5b031 : map==1 ? 0xda764 : 0x9abcd0;
+    rows.mC_zoomAmplitude=map==2 ? 0x7fec : map==1 ? 0x4a31 : 0xf58;
+    rows.m10_scrollBaseSpeed=map==2 ? 0x20000 : map==1 ? -0x60000 : 0;
+    rows.m14_scrollIncPerLine=map==2 ? -0x72830 : map==1 ? 0x6c1cc : 0xb6628;
+    rows.m18_phaseAccum=rows.m1C_scrollBaseAccum=0;
+    auto* buf=static_cast<s32*>(rows.m0_buffer);
+    for (int y=0;y<224;++y) {
+        buf[3*y]=0;
+        buf[3*y+1]=y*0x10000;
+        buf[3*y+2]=0x10000;
+    }
+    updateWaveDistortionParams(&rows);
+    drawCinematicBar(1);]=])
+string(REPLACE "    pThis->m44_waveFreq = 0x6E5D4D;" "${water}" source_text "${source_text}")
+string(REPLACE "    pThis->m34 = 0;" [=[    auto& rows=pThis->m7C_lineScrollParams;
+    if (!rows.m0_buffer) return;
+    auto& regs=vdp2Controls.m20_registers;
+    regs[0].m108_CCRNA=regs[1].m108_CCRNA=
+        (vdp2Controls.m4_pendingVdp2Regs->m108_CCRNA&0xffe0)|(pThis->m54&31);
+    updateWaveDistortionParams(&rows);
+    drawCinematicBar(1);]=] source_text "${source_text}")
+
+# Reuse the common A7 two-pass battle draw only, without enabling the boss.
+set(water_path "${LAGI_AZEL_SOURCE_ROOT}/battle/BTL_A7/BTL_A7_2_env.cpp")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${water_path}")
+file(READ "${water_path}" water_draw)
+string(FIND "${water_draw}" "static void BTL_A7_2_env_Draw(" start)
+string(FIND "${water_draw}" "// 0605830a" stop)
+if(start LESS 0 OR stop LESS_EQUAL start OR NOT source_text MATCHES "rows.m14_scrollIncPerLine")
+  message(FATAL_ERROR "Review A7 water setup and draw boundaries")
+endif()
+math(EXPR length "${stop}-${start}")
+string(SUBSTRING "${water_draw}" ${start} ${length} water_draw)
+string(REPLACE "BTL_A7_2_env_DrawRotationPass0(pThis);" "vdp2SetupRotationPass(pThis);" water_draw "${water_draw}")
+string(REPLACE "BTL_A7_2_env_Draw(" "lagiA7DrawWater(" water_draw "${water_draw}")
+string(REPLACE "pThis->m34 = computeRotationScrollOffset();" "pThis->m34 = computeRotationScrollOffset();\n    vdp2ApplyWaveDistortion(pThis);" water_draw "${water_draw}")
+string(APPEND source_text "\n${water_draw}")
