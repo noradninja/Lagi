@@ -61,3 +61,12 @@ for address in (0x60aa160, 0x60af684, 0x60aa978):
     assert base <= widths <= base + len(overlay) - 4*nodes
     assert base <= colors <= base + len(overlay) - 8*nodes
 print('Verified nine entries, five formation callbacks and three arena callbacks.')
+
+# Six-skimmer arena centre and surface offsets, SDON moves and STK02 quads.
+assert read('4i', 0x60a7f24) == (-0xf000,)*4
+assert all(read('i', 0x60aa390 + i*12) == (0,) for i in range(6))
+assert read('10B', 0x60a9fb4) == (0, 0, 2, 1, 4, 0, 3, 2, 4, 0)
+for address, count in [(0x60aa4c0, 8), (0x60aa5a0, 14), (0x60aa728, 16)]:
+    assert read('I', address + 28*(count-1)) == (0x01011001,)
+    assert all(read('B', address + 28*i) == (0,) for i in range(count-1))
+print('Verified surface offsets, movement pattern and sphere, flash and wake frames.')

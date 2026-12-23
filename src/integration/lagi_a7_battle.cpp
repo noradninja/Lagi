@@ -29,6 +29,8 @@
 #include "mainMenuDebugTasks.h"
 
 void battleEngine_UpdateSub1Sub0(s32);
+#include "lagi_battle_projectile_types.h"
+void battleEngine_displayAttackName(int,int,int);
 void increaseStatsCount(int);
 void battleEngine_PlayAttackCamera(int);
 void setupConditionalLightColor(int);
@@ -50,7 +52,10 @@ struct Actor;
 struct Formation : s_workAreaTemplateWithArgAndBase<Formation,sFormationTaskBase> {
     Actor* actors[8]{};
     int alive=0;
-    unsigned next=0;
+    unsigned next=0, turn=0;
+    int pattern=0, lastQuadrant=-1, intro=0;
+    bool primed=false;
+    lagi::a7::Action action{};
     u32 factory=0;
     int age=0;
     int diveIndex=-1;
@@ -62,7 +67,7 @@ struct Formation : s_workAreaTemplateWithArgAndBase<Formation,sFormationTaskBase
 };
 struct Actor : s_workAreaTemplateWithCopy<Actor> {
     Formation* formation=nullptr;
-    sVec3_FP local{}, position{}, rotation{};
+    sVec3_FP local{}, goal{}, position{}, rotation{};
     sEnemyLifeMeterTask* meter=nullptr;
     s16 health=0, pending=0, light=0;
     u32 flags=0;
@@ -105,7 +110,6 @@ void retire(Actor* a) {
 }
 // A7 060A6388 reads the trail texture base from NPC 0. Keep all trail
 // vectors in the actor so the last segment cannot outlive its model.
-// This first device pass uses a single volley with provisional timing.
 void fire(Actor* a) {
     auto* dragon=gBattleManager->m10_battleOverlay->m18_dragon;
     a->head=a->position;
@@ -181,6 +185,11 @@ void update(Actor* a) {
         // Keep the inert actor's storage until formation retirement.
         return;
     }
+    for(int k=0;k<3;++k) {
+        const int delta=a->goal[k].asS32()-a->local[k].asS32();
+        const int step=delta/16;
+        a->local[k]+=fixedPoint::fromS32(step?step:delta);
+    }
     a->position=a->formation->m2C_posBlock.m0_position+a->local;
     if (a->slot==wing.slot && a->formation->factory==0x06059d14) {
         auto& f=*a->formation;
@@ -208,6 +217,7 @@ bool spawn(Formation* f, Group group, int i, int variant, int index) {
     a->formation=f;
     a->m0_fileBundle=file->m0_fileBundle;
     a->local=readSaturnVec3(g_BTL_A7->getSaturnPtr(group.positions+12*i));
+    a->goal=a->local;
     a->position=f->m2C_posBlock.m0_position+a->local;
     a->rotation.m4_Y=0x8000000;
     int type=group.type+(variant==1);
@@ -241,6 +251,92 @@ bool spawn(Formation* f, Group group, int i, int variant, int index) {
 void finish(Formation* f) {
     for (int& slot:f->slots) if (slot) {decreaseNPCRefCount(slot);slot=0;}
 }
+void launch(Actor* a,lagi::a7::Move move) {
+    if(move!=lagi::a7::Sphere) {
+        fire(a);
+        return;
+    }
+    sLagiBattleProjectileDescriptor d{};
+    d.slot=wing.slot;
+    d.quad=g_BTL_A7->getSaturnPtr(0x060aa4c0);
+    d.travel=30;
+    d.lifetime=40;
+    d.horizontalAcceleration=-44;
+    d.damage=10+(randomNumber()&3);
+    const auto target=gBattleManager->m10_battleOverlay->m18_dragon->m8_position;
+    if(!lagiLaunchBallisticQuad(a->position,target,d)) {
+        lagi::platform::logging::writef("[A7Action] sphere allocation failed\n");
+        return;
+    }
+    static const auto flash=initVdp1Quad(g_BTL_A7->getSaturnPtr(0x060aa5a0));
+    if(!flash.empty())createParticleEffect(dramAllocatorEnd[d.slot].mC_fileBundle,
+        &flash,&a->position,nullptr,nullptr,0x10000,nullptr,0);
+}
+
+void prepare(Formation* f,int q) {
+    using namespace lagi::a7;
+    unsigned live=0;
+    for(auto* a:f->actors)if(a && a->meter)live|=1u<<a->number;
+    const int slot=f->slots[0];
+    const bool mixed=f->slots[1]!=0;
+    const int pattern=readSaturnS8(g_BTL_A7->getSaturnPtr(0x060a9fb4+f->pattern));
+    f->action=plan(slot,mixed,live,f->turn++,q,f->next,f->primed,pattern);
+    auto& action=f->action;
+    const int first=liveIndex(action.shooters,f->next);
+    if(first>=0)f->next=first+1;
+    if(slot==tower.slot) {
+        f->primed=q==1 || q==3;
+        if(action.shift) {
+            f->pattern=(f->pattern+1)%10;
+            f->m2C_posBlock.m30_target.m4_Y=pattern==2?0x4000:pattern==3?-0x6000:0;
+            f->m2C_posBlock.m78_interpRate=0xa3d;
+        }
+    }
+    if(slot==trio.slot) {
+        f->safe=15^(1<<q);
+        battleEngine_FlagQuadrantBitForSafety(0);
+        battleEngine_FlagQuadrantBitForSafety(f->safe);
+    }
+    for(auto* a:f->actors) {
+        if(!a || !a->meter)continue;
+        if(slot==trio.slot)
+            a->goal=readSaturnVec3(g_BTL_A7->getSaturnPtr(trio.positions+36*q+12*a->index));
+        else if(slot==swarm.slot && !mixed)
+            a->goal=readSaturnVec3(g_BTL_A7->getSaturnPtr(swarm.positions+60*(f->turn&1)+12*a->index));
+        else if(mixed || slot==wing.slot)
+            a->goal.m0_X=-a->goal.m0_X;
+    }
+    f->diveIndex=action.name==Ray && f->alive>1 ? first : -1;
+    lagi::platform::logging::writef("[A7Action] factory=%08X attack=%d quadrant=%d live=%02x shots=%02x dive=%d shift=%d\n",
+        f->factory,int(action.name),q,live,action.shooters,f->diveIndex,action.shift);
+}
+
+void sequence(Formation* f) {
+    using namespace lagi::a7;
+    auto* e=engine();
+    const int t=++f->m20;
+    f->diving=f->diveIndex>=0 && t<=22 && f->alive>1;
+    const int delay=f->diveIndex>=0?46:8;
+    if(t>=delay && (t-delay)%5==0) {
+        const int i=liveIndex(f->action.shooters,0);
+        if(i>=0) {
+            f->action.shooters&=~(1u<<i);
+            if(f->actors[i]->meter)launch(f->actors[i],f->action.name);
+        }
+    }
+    const int duration=f->action.name==Sphere?90:f->action.name==Ray?75:50;
+    if(t<duration || f->action.shooters)return;
+    for(auto* a:f->actors)if(a && a->meter && a->frame)return;
+    battleEngine_restoreCameraAfterEnemyAttack();
+    if(f->slots[0]==trio.slot) {
+        f->safe=15;
+        battleEngine_FlagQuadrantBitForSafety(15);
+    }
+    battleEngine_FlagQuadrantBitForAttack(0);
+    e->m188_flags.m100_attackAnimationFinished=1;
+    f->m20=0;
+    f->m28_state=3;
+}
 void tick(Formation* f) {
     auto* e=engine();
     ++e->m3B2_numBattleFormationRunning;
@@ -257,6 +353,13 @@ void tick(Formation* f) {
         if (++f->m26_counter2>75) f->getTask()->markFinished();
         return;
     }
+    const int q=e->m22C_dragonCurrentQuadrant&3;
+    if(q!=f->lastQuadrant) {
+        f->lastQuadrant=q;
+        for(auto* a:f->actors)if(a && a->meter)
+            lagi::platform::logging::writef("[A7Targets] actor=%d q=%d factor=%d y=%d\n",
+                a->number,q,int(a->targets.hitboxValues[q]),a->position.m4_Y.asS32());
+    }
     switch (f->m28_state) {
     case 0:
         if (battleEngine_isBattleIntroFinished()) {
@@ -267,6 +370,7 @@ void tick(Formation* f) {
         break;
     case 1:
         if (e->m188_flags.m2000) {
+            battleEngine_displayAttackName(f->intro,60,0);
             battleEngine_restoreCameraAfterEnemyAttack();
             f->m28_state=2;
         }
@@ -280,50 +384,31 @@ void tick(Formation* f) {
         break;
     case 3:
         if (!battleEngine_isPlayerTurnActive() && e->m3CC->m8==1) {
-            const int quadrant=e->m22C_dragonCurrentQuadrant & 3;
-            const int bit=1<<quadrant;
             e->m3CC->m8=0;
             e->m3CC->m0=0;
-            // OZL starts with all quadrants clear and repositions before a dive.
-            if (f->slots[0]==trio.slot) {
-                f->safe=15 ^ bit;
-                battleEngine_FlagQuadrantBitForSafety(0);
-                battleEngine_FlagQuadrantBitForSafety(f->safe);
-                f->m2C_posBlock.m78_interpRate=0xa3d;
-                for (auto* actor:f->actors)
-                    if (actor) actor->local=readSaturnVec3(g_BTL_A7->getSaturnPtr(
-                        trio.positions+36*quadrant+12*actor->index));
-            } else if (f->safe & bit) break;
+            prepare(f,q);
+            if(f->action.shift) {
+                battleEngine_initiateEnemyMoveDragon(f->action.shift,f->slots[0]==tower.slot?24:30);
+                f->m28_state=6;
+                break;
+            }
             battleEngine_PlayAttackCamera(1);
-            battleEngine_FlagQuadrantBitForAttack(bit);
+            if(f->action.shooters)battleEngine_FlagQuadrantBitForAttack(1<<q);
             f->m28_state=4;
         }
         break;
     case 4:
-        if (e->m188_flags.m2000) {
-            for (int i=0;i<8;++i) {
-                auto* actor=f->actors[f->next++ & 7];
-                if (!actor || !actor->meter) continue;
-                fire(actor);
-                lagi::platform::logging::writef("[A7Combat] turn npc=%d quadrant=%d\n",
-                    actor->slot,int(e->m22C_dragonCurrentQuadrant));
-                break;
-            }
+        if(e->m188_flags.m2000) {
+            battleEngine_displayAttackName(f->action.name,30,0);
+            lagi::platform::logging::writef("[A7Combat] turn npc=%d quadrant=%d\n",f->slots[0],q);
             f->m28_state=5;
         }
         break;
     case 5:
-        if (++f->m20==36) battleEngine_restoreCameraAfterEnemyAttack();
-        if (f->m20>50) {
-            if (f->slots[0]==trio.slot) {
-                f->safe=15;
-                battleEngine_FlagQuadrantBitForSafety(15);
-            }
-            battleEngine_FlagQuadrantBitForAttack(0);
-            e->m188_flags.m100_attackAnimationFinished=1;
-            f->m20=0;
-            f->m28_state=3;
-        }
+        sequence(f);
+        break;
+    case 6:
+        if(!e->m188_flags.m400000)f->m28_state=3;
         break;
     }
 }
@@ -351,7 +436,9 @@ void lagiA7Formation(s_workAreaCopy* parent,unsigned factory) {
     if (mixed) {f->slots[1]=wing.slot;allocateNPC(f,wing.slot);}
     battleEngine_UpdateSub1Sub0(0);
     auto name=gCommonFile->getSaturnPtr(0x0020179c+8*g.type);
-    displayFormationName(g.slot,readSaturnS8(name+3),readSaturnS8(name+2));
+    const int label=mixed?24:g.slot==16?0:g.slot==18?7:g.slot==12?11:14;
+    f->intro=mixed?18:label+1;
+    displayFormationName(label,readSaturnS8(name+3),readSaturnS8(name+2));
     int leader=g.slot==18 && (randomNumber()&1)==0 ? 3 : 0;
     for (int i=0;i<g.count;++i) {
         const int variant=!mixed && (g.slot==16 || g.slot==18) && i==leader;
