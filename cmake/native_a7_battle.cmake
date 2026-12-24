@@ -15,6 +15,8 @@ if(relative_path MATCHES "_data[.]cpp$")
   return()
 endif()
 
+string(REPLACE "#include \"battle/battleOverlay.h\"" "#include \"battle/battleOverlay.h\"\n#include \"lagi/platform.h\"\n#include \"battle/battleGrid.h\"" source_text "${source_text}")
+
 # The three original setup functions use the same plane services. Select
 # palette, files and map pointers by the map callback, independently of actors.
 string(REPLACE "static void BTL_A7_env0_Init(sVdp2PlaneTask* pThis)"
@@ -97,7 +99,25 @@ set(water [=[    auto& rows=pThis->m7C_lineScrollParams;
         buf[3*y+2]=0x10000;
     }
     updateWaveDistortionParams(&rows);
-    drawCinematicBar(1);]=])
+    drawCinematicBar(1);
+    // The supplied program calls its common environment-light/clip service
+    // at 060571FC, 060569F8 and 06056128. Reuse the already-linked service.
+    // No new shading, light constants, or encounter-specific behavior.
+    const u32 lightRecord=map==2 ? 0x060a8ec4 : map==1 ? 0x060a8f04 : 0x060a9ea0;
+    auto* grid=gBattleManager->m10_battleOverlay->m8_gridTask;
+    if(grid) {
+        sVdp2PlaneTask_InitVdp2Sub4(g_BTL_A7->getSaturnPtr(lightRecord));
+        lagi::platform::logging::writef("[BattleEnvironmentLight] map=%d record=%08X rgb=%06X falloff=%06X,%06X,%06X angles=%08X,%08X near=%08X far=%08X\n",
+            map,unsigned(lightRecord),unsigned(s_RGB8::fromVector(grid->m1CC_lightColor).toU32()),
+            unsigned(s_RGB8::fromVector(grid->m1E4_lightFalloff0).toU32()),
+            unsigned(s_RGB8::fromVector(grid->m1FC_lightFalloff1).toU32()),
+            unsigned(s_RGB8::fromVector(grid->m208_lightFalloff2).toU32()),
+            unsigned(grid->m280_lightAngle1.asS32()),unsigned(grid->m284_lightAngle2.asS32()),
+            unsigned(graphicEngineStatus.m405C.m10_nearClipDistance.asS32()),
+            unsigned(graphicEngineStatus.m405C.m14_farClipDistance.asS32()));
+    } else {
+        lagi::platform::logging::writef("[BattleEnvironmentLight] map=%d record=%08X rejected=missing-grid\n",map,unsigned(lightRecord));
+    }]=])
 string(REPLACE "    pThis->m44_waveFreq = 0x6E5D4D;" "${water}" source_text "${source_text}")
 string(REPLACE "    pThis->m34 = 0;" [=[    auto& rows=pThis->m7C_lineScrollParams;
     if (!rows.m0_buffer) return;
