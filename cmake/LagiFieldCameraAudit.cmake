@@ -37,7 +37,9 @@ function(lagi_adapt_camera_audit input_text output_var)
         startCutsceneCameraTracking(&r14->m78->m3C, r7);]=])
  set(path [=[    if (r11.size() == 0)
         return;
+
     copyCameraWaypoints(r11, *r14->m8C);
+
     if (r7 == NULL)
         return;]=])
  set(path_new [=[    if (r11.size() == 0) {
