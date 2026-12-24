@@ -64,6 +64,7 @@ struct Formation : s_workAreaTemplateWithArgAndBase<Formation,sFormationTaskBase
     bool diving=false;
     int loop=0, lastTurn=0;
     bool flankArmed=false;
+    lagi::a7::SkimmerTurns skimmers{};
     int slots[2]{};
     int safe=0, danger=0;
     int interval=0;
@@ -172,7 +173,10 @@ void attackStep(Actor* a) {
             lagi::platform::logging::writef("[A7Combat] impact npc=%d power=%d\n",a->slot,a->power);
         }
     }
-    if (++a->frame>(charge?32:16+a->trail.m4_numLaserNodes)) a->frame=0;
+    if (++a->frame>(charge?32:16+a->trail.m4_numLaserNodes)) {
+        a->frame=0;
+        if(a->slot==swarm.slot)initAnimation(&a->models.front(),a->m0_fileBundle->getAnimation(swarm.animation));
+    }
 }
 // STK02 0605B270..B350. The particle task retains the quad list,
 // so its storage must survive the actor and subsequent battles.
@@ -230,6 +234,8 @@ void update(Actor* a) {
         const int old=a->depth;
         a->depth=lagi::a7::depth(old,f.diving && a->number==f.diveIndex);
         a->position.m4_Y+=fixedPoint::fromS32(a->depth);
+        if(a->depth==lagi::a7::diveBottom && old!=a->depth)
+            lagi::platform::logging::writef("[A7Mesh] actor=%d depth=%d model=0C\n",a->number,a->depth);
         const bool crossing=(old==0)!=(a->depth==0);
         if (crossing || (a->depth==0 && ((f.age+a->index)%4)==0))
             splash(a,crossing);
@@ -264,7 +270,7 @@ bool spawn(Formation* f, Group group, int i, int variant, int index) {
     if (!a->meter) { lagiRetireBattleEnemyModelTargets(a,a->flags,a->models,nullptr); a->getTask()->markFinished(); return false; }
     a->surfaceModel=a->models.front().mC_modelIndexOffset;
     if(group.slot==swarm.slot)
-        a->wake=a->m0_fileBundle->get3DModel(0x25e4);
+        a->wake=a->m0_fileBundle->get3DModel(0x60);
     a->number=index;
     a->targets.hitboxValues=lagi::a7::weights(group.slot,variant);
     a->slot=group.slot;
@@ -294,6 +300,8 @@ void finish(Formation* f) {
     for (int& slot:f->slots) if (slot) {decreaseNPCRefCount(slot);slot=0;}
 }
 void launch(Actor* a,lagi::a7::Move move) {
+    if(a->slot==swarm.slot)
+        initAnimation(&a->models.front(),a->m0_fileBundle->getAnimation(0xa0));
     if(move!=lagi::a7::Sphere) {
         fire(a);
         return;
@@ -323,7 +331,10 @@ void prepare(Formation* f,int q) {
     const int slot=f->slots[0];
     const bool mixed=f->slots[1]!=0;
     const int pattern=readSaturnS8(g_BTL_A7->getSaturnPtr(0x060a9fb4+f->pattern));
-    f->action=plan(slot,mixed,live,f->turn++,q,f->next,f->primed,pattern);
+    f->action=slot==wing.slot ? f->skimmers.step(live,f->next,q)
+        : plan(slot,mixed,live,f->turn,q,f->next,f->primed,pattern);
+    ++f->turn;
+    if(f->action.name==Wait)return;
     auto& action=f->action;
     // 06058B84..C14 arms evasion on a flank before ordering
     // movement. A queued turn must not force another immediate shift.
@@ -359,7 +370,7 @@ void prepare(Formation* f,int q) {
         else if(mixed || slot==wing.slot)
             a->goal.m0_X=-a->goal.m0_X;
     }
-    f->diveIndex=action.name==Ray && f->alive>1 ? first : -1;
+    f->diveIndex=action.name==Dive ? liveIndex(live,f->next) : -1;
     lagi::platform::logging::writef("[A7Clock] age=%d since=%d interval=%d\n",
         f->age,f->age-f->lastTurn,f->interval);
     f->lastTurn=f->age;
@@ -373,7 +384,7 @@ void sequence(Formation* f) {
     const int t=++f->m20;
     if(t==1 && f->diveIndex>=0)playSystemSoundEffect(0x6b);
     f->diving=f->diveIndex>=0 && t<=22 && f->alive>1;
-    const int delay=f->diveIndex>=0?46:8;
+    const int delay=f->action.name==Ray?16:8;
     if(t>=delay && (t-delay)%5==0) {
         const int i=liveIndex(f->action.shooters,0);
         if(i>=0) {
@@ -381,7 +392,8 @@ void sequence(Formation* f) {
             if(f->actors[i]->meter)launch(f->actors[i],f->action.name);
         }
     }
-    const int duration=f->action.name==Sphere?90:f->action.name==Ray?75:
+    const int duration=f->action.name==Dive?46:
+        f->action.name==Sphere?90:f->action.name==Ray?75:
         f->action.name==Evade?120:50;
     if(t<duration || f->action.shooters)return;
     for(auto* a:f->actors)if(a && a->meter && a->frame)return;
@@ -460,6 +472,10 @@ void tick(Formation* f) {
             e->m3CC->m8=0;
             e->m3CC->m0=0;
             prepare(f,q);
+            if(f->action.name==lagi::a7::Wait) {
+                lagi::platform::logging::writef("[A7Clock] front hold=%u\n",f->skimmers.front);
+                break;
+            }
             if(f->action.shift) {
                 battleEngine_initiateEnemyMoveDragon(f->action.shift,f->slots[0]==tower.slot?24:30);
                 f->m28_state=6;
@@ -472,7 +488,7 @@ void tick(Formation* f) {
         break;
     case 4:
         if(e->m188_flags.m2000) {
-            battleEngine_displayAttackName(f->action.name,30,0);
+            if(f->action.name>=0)battleEngine_displayAttackName(f->action.name,30,0);
             lagi::platform::logging::writef("[A7Combat] turn npc=%d quadrant=%d\n",f->slots[0],q);
             f->m28_state=5;
         }

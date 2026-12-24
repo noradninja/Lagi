@@ -30,10 +30,36 @@ constexpr int liveIndex(unsigned mask,unsigned first) {
 }
 
 // Values are overlay text IDs. Turn ordering is provisional.
-enum Move { Laser=2, Storm=3, Evade=4, Shield=5, Poor=6, Ray=9, Sphere=10,
+enum Move { Wait=-2, Dive=-1, Laser=2, Storm=3, Evade=4, Shield=5, Poor=6, Ray=9, Sphere=10,
     Slash=13, Beam=16, Provoke=17, PairLaser=19, PairStorm=20, PairEvade=21,
     PairRay=22, Stream=23, PairPoor=25 };
 struct Action {Move name; unsigned shooters; int shift=0;};
+// 0605A00E..A0D6 keeps separate front and flank counters. A prepared
+// rear attack is resolved before the next quadrant decision (0605A15A).
+struct SkimmerTurns {
+    unsigned front=0;
+    bool flank=false, ready=false;
+    constexpr Action step(unsigned actors,unsigned cursor,int q) {
+        const int first=liveIndex(actors,cursor);
+        if(first<0)return {Wait,0};
+        const unsigned one=1u<<first;
+        if(ready) {
+            ready=false;
+            return {Ray,one};
+        }
+        if(q==0) {
+            if(++front<=5)return {Wait,0};
+            front=0;
+        } else if(q==1 || q==3) {
+            flank=!flank;
+            if(flank)return {Sphere,actors};
+        }
+        // The final survivor can fire without leaving an empty target list.
+        if(actors==one)return {Ray,one};
+        ready=true;
+        return {Dive,0};
+    }
+};
 constexpr Action plan(int slot,bool mixed,unsigned live,unsigned turn,int q,
                       unsigned cursor,bool primed,int pattern) {
     if(!live)return {Poor,0};
@@ -54,7 +80,7 @@ constexpr Action plan(int slot,bool mixed,unsigned live,unsigned turn,int q,
         if(!q && turn%6==5)return {Provoke,0};
         return {Provoke,0,pattern==0?1:pattern==1?2:3};
     }
-    if(slot==18)return turn%2?Action{Sphere,live}:Action{Ray,one};
+    // Standalone skimmers are handled by SkimmerTurns before this dispatch.
     if(side)return live&1?Action{Evade,0,side}:Action{Poor,0};
     if(q==2)return {Shield,0};
     return turn%2 && (live&1)?Action{Storm,live}:Action{Laser,one};

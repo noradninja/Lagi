@@ -70,3 +70,32 @@ for address, count in [(0x60aa4c0, 8), (0x60aa5a0, 14), (0x60aa728, 16)]:
     assert read('I', address + 28*(count-1)) == (0x01011001,)
     assert all(read('B', address + 28*i) == (0,) for i in range(count-1))
 print('Verified surface offsets, movement pattern and sphere, flash and wake frames.')
+
+# Mesh and movement data for the A7 return pass.
+swarm = disc.read('STK01.MCB')
+wing = disc.read('STK02.MCB')
+shell, = read('I', 0x60, swarm)
+assert read('I', read('I', 12, swarm)[0], swarm) == (shell,)
+assert read('H', shell+24, swarm)[0] & 0x100
+assert read('HH', read('I', 0xa0, swarm)[0]+2, swarm) == (9,45)
+node, = read('I', 12, wing)
+todo, seen = [node], set()
+while todo:
+    node = todo.pop()
+    assert node not in seen
+    seen.add(node)
+    model, child, sibling = read('3I', node, wing)
+    if model:
+        assert read('H', model+24, wing)[0] & 0x100
+    todo.extend(x for x in (child, sibling) if x)
+assert len(seen) == 8
+field = disc.read('FLD_A7.PRG')
+for offset, durations in [(0x81258,(80,90,100,90,90,0)),(0x81330,(80,90,100,90,90,150,0))]:
+    assert tuple(read('I',offset-0x54000+36*i,field)[0] for i in range(len(durations))) == durations
+for bank, sounds in [(11,(0x70,0x75)),(12,(0x69,0x6c,0x6a,0x6b))]:
+    ptr, _, count = read('IHH',0x152dc+bank*16,common)
+    for sound in sounds:
+        assert 0 <= sound-100 < count
+        route=read('4B',ptr-0x200000+4*(sound-100),common)
+        assert route[0]==3 and route[3]<8
+print('Verified STK mesh records, attack clip, field tracking paths and audio routes.')
