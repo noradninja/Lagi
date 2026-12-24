@@ -26,6 +26,8 @@
 #include "commonOverlay.h"
 #include "town/town.h"
 #include "audio/systemSounds.h"
+#include "audio/soundDriver.h"
+#include "3dModels.h"
 #include "mainMenuDebugTasks.h"
 
 void battleEngine_UpdateSub1Sub0(s32);
@@ -60,6 +62,8 @@ struct Formation : s_workAreaTemplateWithArgAndBase<Formation,sFormationTaskBase
     int age=0;
     int diveIndex=-1;
     bool diving=false;
+    int loop=0, lastTurn=0;
+    bool flankArmed=false;
     int slots[2]{};
     int safe=0, danger=0;
     int interval=0;
@@ -73,6 +77,8 @@ struct Actor : s_workAreaTemplateWithCopy<Actor> {
     u32 flags=0;
     int slot=0, power=0, frame=0, index=0;
     int depth=0, number=0;
+    int surfaceModel=0;
+    sProcessed3dModel* wake=nullptr;
     sLaserData laser{};
     sHomingLaserTrailData trail{};
     sVec3_FP head{}, aim{};
@@ -91,11 +97,28 @@ void draw(Actor* a) {
     translateCurrentMatrix(&a->position);
     rotateCurrentMatrixYXZ(&a->rotation);
     for (auto& model:a->models) {
+        // STK02 has an authored third hierarchy with mesh PMOD. All
+        // three hierarchies share the eight-bone pose and hotpoint layout.
+        if(a->depth<0 && a->slot==wing.slot)model.mC_modelIndexOffset=0x0c;
         model.m18_drawFunction(&model);
+        model.mC_modelIndexOffset=a->surfaceModel;
         int i=0;
         for (auto& bone:model.m44_hotpointData)
             for (auto& point:bone)
                 if (i<model.m52_targetableCount) model.m58_targetablePositions[i++]=point;
+    }
+    if(a->wake && (a->formation->loop==0x6c || a->formation->action.shift)) {
+        // STK01 hierarchy 0C is the single mesh shell. Publish successive
+        // local offsets without modifying the attacker or its target pose.
+        for(int k=0;k<2;++k) {
+            const int phase=(a->formation->age+6*k)%12;
+            sVec3_FP offset{};
+            offset.m8_Z=-(phase+1)*0x1600;
+            pushCurrentMatrix();
+            translateCurrentMatrix(&offset);
+            addObjectToDrawList(a->wake);
+            popMatrix();
+        }
     }
     popMatrix();
     if (a->flags & 0x800000) {
@@ -120,7 +143,7 @@ void fire(Actor* a) {
         sHomingLaserTask_InitSub0(&a->trail,a,&a->head,
             resource->m4_vd1Allocation->m4_vdp1Memory,&a->laser);
     }
-    playSystemSoundEffect(0x67);
+    playSystemSoundEffect(a->slot==trio.slot?0x68:0x67);
     a->frame=1;
 }
 void attackStep(Actor* a) {
@@ -175,6 +198,17 @@ void update(Actor* a) {
         a->pending,a->light,a->meter->m31,a->position,a->models,a->targets},hooks);
     if (hit && a->health<=0) {
         lagiRetireBattleEnemyModelTargets(a,a->flags,a->models,nullptr);
+        // 06059430 / 0605AD50 use 0605EED8. Parent debris to the
+        // resource so its children and model live through the last kill.
+        auto* resource=dramAllocatorEnd[a->slot].mC_fileBundle;
+        if(resource && a->models.front().m12_numBones) {
+            createBoneDebris(resource,resource,&a->models.front(),&a->position,&a->rotation,
+                nullptr,nullptr,-44,0x1fffff,0,0,0,0x10000,0);
+            lagi::platform::logging::writef("[A7Death] actor=%d slot=%d bones=%d\n",
+                a->number,a->slot,int(a->models.front().m12_numBones));
+        }
+        if(a->slot==wing.slot && a->formation->factory==0x06059d14)splash(a,true);
+        a->frame=0;
         increaseStatsCount(8);
         playSystemSoundEffect(0x66);
         lagiBattleEnemyDefeated(a->meter);
@@ -228,6 +262,9 @@ bool spawn(Formation* f, Group group, int i, int variant, int index) {
     if (!lagiInitBattleEnemyModelTargets(a,index,a->models,a->targets,{})) return false;
     a->meter=createEnemyLifeMeterTask(&a->position,0,&a->health,type);
     if (!a->meter) { lagiRetireBattleEnemyModelTargets(a,a->flags,a->models,nullptr); a->getTask()->markFinished(); return false; }
+    a->surfaceModel=a->models.front().mC_modelIndexOffset;
+    if(group.slot==swarm.slot)
+        a->wake=a->m0_fileBundle->get3DModel(0x25e4);
     a->number=index;
     a->targets.hitboxValues=lagi::a7::weights(group.slot,variant);
     a->slot=group.slot;
@@ -248,7 +285,12 @@ bool spawn(Formation* f, Group group, int i, int variant, int index) {
         index,group.slot,type,int(a->health),int(a->models.front().m52_targetableCount));
     return true;
 }
+void silence(Formation* f) {
+    if(f->loop)playBattleSoundEffect(f->loop);
+    f->loop=0;
+}
 void finish(Formation* f) {
+    silence(f);
     for (int& slot:f->slots) if (slot) {decreaseNPCRefCount(slot);slot=0;}
 }
 void launch(Actor* a,lagi::a7::Move move) {
@@ -262,6 +304,7 @@ void launch(Actor* a,lagi::a7::Move move) {
     d.travel=30;
     d.lifetime=40;
     d.horizontalAcceleration=-44;
+    playSystemSoundEffect(0x6a);
     d.damage=10+(randomNumber()&3);
     const auto target=gBattleManager->m10_battleOverlay->m18_dragon->m8_position;
     if(!lagiLaunchBallisticQuad(a->position,target,d)) {
@@ -282,6 +325,16 @@ void prepare(Formation* f,int q) {
     const int pattern=readSaturnS8(g_BTL_A7->getSaturnPtr(0x060a9fb4+f->pattern));
     f->action=plan(slot,mixed,live,f->turn++,q,f->next,f->primed,pattern);
     auto& action=f->action;
+    // 06058B84..C14 arms evasion on a flank before ordering
+    // movement. A queued turn must not force another immediate shift.
+    if(slot==swarm.slot && !mixed && action.name==Evade) {
+        if(!f->flankArmed)action.shift=0;
+        f->flankArmed=!f->flankArmed;
+    } else f->flankArmed=false;
+    if(action.name==Evade && !action.shift) {
+        f->loop=0x6c;
+        playPCM(f,f->loop);
+    }
     const int first=liveIndex(action.shooters,f->next);
     if(first>=0)f->next=first+1;
     if(slot==tower.slot) {
@@ -307,6 +360,9 @@ void prepare(Formation* f,int q) {
             a->goal.m0_X=-a->goal.m0_X;
     }
     f->diveIndex=action.name==Ray && f->alive>1 ? first : -1;
+    lagi::platform::logging::writef("[A7Clock] age=%d since=%d interval=%d\n",
+        f->age,f->age-f->lastTurn,f->interval);
+    f->lastTurn=f->age;
     lagi::platform::logging::writef("[A7Action] factory=%08X attack=%d quadrant=%d live=%02x shots=%02x dive=%d shift=%d\n",
         f->factory,int(action.name),q,live,action.shooters,f->diveIndex,action.shift);
 }
@@ -315,6 +371,7 @@ void sequence(Formation* f) {
     using namespace lagi::a7;
     auto* e=engine();
     const int t=++f->m20;
+    if(t==1 && f->diveIndex>=0)playSystemSoundEffect(0x6b);
     f->diving=f->diveIndex>=0 && t<=22 && f->alive>1;
     const int delay=f->diveIndex>=0?46:8;
     if(t>=delay && (t-delay)%5==0) {
@@ -324,7 +381,8 @@ void sequence(Formation* f) {
             if(f->actors[i]->meter)launch(f->actors[i],f->action.name);
         }
     }
-    const int duration=f->action.name==Sphere?90:f->action.name==Ray?75:50;
+    const int duration=f->action.name==Sphere?90:f->action.name==Ray?75:
+        f->action.name==Evade?120:50;
     if(t<duration || f->action.shooters)return;
     for(auto* a:f->actors)if(a && a->meter && a->frame)return;
     battleEngine_restoreCameraAfterEnemyAttack();
@@ -334,6 +392,7 @@ void sequence(Formation* f) {
     }
     battleEngine_FlagQuadrantBitForAttack(0);
     e->m188_flags.m100_attackAnimationFinished=1;
+    silence(f);
     f->m20=0;
     f->m28_state=3;
 }
@@ -348,6 +407,7 @@ void tick(Formation* f) {
         return;
     }
     if (!f->alive) {
+        silence(f);
         e->m3CC->m8=0;
         e->m3CC->m0=e->m3CC->m2=e->m3CC->m4=0;
         if (++f->m26_counter2>75) f->getTask()->markFinished();
@@ -360,6 +420,15 @@ void tick(Formation* f) {
             lagi::platform::logging::writef("[A7Targets] actor=%d q=%d factor=%d y=%d\n",
                 a->number,q,int(a->targets.hitboxValues[q]),a->position.m4_Y.asS32());
     }
+    auto* clock=e->m3CC;
+    // Native intro writes the interval and zeroes the clock after the
+    // message. Do not charge the next attack inside our own camera/shift.
+    if(f->m28_state!=3) {
+        clock->m0=clock->m8=0;
+        clock->m2=0;
+    } else {
+        clock->m2=f->interval;
+    }
     switch (f->m28_state) {
     case 0:
         if (battleEngine_isBattleIntroFinished()) {
@@ -370,13 +439,17 @@ void tick(Formation* f) {
         break;
     case 1:
         if (e->m188_flags.m2000) {
-            battleEngine_displayAttackName(f->intro,60,0);
+            f->loop=f->slots[0]==swarm.slot?0x6c:f->slots[0]==wing.slot?0x69:0;
+            if(f->loop)playPCM(f,f->loop);
+            lagi::platform::logging::writef("[A7Intro] label=%d sound=%d\n",f->intro,f->loop);
+            battleEngine_displayAttackName(f->intro,f->loop?90:60,0);
             battleEngine_restoreCameraAfterEnemyAttack();
             f->m28_state=2;
         }
         break;
     case 2:
-        if (++f->m20>60) {
+        if (++f->m20>(f->loop?90:60)) {
+            silence(f);
             f->m20=0;
             e->m188_flags.m100_attackAnimationFinished=1;
             f->m28_state=3;
@@ -408,7 +481,10 @@ void tick(Formation* f) {
         sequence(f);
         break;
     case 6:
-        if(!e->m188_flags.m400000)f->m28_state=3;
+        if(!e->m188_flags.m400000) {
+            f->action.shift=0;
+            f->m28_state=3;
+        }
         break;
     }
 }
@@ -451,6 +527,6 @@ void lagiA7Formation(s_workAreaCopy* parent,unsigned factory) {
     }
     battleEngine_FlagQuadrantBitForSafety(f->safe);
     battleEngine_FlagQuadrantBitForDanger(f->danger);
-    engine()->m3CC->m2=f->interval;
+    engine()->m3CC->m2=0;
     lagi::platform::logging::writef("[A7Combat] factory=%08X alive=%d failed=%d\n",factory,f->alive,int(f->failed));
 }
