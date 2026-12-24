@@ -61,6 +61,13 @@ namespace lagi::azel_bridge {
 #define LAGI_BRIDGE_OPTIMIZATION_TEXT "0"
 #endif
 static std::uint32_t g_submissionCount = 0;
+static std::uint32_t g_submissionAuditId=0;
+std::uint32_t set_submission_audit_id(std::uint32_t id)
+{
+    const auto previous=g_submissionAuditId;
+    g_submissionAuditId=id;
+    return previous;
+}
 static std::uint32_t g_modelCacheMisses = 0;
 static std::uint32_t g_publishedModelCacheMisses = 0;
 static std::uint32_t g_explicitStaticContextsSet = 0;
@@ -285,6 +292,7 @@ void retire_native_model(sProcessed3dModel* model)
 
 void begin_frame(bool forceDynamicSubmissions)
 {
+    g_submissionAuditId=0;
 #if LAGI_BATTLE_MATRIX_TRACE
     g_battleMatrixCount=g_battleMatrixMissing=g_battleMatrixOverflow=0;
     g_battleMatrixScope=false;
@@ -1305,6 +1313,18 @@ static void record_submission(sProcessed3dModel* model, bool billboard,
     submission.model = model;
     submission.modelGeneration = cached ? cached->generation : 0;
     submission.adaptedModelIndex = adaptedIndex;
+    submission.submissionAuditId=g_submissionAuditId;
+    if (g_submissionAuditId) {
+        unsigned mesh=0, polygons=0;
+        if(cached) {
+            polygons=unsigned(cached->value.polygons.size());
+            for(const auto& polygon:cached->value.polygons)
+                mesh+=bool(polygon.cmdPmod&0x0100u);
+        }
+        lagi::platform::logging::writef("[NativeEffectSubmit] id=%u model=%p generation=%llu accepted=%u polygons=%u mesh=%u\n",
+            unsigned(g_submissionAuditId),static_cast<void*>(model),
+            static_cast<unsigned long long>(submission.modelGeneration),unsigned(cached!=nullptr),polygons,mesh);
+    }
     submission.state = g_lastState;
     submission.nativeTownShadow=nativeTownShadow;
     submission.nativeTownShadowOffset=nativeTownShadow?nativeTownShadowOffset:0;

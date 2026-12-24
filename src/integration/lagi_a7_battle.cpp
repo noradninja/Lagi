@@ -1,6 +1,7 @@
 #include "lagi/lagi_azel_upstream_prelude.h"
 #include "lagi/native_battle_models.h"
 #include "lagi/a7_encounters.h"
+#include "lagi/lagi_render_bridge.h"
 #include "battle/particleEffect.h"
 #include "lagi/native_task_disposal.h"
 #include "lagi/platform.h"
@@ -79,6 +80,8 @@ struct Actor : s_workAreaTemplateWithCopy<Actor> {
     int slot=0, power=0, frame=0, index=0;
     int depth=0, number=0;
     int surfaceModel=0;
+    // Diagnostics describe existing adapter decisions; never drive them.
+    int auditVisual=-1, auditVisualAge=0;
     sProcessed3dModel* wake=nullptr;
     sLaserData laser{};
     sHomingLaserTrailData trail{};
@@ -93,6 +96,20 @@ auto* engine() { return gBattleManager->m10_battleOverlay->m4_battleEngine; }
 void draw(Actor* a) {
     if (!a->meter) return;
     if (a->frame && a->slot!=12) sHomingLaserTask_DrawSub1(&a->trail);
+    const bool auditUnderwater=a->depth<0 && a->slot==wing.slot;
+    const bool auditWake=a->wake && (a->formation->loop==0x6c || a->formation->action.shift);
+    const int auditVisual=int(auditUnderwater)+2*int(auditWake);
+    static std::uint32_t nextAuditId=0;
+    std::uint32_t auditId=0;
+    if((a->wake || a->slot==wing.slot) && auditVisual!=a->auditVisual && nextAuditId<256) {
+        auditId=++nextAuditId;
+        lagi::platform::logging::writef("[A7VisualAudit] id=%u actor=%p formation=%p number=%d age=%d previous=%d current=%d previousTicks=%d depth=%d loop=%d\n",
+            unsigned(auditId),static_cast<void*>(a),static_cast<void*>(a->formation),a->number,a->formation->age,
+            a->auditVisual,auditVisual,a->formation->age-a->auditVisualAge,a->depth,a->formation->loop);
+        a->auditVisual=auditVisual;
+        a->auditVisualAge=a->formation->age;
+    }
+    const auto previousAudit=lagi::azel_bridge::set_submission_audit_id(auditId);
     if (a->flags & 0x800000) setupConditionalLightColor(a->light);
     pushCurrentMatrix();
     translateCurrentMatrix(&a->position);
@@ -122,6 +139,7 @@ void draw(Actor* a) {
         }
     }
     popMatrix();
+    lagi::azel_bridge::set_submission_audit_id(previousAudit);
     if (a->flags & 0x800000) {
         a->flags &= ~0x800000u;
         clearLightColor();
@@ -201,6 +219,10 @@ void update(Actor* a) {
     const bool hit=lagiUpdateBattleEnemyModelDamage({a,a->flags,a->health,a->targets.healthFloor,
         a->pending,a->light,a->meter->m31,a->position,a->models,a->targets},hooks);
     if (hit && a->health<=0) {
+        if(a->auditVisual>=0)
+            lagi::platform::logging::writef("[A7VisualAudit] stage=defeat actor=%p formation=%p number=%d age=%d previous=%d previousTicks=%d\n",
+                static_cast<void*>(a),static_cast<void*>(a->formation),a->number,a->formation->age,
+                a->auditVisual,a->formation->age-a->auditVisualAge);
         lagiRetireBattleEnemyModelTargets(a,a->flags,a->models,nullptr);
         // 06059430 / 0605AD50 use 0605EED8. Parent debris to the
         // resource so its children and model live through the last kill.
