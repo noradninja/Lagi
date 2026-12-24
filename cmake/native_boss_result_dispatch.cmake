@@ -65,7 +65,17 @@ function(lagi_adapt_boss_result_dispatch input_text output_var)
   set(audit_level_new [=[            battleResultScreen_checkLevelUp(pThis);
             lagi::platform::logging::writef("[BattleXPLevel] result=%p old=%u new=%u gained=%d xp=%u\n",
                 static_cast<void*>(pThis), unsigned(pThis->m73_oldLevel)+1,
-                unsigned(mainGameState.gameStats.m0_level)+1, int(pThis->m74), unsigned(mainGameState.gameStats.m20_XP));]=])
+                unsigned(mainGameState.gameStats.m0_level)+1, int(pThis->m74), unsigned(mainGameState.gameStats.m20_XP));
+            {
+                const unsigned level=mainGameState.gameStats.m0_level;
+                const unsigned previous=pThis->m73_oldLevel;
+                for(unsigned row=previous+1;row<=level && row<=98;++row)
+                    lagi::platform::logging::writef("[BattleXPThreshold] result=%p stage=crossed level=%u xp=%u\n",
+                        static_cast<void*>(pThis),row+1,unsigned(readSaturnU32(lagiGrowthRow(row))));
+                if(level<98)
+                    lagi::platform::logging::writef("[BattleXPThreshold] result=%p stage=next level=%u xp=%u\n",
+                        static_cast<void*>(pThis),level+2,unsigned(readSaturnU32(lagiGrowthRow(level+1))));
+            }]=])
   set(audit_growth [=[                lagiApplyBattleGrowth(pThis);]=])
   set(audit_growth_new [=[                lagiApplyBattleGrowth(pThis);
                 for (unsigned i=1;i<5;++i)
