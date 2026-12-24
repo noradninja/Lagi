@@ -121,7 +121,6 @@ static void trace_dragon_palette_boundary()
     for(unsigned i=0;i<size;++i) {hash^=bytes[i];hash*=16777619u;}
     if(refresh) {
         refresh=false;
-        lagi::platform::renderer::invalidate_vdp1_texture_range(start,size);
         lagi::platform::logging::writef("[BattlePalette] field resume level=%u hash=%08X range=%05X+%u\n",
             level,hash,start,unsigned(size));
     }
