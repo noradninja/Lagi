@@ -1178,6 +1178,10 @@ function(lagi_prepare_upstream_azel_source relative_path out_var)
 
  file(READ "${input_path}" source_text)
  set(original_text "${source_text}")
+ if(relative_path STREQUAL "LCS.cpp" OR relative_path STREQUAL "field/fieldModelRender.cpp")
+  include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/LagiFieldCallbackBoundary.cmake")
+  lagi_adapt_field_callback_boundary("${relative_path}" "${source_text}" source_text)
+ endif()
  if(LAGI_BATTLE_HUD_EXTENSIONS AND LAGI_BATTLE_NATIVE_BUILD AND
     (relative_path STREQUAL "battle/battleHud.cpp" OR relative_path STREQUAL "battle/battleCommandMenu.cpp"))
   lagi_tag_battle_hud_extension("${relative_path}" "${source_text}" source_text)

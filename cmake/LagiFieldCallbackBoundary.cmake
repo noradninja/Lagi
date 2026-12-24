@@ -1,0 +1,66 @@
+# Block unresolved guest callback addresses before target publication and again
+# before consuming an active target. Do not clear the original callback or
+# report an interaction as successful, grant rewards, or synthesize a handler.
+function(lagi_adapt_field_callback_boundary relative_path input_text output_var)
+ set(src "${input_text}")
+ if(relative_path STREQUAL "LCS.cpp")
+  set(register_old [=[    r4->m4_callback = r6;]=])
+  set(register_new [=[    r4->m4_callback = r6;
+    if (lagi::field_callback::unresolved_guest_callback(r6))
+        lagi::platform::logging::writef("[FieldCallbackBoundary] stage=register owner=lcs guest=%08X disposition=unavailable\n",
+            unsigned(reinterpret_cast<std::uintptr_t>(r6)));]=])
+  set(publish_old [=[    r14->m18_diableFlags &= ~4;
+    if (r14->m18_diableFlags & 1)]=])
+  set(publish_new [=[    r14->m18_diableFlags &= ~4;
+    if (lagi::field_callback::unresolved_guest_callback(r14->m4_callback))
+        return;
+    if (r14->m18_diableFlags & 1)]=])
+  set(dispatch_old [=[            sLCSTarget* r14 = r13->m8;
+            r14->m19 |= 2;]=])
+  set(dispatch_new [=[            sLCSTarget* r14 = r13->m8;
+            if (lagi::field_callback::unresolved_guest_callback(r14->m4_callback)) {
+                lagi::platform::logging::writef("[FieldCallbackBoundary] stage=dispatch guest=%08X disposition=rejected\n",
+                    unsigned(reinterpret_cast<std::uintptr_t>(r14->m4_callback)));
+                removeLCSTarget(r4, r13);
+                r13->m14 &= ~1;
+                r13 = r13->m4_next;
+                continue;
+            }
+            r14->m19 |= 2;]=])
+  set(sites register publish dispatch)
+ elseif(relative_path STREQUAL "field/fieldModelRender.cpp")
+  set(register_old [=[    pCtx->m4_initCallback = callback;]=])
+  set(register_new [=[    pCtx->m4_initCallback = callback;
+    if (lagi::field_callback::unresolved_guest_callback(callback)) {
+        static std::uintptr_t seen[64]{};
+        const auto guest=reinterpret_cast<std::uintptr_t>(callback);
+        for (auto& entry:seen) {
+            if(entry==guest) break;
+            if(!entry) {
+                entry=guest;
+                lagi::platform::logging::writef("[FieldCallbackBoundary] stage=register owner=model guest=%08X disposition=unavailable\n",unsigned(guest));
+                break;
+            }
+        }
+    }]=])
+  set(publish_old [=[    pCtx->m18_visibilityFlags &= ~4;
+
+    if ((pCtx->m18_visibilityFlags & 1) == 0)]=])
+  set(publish_new [=[    pCtx->m18_visibilityFlags &= ~4;
+
+    if (lagi::field_callback::unresolved_guest_callback(pCtx->m4_initCallback))
+        return;
+    if ((pCtx->m18_visibilityFlags & 1) == 0)]=])
+  set(sites register publish)
+ else()
+  message(FATAL_ERROR "Unexpected field callback source: ${relative_path}")
+ endif()
+ foreach(site IN LISTS sites)
+  string(FIND "${src}" "${${site}_old}" found)
+  if(found LESS 0)
+   message(FATAL_ERROR "Field callback ${relative_path}/${site} boundary changed")
+  endif()
+  string(REPLACE "${${site}_old}" "${${site}_new}" src "${src}")
+ endforeach()
+ set(${output_var} "#include \"lagi/field_callback_boundary.h\"\n#include \"lagi/platform.h\"\n${src}" PARENT_SCOPE)
+endfunction()
