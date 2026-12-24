@@ -42,5 +42,42 @@ function(lagi_adapt_boss_result_dispatch input_text output_var)
                 PDS_Log("[GarilGrowth] result handoff rejected; retaining result task\n");
                 pThis->m4 = 0x5A;
             }]=] source "${source}")
-  set(${output_var} "#include \"lagi/native_boss_result_dispatch.h\"\n${source}" PARENT_SCOPE)
+  # Capture the committed game-state mutations at their existing boundary.
+  set(audit_begin [=[        if (mainGameState.gameStats.m1_dragonLevel == 8)]=])
+  set(audit_begin_new [=[        {
+        const auto auditBaseXP = pBattleEngine->m474_XPReceivedFromBattle;
+        const auto auditXPBefore = mainGameState.gameStats.m20_XP;
+        const auto auditDyneBefore = mainGameState.gameStats.m38_dyne;
+        if (mainGameState.gameStats.m1_dragonLevel == 8)]=])
+  set(audit_end [=[        battleResultScreen_updateSub5(pBattleEngine->m474_XPReceivedFromBattle);]=])
+  set(audit_end_new [=[        battleResultScreen_updateSub5(pBattleEngine->m474_XPReceivedFromBattle);
+        const auto& auditStats = mainGameState.gameStats;
+        lagi::platform::logging::writef("[BattleXPResult] engine=%p result=%p rank=%d dragon=%u base=%d rated=%d xpBefore=%u xpAfter=%u dyneGrant=%d dyneBefore=%u dyneAfter=%u level=%u\n",
+            static_cast<void*>(pBattleEngine), static_cast<void*>(pThis), int(pThis->m80_battleRating),
+            unsigned(auditStats.m1_dragonLevel), int(auditBaseXP), int(pBattleEngine->m474_XPReceivedFromBattle),
+            unsigned(auditXPBefore), unsigned(auditStats.m20_XP), int(pBattleEngine->m478_dyneReceivedFromBattle),
+            unsigned(auditDyneBefore), unsigned(auditStats.m38_dyne), unsigned(auditStats.m0_level)+1);
+        for (unsigned i=1;i<5;++i)
+            lagi::platform::logging::writef("[BattleXPProficiency] result=%p stage=award axis=%u level=%u xp=%u\n",
+                static_cast<void*>(pThis), i, unsigned(auditStats.m4_growthLevels[i])+1, unsigned(auditStats.m80_growthXP[i]));
+        }]=])
+  set(audit_level [=[            battleResultScreen_checkLevelUp(pThis);]=])
+  set(audit_level_new [=[            battleResultScreen_checkLevelUp(pThis);
+            lagi::platform::logging::writef("[BattleXPLevel] result=%p old=%u new=%u gained=%d xp=%u\n",
+                static_cast<void*>(pThis), unsigned(pThis->m73_oldLevel)+1,
+                unsigned(mainGameState.gameStats.m0_level)+1, int(pThis->m74), unsigned(mainGameState.gameStats.m20_XP));]=])
+  set(audit_growth [=[                lagiApplyBattleGrowth(pThis);]=])
+  set(audit_growth_new [=[                lagiApplyBattleGrowth(pThis);
+                for (unsigned i=1;i<5;++i)
+                    lagi::platform::logging::writef("[BattleXPProficiency] result=%p stage=level axis=%u old=%u level=%u xp=%u\n",
+                        static_cast<void*>(pThis), i, unsigned(pThis->m75_oldGrowthLevels[i])+1,
+                        unsigned(mainGameState.gameStats.m4_growthLevels[i])+1, unsigned(mainGameState.gameStats.m80_growthXP[i]));]=])
+  foreach(site audit_begin audit_end audit_level audit_growth)
+    string(FIND "${source}" "${${site}}" found)
+    if(found LESS 0)
+      message(FATAL_ERROR "Battle progression audit ${site} boundary changed")
+    endif()
+    string(REPLACE "${${site}}" "${${site}_new}" source "${source}")
+  endforeach()
+  set(${output_var} "#include \"lagi/platform.h\"\n#include \"lagi/native_boss_result_dispatch.h\"\n${source}" PARENT_SCOPE)
 endfunction()
