@@ -2,6 +2,7 @@
 #include "lagi/native_battle_models.h"
 #include "lagi/a7_encounters.h"
 #include "lagi/lagi_render_bridge.h"
+#include "lagi/particle_audit.h"
 #include "battle/particleEffect.h"
 #include "lagi/native_task_disposal.h"
 #include "lagi/platform.h"
@@ -82,6 +83,7 @@ struct Actor : s_workAreaTemplateWithCopy<Actor> {
     int surfaceModel=0;
     // Diagnostics describe existing adapter decisions; never drive them.
     int auditVisual=-1, auditVisualAge=0;
+    bool auditSurfaceSplash=false;
     sProcessed3dModel* wake=nullptr;
     sLaserData laser{};
     sHomingLaserTrailData trail{};
@@ -205,7 +207,17 @@ void splash(Actor* a, bool crossing) {
     if (spray.empty()) return;
     auto pos=a->position;
     pos.m4_Y=0x5666;
+    static std::uint32_t nextParticleId=0;
+    std::uint32_t id=0;
+    if((crossing || !a->auditSurfaceSplash) && nextParticleId<128) {
+        id=++nextParticleId;
+        if(!crossing) a->auditSurfaceSplash=true;
+        lagi::platform::logging::writef("[A7SplashAudit] id=%u actor=%p age=%d crossing=%u depth=%d\n",
+            unsigned(id),static_cast<void*>(a),a->formation->age,unsigned(crossing),a->depth);
+    }
+    const auto oldId=lagi::audit::set_particle_id(id);
     createParticleEffect(owner,&spray,&pos,nullptr,nullptr,crossing?0x60000:0x18000,nullptr,0);
+    lagi::audit::set_particle_id(oldId);
 }
 void update(Actor* a) {
     if (!a->meter) return;
