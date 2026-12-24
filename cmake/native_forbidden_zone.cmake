@@ -1,17 +1,18 @@
 # Instrument the generated overlay only. Keep Azel's native fallback behavior.
 set(source_text "#include \"lagi/platform.h\"\n${source_text}")
 if(relative_path STREQUAL "field/field_a7/a7_skyTransporterSegment.cpp")
-  # The only consumer is still a stub. Avoid walking raw overlay memory
-  # looking for a sentinel and writing into the field's fixed-size pad.
-  string(FIND "${source_text}" "Unimplemented(); // complex cutscene task creation" stub)
-  set(copy [=[loadCameraWaypointsWithYOffset(pWaypointSrc, pDst, yOffset);]=])
-  string(FIND "${source_text}" "${copy}" pos)
-  if(stub LESS 0 OR pos LESS 0)
-    message(FATAL_ERROR "Re-audit A7 transporter camera and waypoint storage")
+  # 0605C898 uses 060265FA, integer distance / speed in frames.
+  set(old "pThis->m2C_counter = FP_Div(0x2F68, len).m_value;")
+  string(FIND "${source_text}" "${old}" counter)
+  string(FIND "${source_text}" "// 060658c6 - copy" first)
+  string(FIND "${source_text}" "    if (pFieldData->m278 == 0)" last)
+  if(counter LESS 0 OR first LESS 0 OR last LESS_EQUAL first)
+    message(FATAL_ERROR "Re-audit A7 transporter camera and motion")
   endif()
-  string(REPLACE "${copy}"
-    [=[lagi::platform::logging::writef("[ForbiddenZone] unsupported transporter camera counter=%d\n", int(counter));]=]
-    source_text "${source_text}")
+  string(SUBSTRING "${source_text}" 0 ${first} prefix)
+  string(SUBSTRING "${source_text}" ${last} -1 suffix)
+  set(source_text "${prefix}\n#include \"lagi_a7_transport.inc\"\n${suffix}")
+  string(REPLACE "${old}" "pThis->m2C_counter = len.asS32() / 0x2F68;" source_text "${source_text}")
   return()
 endif()
 
