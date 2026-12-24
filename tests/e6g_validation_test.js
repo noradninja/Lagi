@@ -1,0 +1,13 @@
+const fs=require("fs"),assert=require("assert"),vm=require("vm");
+const html=fs.readFileSync("docs/Lagi_E6G_validation.html","utf8");
+const script=html.match(/<script>([\s\S]*?)<\/script>/)[1];
+const fn=script.slice(script.indexOf("function summarize"),script.indexOf("const el="));
+const ctx={};vm.createContext(ctx);vm.runInContext(fn,ctx);
+assert(ctx.summarize("").includes("Initialized maps: NONE"));
+const r=ctx.summarize("[BattleEnvironmentLight] map=0 record=060A9EA0 rgb=606060\n[BattleEnvironmentLight] map=2 record=060A8EC4 rejected=missing-grid\n[FieldCallbackBoundary] stage=register owner=model guest=06055B74 disposition=unavailable");
+assert(r.includes("map 0 RGB 606060"));
+assert(r.includes("Missing-grid rejections: 1"));
+assert(r.includes("Guest addresses: 06055B74"));
+assert(r.includes("Dispatch rejections: 0"));
+assert(r.includes("No marker = not observed"));
+console.log("PASS: offline validation log parser");
