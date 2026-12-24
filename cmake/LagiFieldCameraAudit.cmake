@@ -27,14 +27,32 @@ function(lagi_adapt_camera_audit input_text output_var)
  set(request_new [=[    lagi::platform::logging::writef("[FieldCamera] stage=request keys=%u target=%p tracking=%p existing=%p storage=%p\n",
         unsigned(r11.size()), static_cast<void*>(r7), static_cast<void*>(r14->m78),
         static_cast<void*>(r14->m48_cutsceneTask), static_cast<void*>(r14->m8C));
-    if (!r7 || (!r14->m78 && (r11.empty() || !r14->m8C))) {
-        lagi::platform::logging::writef("[FieldCamera] stage=rejected reason=missing-input\n");
-        return;
-    }
     r14->m80 = r4;]=])
  set(reuse [=[        startCutsceneCameraTracking(&r14->m78->m3C, r7);]=])
- set(reuse_new [=[        lagi::platform::logging::writef("[FieldCamera] stage=reuse task=%p\n", static_cast<void*>(r14->m78));
+ set(reuse_new [=[        if(!r7) {
+            lagi::platform::logging::writef("[FieldCamera] stage=rejected reason=missing-reuse-target\n");
+            return;
+        }
+        lagi::platform::logging::writef("[FieldCamera] stage=reuse task=%p\n", static_cast<void*>(r14->m78));
         startCutsceneCameraTracking(&r14->m78->m3C, r7);]=])
+ set(path [=[    if (r11.size() == 0)
+        return;
+    copyCameraWaypoints(r11, *r14->m8C);
+    if (r7 == NULL)
+        return;]=])
+ set(path_new [=[    if (r11.size() == 0) {
+        lagi::platform::logging::writef("[FieldCamera] stage=rejected reason=empty-path\n");
+        return;
+    }
+    if (!r14->m8C) {
+        lagi::platform::logging::writef("[FieldCamera] stage=rejected reason=missing-storage\n");
+        return;
+    }
+    copyCameraWaypoints(r11, *r14->m8C);
+    if (r7 == NULL) {
+        lagi::platform::logging::writef("[FieldCamera] stage=rejected reason=missing-target\n");
+        return;
+    }]=])
  set(create [=[    s_cutsceneTask3* pNewTask = createSiblingTask<s_cutsceneTask3>(r4);]=])
  set(create_new [=[    s_cutsceneTask3* pNewTask = createSiblingTask<s_cutsceneTask3>(r4);
     if (!pNewTask) {
@@ -43,7 +61,7 @@ function(lagi_adapt_camera_audit input_text output_var)
     }
     lagi::platform::logging::writef("[FieldCamera] task=%p stage=create keys=%u\n",
         static_cast<void*>(pNewTask), unsigned(r11.size()));]=])
- foreach(site key first finish draw request reuse create)
+ foreach(site key first finish draw request reuse path create)
     string(FIND "${src}" "${${site}}" found)
     if(found LESS 0)
       message(FATAL_ERROR "Shared camera audit ${site} boundary changed")
