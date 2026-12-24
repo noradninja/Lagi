@@ -6329,6 +6329,8 @@ static void a5WormPassageEntrance_Init(sA5WormPassageEntrance* pThis, sSaturnPtr
   string(REPLACE "        Unimplemented();\n        //a5_startProximityCamera_0606f9e4" "        a5_startProximityCamera_0606f9e4" source_text "${source_text}")
   string(REPLACE "    Unimplemented();\n    //a5_startProximityCamera_0606f9e4" "    a5_startProximityCamera_0606f9e4" source_text "${source_text}")
  elseif(relative_path STREQUAL "field/fieldCutsceneTask3.cpp")
+  include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/LagiFieldCameraAudit.cmake")
+  lagi_adapt_camera_audit("${source_text}" source_text)
   # FLD_A5 060723A8..B6 integrates the authored orbit radius each tick.
   set(orbit_radius_anchor "        pThis->m1C += pThis->m3C;")
   string(FIND "${source_text}" "${orbit_radius_anchor}" orbit_radius_found)

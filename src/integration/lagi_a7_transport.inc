@@ -9,6 +9,9 @@ static void skyTransporterSegment_contextCallback_0605c9b4(s_skyTransporterSegme
     const int counter=pFieldData->m276;
     if(counter==7)startFieldScript(0xD,0x5D5);
     auto* script=getFieldTaskPtr()->m8_pSubFieldData->m34C_ptrToE;
+    lagi::platform::logging::writef("[A7TransportCamera] stage=request counter=%d script=%p storage=%p selected=%u\n",
+        counter, static_cast<void*>(script), static_cast<void*>(script ? script->m8C : nullptr),
+        unsigned(counter==0 || counter==7));
     if((counter==0 || counter==7) && script && script->m8C) {
         const int count=counter==0?5:6;
         auto ea=gFLD_A7->getSaturnPtr(counter==0?0x06081258:0x06081330);
@@ -21,7 +24,10 @@ static void skyTransporterSegment_contextCallback_0605c9b4(s_skyTransporterSegme
                 readSaturnU32(ea+12),readSaturnU32(ea+16),readSaturnU32(ea+20),
                 readSaturnU32(ea+24)+yaw,readSaturnU32(ea+28),readSaturnU32(ea+32)});
         }
-        if(int(path.size())==count && !readSaturnU32(ea)) {
+        const auto terminal=readSaturnU32(ea);
+        lagi::platform::logging::writef("[A7TransportCamera] stage=decode counter=%d expected=%d actual=%u terminal=%u\n",
+            counter,count,unsigned(path.size()),unsigned(terminal));
+        if(int(path.size())==count && !terminal) {
             path.push_back({});
             // The sibling retains the reference. Use field-owned storage.
             script->m8C->swap(path);
