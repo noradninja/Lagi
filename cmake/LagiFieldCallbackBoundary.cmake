@@ -21,9 +21,10 @@ function(lagi_adapt_field_callback_boundary relative_path input_text output_var)
             if (lagi::field_callback::unresolved_guest_callback(r14->m4_callback)) {
                 lagi::platform::logging::writef("[FieldCallbackBoundary] stage=dispatch guest=%08X disposition=rejected\n",
                     unsigned(reinterpret_cast<std::uintptr_t>(r14->m4_callback)));
+                auto* next = r13->m4_next;
                 removeLCSTarget(r4, r13);
                 r13->m14 &= ~1;
-                r13 = r13->m4_next;
+                r13 = next;
                 continue;
             }
             r14->m19 |= 2;]=])

@@ -13,4 +13,5 @@ text=lcs[lcs.index('void LCSTaskDrawSub1Sub2Sub0Sub1(s_LCSTask*'): ]
 assert text.index('unresolved_guest_callback(r14->m4_callback)') < text.index('r14->m19 |= 2') < text.index('r14->m4_callback(r14->m0, r14)')
 assert 'disposition=rejected' in text
 assert 'r13->m14 &= ~1;' in text
+assert text.index('auto* next = r13->m4_next;') < text.index('removeLCSTarget(r4, r13);') < text.index('r13 = next;')
 print('PASS: generated LCS target publication and interaction consumption guarded')
