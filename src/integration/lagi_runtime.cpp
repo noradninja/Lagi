@@ -92,8 +92,22 @@ static void trace_dragon_palette_boundary()
         remaining=3;
         previousMode=mode;previousStatus=status;previousOriginX=originX;
     }
-    if(!remaining || reports>=120 || !gDragonState)return;
-    --remaining;
+    // In-field encounters keep mode 3. Observe the manager before the
+    // publication, including the frames where the field resumes ownership.
+    static bool inBattle=false, refresh=false;
+    const int manager=gBattleManager ? gBattleManager->m0_status : -1;
+    if(manager==3 && !inBattle) {
+        inBattle=true;
+        remaining=3;
+    }
+    if(inBattle && manager==1) {
+        inBattle=false;
+        refresh=(mode==3);
+        remaining=3;
+    }
+    if(mode!=3 || manager!=1)refresh=false;
+    if(!gDragonState || (!refresh && (!remaining || reports>=240)))return;
+    if(remaining)--remaining;
     const auto level=unsigned(mainGameState.gameStats.m1_dragonLevel);
     if(level>=gDragonMorphDataPerLevel.size())return;
     const auto& morph=gDragonMorphDataPerLevel[level];
@@ -105,6 +119,12 @@ static void trace_dragon_palette_boundary()
     if(!bytes)return;
     std::uint32_t hash=2166136261u;
     for(unsigned i=0;i<size;++i) {hash^=bytes[i];hash*=16777619u;}
+    if(refresh) {
+        refresh=false;
+        lagi::platform::renderer::invalidate_vdp1_texture_range(start,size);
+        lagi::platform::logging::writef("[BattlePalette] field resume level=%u hash=%08X range=%05X+%u\n",
+            level,hash,start,unsigned(size));
+    }
     ++reports;
     lagi::platform::logging::writef(
         "[DragonPaletteBoundary] mode=%d status=%02X previous=%02X origin=%d,%d level=%u cursor=%d,%d range=%05X+%u hash=%08X epoch=%llu\n",
