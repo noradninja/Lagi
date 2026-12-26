@@ -54,9 +54,23 @@ static const char* name(Access a) {
     return "unknown";
 }
 
+static void map_image(Memory& memory,const char* path,std::uint32_t base) {
+    std::ifstream file(path,std::ios::binary|std::ios::ate);
+    if(!file) throw std::runtime_error("cannot open image");
+    const auto size=file.tellg();
+    if(size<=0 || size>static_cast<std::streamoff>(Memory::max_bytes))
+        throw std::runtime_error("image size outside memory cap");
+    std::vector<std::uint8_t> bytes(static_cast<std::size_t>(size));
+    file.seekg(0);
+    if(!file.read(reinterpret_cast<char*>(bytes.data()),size))
+        throw std::runtime_error("cannot read image");
+    if(!memory.map(base,bytes.size(),Permission::read_execute,bytes.data()))
+        throw std::invalid_argument("invalid or overlapping image region");
+}
+
 int main(int argc,char** argv) {
-    if(argc!=7) {
-        std::cerr<<"usage: guest_probe image base entry stack-base stack-size budget\n";
+    if(argc<7 || (argc-7)%2) {
+        std::cerr<<"usage: guest_probe image base entry stack-base stack-size budget [image base ...]\n";
         return 1;
     }
     try {
@@ -64,19 +78,11 @@ int main(int argc,char** argv) {
                    stack_size=parse(argv[5]),budget=parse(argv[6]);
         if(std::uint64_t(stack)+stack_size>std::numeric_limits<std::uint32_t>::max())
             throw std::invalid_argument("invalid stack end");
-        std::ifstream file(argv[1],std::ios::binary|std::ios::ate);
-        if(!file) throw std::runtime_error("cannot open image");
-        const auto size=file.tellg();
-        if(size<=0 || size>static_cast<std::streamoff>(Memory::max_bytes))
-            throw std::runtime_error("image size outside memory cap");
-        std::vector<std::uint8_t> bytes(static_cast<std::size_t>(size));
-        file.seekg(0);
-        if(!file.read(reinterpret_cast<char*>(bytes.data()),size))
-            throw std::runtime_error("cannot read image");
         Memory memory;
-        if(!memory.map(base,bytes.size(),Permission::read_execute,bytes.data()) ||
-           !memory.map(stack,stack_size,Permission::read_write))
-            throw std::invalid_argument("invalid or overlapping region");
+        map_image(memory,argv[1],base);
+        for(int i=7;i<argc;i+=2) map_image(memory,argv[i],parse(argv[i+1]));
+        if(!memory.map(stack,stack_size,Permission::read_write))
+            throw std::invalid_argument("invalid or overlapping stack region");
         CallSpec spec;
         spec.image={1,1};
         spec.call_id=1;

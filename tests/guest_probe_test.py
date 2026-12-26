@@ -19,6 +19,14 @@ with tempfile.TemporaryDirectory() as dir:
     assert r.returncode==2 and "access=unmapped" in r.stdout,r
     r=run([0xaffe,0x0009])
     assert r.returncode==2 and "status=budget-exhausted" in r.stdout,r
+    extra=Path(dir)/"additional.bin"
+    extra.write_bytes(struct.pack(">HH",0x000b,0x0009))
+    # BSR from 0x1002 reaches a separate executable image at 0x1100.
+    r=run([0x4f22,0xb07d,0x0009,0x4f26,0x000b,0x0009],
+          "0x1000","0x1000","0x2000","0x100","16",str(extra),"0x1100")
+    assert r.returncode==0 and "status=completed" in r.stdout,r
+    r=run([0x000b,0x0009],"0x1000","0x1000","0x2000","0x100","16",str(extra),"0x1000")
+    assert r.returncode==1 and "overlapping" in r.stderr,r
     r=run([0x000b,0x0009],"0x1000","0x1000","0x1000","0x100","16")
     assert r.returncode==1 and "overlapping" in r.stderr,r
 print("PASS: offline probe synthetic return, fault, budget and mapping validation")
