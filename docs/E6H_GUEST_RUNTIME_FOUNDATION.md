@@ -1,5 +1,7 @@
 # E.6H.6-12: generic guest compatibility foundation
 
+> **Historical record, superseded by E.6H.14.** The diagnostic code is now host-only under tools/guest_runtime. The Vita startup probe and its hardware gate have been retired. No guest execution is permitted in the native runtime. The ARM gate section below records a discarded experiment, not current build or test instructions.
+
 ## Scope / ground truth
 
 This is a bounded functional SH-2 subset, not a complete Saturn CPU emulator.
