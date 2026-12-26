@@ -4,6 +4,9 @@
 #include "lagi/platform.h"
 #include "lagi/lagi_runtime.h"
 #include "lagi/disc_image.h"
+#if LAGI_GUEST_COMPAT_PROBE
+#include "lagi/guest_selftest.h"
+#endif
 
 int main()
 {
@@ -27,6 +30,18 @@ int main()
 
     lagi::platform::renderer::status(
         "[PASS] VITA FRAMEBUFFER / PLATFORM", 0xFF30E030u);
+
+#if LAGI_GUEST_COMPAT_PROBE
+    // No disc bytes, native task state or callbacks are touched by this probe.
+    const auto probeStart=sceKernelGetProcessTimeWide();
+    const auto guestProbe=lagi::guest::selftest();
+    const auto probeUs=sceKernelGetProcessTimeWide()-probeStart;
+    lagi::platform::logging::writef(
+        "[GuestCompatProbe] passed=%02X expected=%02X serviceInstructions=%u loopInstructions=%u elapsedUs=%llu result=%s\n",
+        unsigned(guestProbe.passed),unsigned(guestProbe.expected_mask),
+        unsigned(guestProbe.service_instructions),unsigned(guestProbe.loop_instructions),
+        static_cast<unsigned long long>(probeUs),guestProbe.ok() ? "pass" : "fail");
+#endif
 
     // The disc decision happens before Azel creates its native task graph.
     bool discAvailable[4]{};

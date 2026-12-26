@@ -16,6 +16,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 option(LAGI_FORBIDDEN_ZONE "Enable native WORLD Forbidden Zone field 4" OFF)
+option(LAGI_GUEST_COMPAT_PROBE "Run isolated synthetic guest compatibility checks at startup" OFF)
 option(LAGI_STOCHASTIC_FILTER "Use SGX stochastic filter for UI and Cinepak" ON)
 option(LAGI_DITHER_LOOKUP "Use a repeating FP16 offset texture instead of screen parity arithmetic" ON)
 option(LAGI_FULLRES "Render native Vita gameplay/movie modes at 960x544 (test only)" ON)
@@ -8907,6 +8908,11 @@ add_executable(lagi
  src/integration/lagi_heap_vita.cpp
  src/integration/lagi_task_vita.cpp
  src/integration/lagi_saturn_memory_vita.cpp
+ src/integration/lagi_guest_memory.cpp
+ src/integration/lagi_guest_sh2.cpp
+ src/integration/lagi_guest_call.cpp
+ src/integration/lagi_guest_record.cpp
+ src/integration/lagi_guest_selftest.cpp
  src/integration/lagi_disc_file_vita.cpp
  src/integration/lagi_save_platform_vita.cpp
  src/integration/lagi_azel_books_menu.cpp
@@ -8946,6 +8952,7 @@ endif()
 # Keep floating-point operation order; hardware A/B can disable this separately.
 option(LAGI_MENU_BACKING_CACHE "Reuse exact unchanged two-plane menu backing textures" ON)
 target_compile_definitions(lagi PRIVATE LAGI_MENU_BACKING_CACHE=$<BOOL:${LAGI_MENU_BACKING_CACHE}>)
+set_property(SOURCE src/main.cpp APPEND PROPERTY COMPILE_DEFINITIONS LAGI_GUEST_COMPAT_PROBE=$<BOOL:${LAGI_GUEST_COMPAT_PROBE}>)
 option(LAGI_OPTIMIZE_NEPTUNE "Optimize Neptune CPU renderer" ON)
 option(LAGI_NEPTUNE_O3 "Test -O3 instead of -O2 for the Neptune renderer only" OFF)
 if(LAGI_NEPTUNE_O3 AND NOT LAGI_OPTIMIZE_NEPTUNE)

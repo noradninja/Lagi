@@ -1,0 +1,11 @@
+const fs=require("fs"),vm=require("vm"),assert=require("assert");
+const h=fs.readFileSync("docs/Lagi_E6H_guest_probe_validation.html","utf8");
+const js=h.match(/<script>([\s\S]*?)<\/script>/)[1];
+const ctx={};vm.createContext(ctx);vm.runInContext(js.slice(0,js.indexOf("const el=")),ctx);
+const row="[GuestCompatProbe] passed=1F expected=1F serviceInstructions=8 loopInstructions=16384 elapsedUs=3750 result=pass";
+assert(ctx.summarize("").startsWith("NOT OBSERVED"));
+assert(ctx.summarize(row).startsWith("PASS"));
+assert(ctx.summarize(row.replace("passed=1F","passed=0F")).startsWith("FAIL"));
+assert(ctx.summarize(row.replace("loopInstructions=16384","loopInstructions=8192")).startsWith("FAIL"));
+assert(ctx.summarize(row+"\n[GuestCompatProbe] broken").startsWith("FAIL"));
+console.log("PASS: guest compatibility validation parser");

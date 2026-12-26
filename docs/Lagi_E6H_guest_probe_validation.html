@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lagi E.6H ARM guest compatibility validation</title>
+<style>
+:root{color-scheme:dark;font:16px system-ui;background:#101922;color:#e7eff7}body{max-width:850px;margin:auto;padding:26px}h1{font-size:1.8rem}h2{color:#a5d9f3;font-size:1.2rem;margin-top:30px}p{line-height:1.55}.notice{border-left:4px solid #efbd6b;background:#27323b;padding:12px}label{display:block;margin:12px 0}input,select,textarea,button{font:inherit;background:#182939;color:#e7eff7;border:1px solid #54728a;border-radius:5px;padding:8px}textarea,input[type=text]{width:96%}textarea{min-height:100px}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0c151c;padding:14px}button{cursor:pointer;background:#244b62}
+</style></head><body>
+<h1>Lagi E.6H guest compatibility gate</h1><p>One-shot synthetic ARM execution probe. This is not a gameplay restoration build.</p>
+<p class="notice">Sky lasers remain explicitly unavailable. Do not interpret a successful probe as restoration of underwater targeting, detection VFX, or story progression.</p>
+<h2>Device</h2><label>Tested VPK / HEAD <input type="text" id="head"></label><label>Device / clocks <input type="text" id="device"></label>
+<h2>Startup log</h2><p>Install VPK, launch, then copy the device log. The probe executes once after platform initialization and before the disc selector.</p>
+<label>Import log <input type="file" id="log" accept=".log,.txt"></label><pre id="evidence">NOT OBSERVED - no log loaded.</pre>
+<h2>Baseline smoke test</h2>
+<label>Disc selector and existing save load <select id="startup"><option>PENDING</option><option>PASS</option><option>FAIL</option><option>N/T</option></select></label>
+<label>Field and existing supported interactions stable <select id="field"><option>PENDING</option><option>PASS</option><option>FAIL</option><option>N/T</option></select></label>
+<label>One normal battle and field return remain correct <select id="battle"><option>PENDING</option><option>PASS</option><option>FAIL</option><option>N/T</option></select></label>
+<label>Notes <textarea id="notes"></textarea></label>
+<button id="export">Export result</button>
+<script>
+function summarize(s){
+ const rows=s.split(/\r?\n/).filter(l=>l.includes('[GuestCompatProbe]'));
+ if(!rows.length)return 'NOT OBSERVED - no GuestCompatProbe event.';
+ let ok=true;
+ for(const l of rows){
+  const m=l.match(/\[GuestCompatProbe\] passed=([0-9A-F]+) expected=([0-9A-F]+) serviceInstructions=(\d+) loopInstructions=(\d+) elapsedUs=(\d+) result=(\w+)/i);
+  if(!m||m[1].toUpperCase()!=='1F'||m[2].toUpperCase()!=='1F'||Number(m[3])!==8||Number(m[4])!==16384||m[6]!=='pass')ok=false;
+ }
+ return (ok?'PASS - synthetic ARM compatibility probe':'FAIL - unexpected probe result')+'\n'+rows.join('\n')+'\nElapsed time is total fixture cost, not gameplay frame timing.';
+}
+const el=id=>document.getElementById(id);
+el('log').onchange=async()=>{const f=el('log').files[0];if(f)el('evidence').textContent=f.name+'\n'+summarize(await f.text());};
+el('export').onclick=()=>{const text=['Lagi E.6H guest compatibility validation','HEAD: '+el('head').value,'Device: '+el('device').value,el('evidence').textContent,'Startup: '+el('startup').value,'Field: '+el('field').value,'Battle: '+el('battle').value,'Notes: '+el('notes').value].join('\n');const u=URL.createObjectURL(new Blob([text],{type:'text/plain'}));const a=document.createElement('a');a.href=u;a.download='Lagi_E6H_guest_probe_result.txt';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);};
+</script></body></html>
