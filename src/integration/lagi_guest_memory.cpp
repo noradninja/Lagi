@@ -31,6 +31,9 @@ Memory& Memory::operator=(Memory&& other) noexcept {
     }
     return *this;
 }
+bool Memory::readable_span(std::uint32_t address,std::size_t size) const noexcept {
+    return find(address,size)!=nullptr;
+}
 bool Memory::writable_span(std::uint32_t address,std::size_t size) const noexcept {
     const auto* r=find(address,size);
     return r && r->permission==Permission::read_write;

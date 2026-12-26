@@ -59,6 +59,9 @@ public:
     bool reply(const ServiceRequest& request, std::uint32_t value) noexcept;
     bool reject(const ServiceRequest& request) noexcept;
     bool result(std::uint32_t& value) const noexcept;
+    std::uint32_t output_address() const noexcept { return spec_.output_address; }
+    std::uint32_t output_size() const noexcept { return spec_.output_size; }
+    bool completed_guest_span(std::uint32_t address, std::size_t size, bool writable) const noexcept;
     bool read_output(std::uint32_t offset, std::uint8_t* data, std::size_t size) const noexcept;
 
 private:

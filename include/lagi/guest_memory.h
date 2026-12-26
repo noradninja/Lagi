@@ -31,6 +31,7 @@ public:
     Access fetch16(std::uint32_t address, std::uint16_t& instruction) const noexcept;
     Access read_bytes(std::uint32_t address, std::uint8_t* output, std::size_t size) const noexcept;
 
+    bool readable_span(std::uint32_t address, std::size_t size) const noexcept;
     bool writable_span(std::uint32_t address, std::size_t size) const noexcept;
     std::size_t mapped_bytes() const noexcept { return total_; }
     std::size_t region_count() const noexcept { return regions_.size(); }

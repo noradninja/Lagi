@@ -107,6 +107,9 @@ bool CallSession::result(std::uint32_t& value) const noexcept {
     value=cpu_.state().r[0];
     return true;
 }
+bool CallSession::completed_guest_span(std::uint32_t address,std::size_t size,bool writable) const noexcept {
+    return status_==CallStatus::completed && (writable ? memory_.writable_span(address,size) : memory_.readable_span(address,size));
+}
 bool CallSession::read_output(std::uint32_t offset,std::uint8_t* data,std::size_t size) const noexcept {
     if(status_!=CallStatus::completed || !size || offset>spec_.output_size ||
        size>spec_.output_size-offset) return false;
