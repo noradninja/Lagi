@@ -1,5 +1,7 @@
 # E.6H.1: E.6G hardware evidence and remaining integration gates
 
+> **E.6H.14–16 architecture clarification:** This is historical evidence. Any reference below to an execution backend or source-program execution is not a proposal to run SH-2 instructions on Vita. The production runtime is native ARM only; see [E6H_NATIVE_HANDOFF.md](E6H_NATIVE_HANDOFF.md) for the current dependency gate.
+
 Validated device build: 5bc04f3 (feature/forbidden-zone).
 Capture: e6glagi.log, 9,941 lines, 1,472,000 bytes (2026-12-26).
 Josh reports all tested visual/behavioral checks pass except that sky lasers

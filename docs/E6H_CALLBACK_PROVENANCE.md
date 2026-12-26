@@ -1,5 +1,7 @@
 # E.6H callback provenance and platform handoff
 
+> **E.6H.14–16 architecture clarification:** This is historical evidence. Any reference below to an execution backend or source-program execution is not a proposal to run SH-2 instructions on Vita. The production runtime is native ARM only; see [E6H_NATIVE_HANDOFF.md](E6H_NATIVE_HANDOFF.md) for the current dependency gate.
+
 ## Source inventory
 
 The pinned upstream field sources register five raw guest addresses. The
