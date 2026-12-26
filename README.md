@@ -6,6 +6,8 @@ Lagi brings Panzer Dragoon Saga to the PlayStation Vita by running reconstructed
 
 This is not a Saturn emulator and does not use VitaGL. Lagi uses the original game data supplied by the player.
 
+Instruction-level SH-2 diagnostics, if used during development, remain host-only tools. They are not compiled into the Vita executable and do not participate in gameplay. Native ARM task and platform services remain the runtime boundary.
+
 ## Where development stands
 
 **Development update — 21 December 2026**

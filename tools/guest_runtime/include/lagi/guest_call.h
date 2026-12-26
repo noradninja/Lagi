@@ -1,4 +1,5 @@
 #pragma once
+#include "lagi/guest_host_only.h"
 #include "lagi/guest_sh2.h"
 #include <array>
 #include <cstddef>

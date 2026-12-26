@@ -1,4 +1,5 @@
 #pragma once
+#include "lagi/guest_host_only.h"
 #include <cstdint>
 namespace lagi::guest {
 struct SelfTestReport {
