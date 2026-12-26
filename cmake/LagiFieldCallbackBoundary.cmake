@@ -29,7 +29,21 @@ function(lagi_adapt_field_callback_boundary relative_path input_text output_var)
                 continue;
             }
             r14->m19 |= 2;]=])
-  set(sites register publish dispatch)
+  set(lock_old [=[void LCSTaskDrawSub1Sub2Sub2Sub1(s_LCSTask* r4, sLCSTarget* r5)
+{
+    if (r5 == nullptr)
+        return;]=])
+  set(lock_new [=[void LCSTaskDrawSub1Sub2Sub2Sub1(s_LCSTask* r4, sLCSTarget* r5)
+{
+    if (r5 == nullptr)
+        return;
+    // A previously published target may have changed owner/callback.
+    if (lagi::field_callback::unresolved_guest_callback(r5->m4_callback)) {
+        lagi::platform::logging::writef("[FieldCallbackBoundary] stage=lock guest=%08X disposition=rejected\n",
+            unsigned(reinterpret_cast<std::uintptr_t>(r5->m4_callback)));
+        return;
+    }]=])
+  set(sites register publish lock dispatch)
  elseif(relative_path STREQUAL "field/fieldModelRender.cpp")
   set(register_old [=[    pCtx->m4_initCallback = callback;]=])
   set(register_new [=[    const auto registration = lagi::field_callback::prepare_registration(callback);
