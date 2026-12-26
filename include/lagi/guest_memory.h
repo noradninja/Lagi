@@ -15,6 +15,12 @@ public:
     static constexpr std::size_t max_regions = 16;
     static constexpr std::size_t max_bytes = 4u * 1024u * 1024u;
 
+    Memory() = default;
+    Memory(const Memory&) = default;
+    Memory& operator=(const Memory&) = default;
+    Memory(Memory&& other) noexcept;
+    Memory& operator=(Memory&& other) noexcept;
+
     // Null initial data zero-fills a region. Every region is readable.
     // Code is immutable; RAM is non-executable. Overlap/wrap are rejected.
     bool map(std::uint32_t base, std::size_t size, Permission permission,
@@ -25,6 +31,7 @@ public:
     Access fetch16(std::uint32_t address, std::uint16_t& instruction) const noexcept;
     Access read_bytes(std::uint32_t address, std::uint8_t* output, std::size_t size) const noexcept;
 
+    bool writable_span(std::uint32_t address, std::size_t size) const noexcept;
     std::size_t mapped_bytes() const noexcept { return total_; }
     std::size_t region_count() const noexcept { return regions_.size(); }
 

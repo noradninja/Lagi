@@ -36,6 +36,11 @@ public:
     explicit Cpu(State initial) noexcept : state_(initial) {}
     const State& state() const noexcept { return state_; }
     bool pending_slot() const noexcept { return delay_; }
+    bool arrived_by_call() const noexcept { return arrived_call_; }
+    std::uint32_t call_link() const noexcept { return link_; }
+    // Only a just-completed call transfer may be resumed as a scalar service.
+    bool resume_scalar_service(std::uint32_t address, std::uint32_t link,
+                               std::uint32_t value) noexcept;
     Result step(Memory& memory) noexcept;
     Result run(Memory& memory, std::uint32_t budget) noexcept;
 
@@ -44,6 +49,8 @@ private:
     bool delay_ = false;
     bool returns_ = false;
     bool finished_ = false;
+    bool pending_call_ = false, arrived_call_ = false;
+    std::uint32_t link_ = 0;
     std::uint32_t target_ = 0;
 };
 }

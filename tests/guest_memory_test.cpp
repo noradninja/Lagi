@@ -1,6 +1,7 @@
 #include "lagi/guest_memory.h"
 #include <array>
 #include <cassert>
+#include <utility>
 using namespace lagi::guest;
 
 int main() {
@@ -12,6 +13,14 @@ int main() {
     assert(!m.map(0x1000,0,Permission::read_only));
     assert(!m.map(0xfffffffcu,8,Permission::read_write));
     assert(!m.map(0x8000,Memory::max_bytes,Permission::read_write));
+    assert(m.mapped_bytes()==16 && m.region_count()==2);
+    assert(m.writable_span(0x1008,8));
+    assert(!m.writable_span(0x1000,4));
+    assert(!m.writable_span(0x1008,9));
+    Memory moved=std::move(m);
+    assert(m.mapped_bytes()==0 && m.region_count()==0);
+    m=std::move(moved);
+    assert(moved.mapped_bytes()==0 && moved.region_count()==0);
     assert(m.mapped_bytes()==16 && m.region_count()==2);
     code[0]=0;
     std::uint16_t op=0;

@@ -48,7 +48,7 @@ Result Cpu::step(Memory& memory) noexcept {
     const unsigned n=(op>>8)&15, m=(op>>4)&15, low=op&15;
     const unsigned high=op>>12, hi8=op>>8, masked=op&0xf00f, unary=op&0xf0ff;
     const unsigned imm=op&255;
-    bool branch=false, return_branch=false;
+    bool branch=false, return_branch=false, call_branch=false;
     std::uint32_t destination=0;
     auto delayed=[&](std::uint32_t target, bool is_return=false) {
         branch=true; destination=target; return_branch=is_return;
@@ -73,11 +73,12 @@ Result Cpu::step(Memory& memory) noexcept {
     else if (unary==0x400b || unary==0x0003) {
         const auto dest=unary==0x400b ? r[n] : pc+4u+r[n];
         next.pr=pc+4u;
+        call_branch=true;
         delayed(dest);
     } else if (unary==0x402b || unary==0x0023) {
         delayed(unary==0x402b ? r[n] : pc+4u+r[n]);
     } else if (high==0xa || high==0xb) {
-        if(high==0xb) next.pr=pc+4u;
+        if(high==0xb) { next.pr=pc+4u; call_branch=true; }
         delayed(pc+4u+2u*sx(op&0xfffu,12));
     } else if (hi8==0x89 || hi8==0x8b || hi8==0x8d || hi8==0x8f) {
         const bool taken=(hi8==0x89 || hi8==0x8d) ? next.t : !next.t;
@@ -182,8 +183,11 @@ Result Cpu::step(Memory& memory) noexcept {
         return out;
     }
 
+    arrived_call_=false;
     if(delay_) {
         next.pc=target_;
+        arrived_call_=pending_call_;
+        pending_call_=false;
         const bool finished=returns_ && target_==return_sentinel;
         delay_=returns_=false;
         if(finished) { finished_=true; out.stop=Stop::returned; }
@@ -191,10 +195,23 @@ Result Cpu::step(Memory& memory) noexcept {
         delay_=true;
         returns_=return_branch;
         target_=destination;
+        pending_call_=call_branch;
+        if(call_branch) link_=pc+4u;
     }
     state_=next;
     out.instructions=1;
     return out;
+}
+
+bool Cpu::resume_scalar_service(std::uint32_t address,std::uint32_t link,
+                                std::uint32_t value) noexcept {
+    if(finished_ || delay_ || !arrived_call_ || state_.pc!=address ||
+       state_.pr!=link || link_!=link || (link&1u))
+        return false;
+    state_.r[0]=value;
+    state_.pc=link;
+    arrived_call_=false;
+    return true;
 }
 
 Result Cpu::run(Memory& memory, std::uint32_t budget) noexcept {

@@ -19,6 +19,23 @@ std::uint32_t load_be(const std::uint8_t* p, unsigned width) noexcept {
 }
 }
 
+Memory::Memory(Memory&& other) noexcept
+    : regions_(std::move(other.regions_)), total_(std::exchange(other.total_,0)) {
+    other.regions_.clear();
+}
+Memory& Memory::operator=(Memory&& other) noexcept {
+    if(this!=&other) {
+        regions_=std::move(other.regions_);
+        total_=std::exchange(other.total_,0);
+        other.regions_.clear();
+    }
+    return *this;
+}
+bool Memory::writable_span(std::uint32_t address,std::size_t size) const noexcept {
+    const auto* r=find(address,size);
+    return r && r->permission==Permission::read_write;
+}
+
 bool Memory::map(std::uint32_t base, std::size_t size, Permission permission,
                  const std::uint8_t* initial) {
     if (!valid_span(base,size) || regions_.size() >= max_regions ||
