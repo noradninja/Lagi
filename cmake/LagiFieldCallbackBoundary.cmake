@@ -5,8 +5,9 @@ function(lagi_adapt_field_callback_boundary relative_path input_text output_var)
  set(src "${input_text}")
  if(relative_path STREQUAL "LCS.cpp")
   set(register_old [=[    r4->m4_callback = r6;]=])
-  set(register_new [=[    r4->m4_callback = r6;
-    if (lagi::field_callback::unresolved_guest_callback(r6))
+  set(register_new [=[    const auto registration = lagi::field_callback::prepare_registration(r6);
+    r4->m4_callback = registration.callback;
+    if (registration.result == lagi::field_callback::BindingResult::unavailable)
         lagi::platform::logging::writef("[FieldCallbackBoundary] stage=register owner=lcs guest=%08X disposition=unavailable\n",
             unsigned(reinterpret_cast<std::uintptr_t>(r6)));]=])
   set(publish_old [=[    r14->m18_diableFlags &= ~4;
@@ -31,8 +32,9 @@ function(lagi_adapt_field_callback_boundary relative_path input_text output_var)
   set(sites register publish dispatch)
  elseif(relative_path STREQUAL "field/fieldModelRender.cpp")
   set(register_old [=[    pCtx->m4_initCallback = callback;]=])
-  set(register_new [=[    pCtx->m4_initCallback = callback;
-    if (lagi::field_callback::unresolved_guest_callback(callback)) {
+  set(register_new [=[    const auto registration = lagi::field_callback::prepare_registration(callback);
+    pCtx->m4_initCallback = registration.callback;
+    if (registration.result == lagi::field_callback::BindingResult::unavailable) {
         static std::uintptr_t seen[64]{};
         const auto guest=reinterpret_cast<std::uintptr_t>(callback);
         for (auto& entry:seen) {
