@@ -1,5 +1,28 @@
 # Instrument the generated overlay only. Keep Azel's native fallback behavior.
 set(source_text "#include \"lagi/platform.h\"\n${source_text}")
+# Register only already-implemented native handlers through the real dispatcher
+# function type; preserve their bodies and all unresolved registration guards.
+if(relative_path STREQUAL "field/field_a7/a7_skyTransporter.cpp" OR
+   relative_path STREQUAL "field/field_a7/a7_skyTransporterSegment.cpp")
+  include("${CMAKE_CURRENT_LIST_DIR}/LagiFieldCallbackBoundary.cmake")
+  string(PREPEND source_text "#include \"lagi/native_model_callback.h\"\n")
+  if(relative_path STREQUAL "field/field_a7/a7_skyTransporter.cpp")
+    set(native_old [=[initFieldModelRenderContext(&pTask->m1C_renderCtx, pTask,
+            (void*)&skyTransporter_RenderCallback,]=])
+    set(native_new [=[initFieldModelRenderContext(&pTask->m1C_renderCtx, static_cast<p_workArea>(pTask),
+            reinterpret_cast<void*>(lagi::field_callback::NativeModelThunk<s_workArea, sLCSTarget, s_workArea, sFieldModelRenderContext, &skyTransporter_RenderCallback>::callback()),]=])
+  else()
+    set(native_old [=[initFieldModelRenderContext(&pTask->m30_modelCtx, pTask, (void*)&skyTransporterSegment_contextCallback_0605c9b4,]=])
+    set(native_new [=[initFieldModelRenderContext(&pTask->m30_modelCtx, static_cast<p_workArea>(pTask),
+            reinterpret_cast<void*>(lagi::field_callback::NativeModelThunk<s_workArea, sLCSTarget, s_skyTransporterSegment, sFieldModelRenderContext, &skyTransporterSegment_contextCallback_0605c9b4>::callback()),]=])
+  endif()
+  lagi_field_callback_replace_exact("${source_text}" "${native_old}" "${native_new}"
+    "${relative_path}/native-registration" source_text)
+  if(relative_path STREQUAL "field/field_a7/a7_skyTransporter.cpp")
+    return()
+  endif()
+endif()
+
 if(relative_path STREQUAL "field/field_a7/a7_skyTransporterSegment.cpp")
   # 0605C898 uses 060265FA, integer distance / speed in frames.
   set(old "pThis->m2C_counter = FP_Div(0x2F68, len).m_value;")
