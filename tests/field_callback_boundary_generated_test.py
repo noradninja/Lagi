@@ -21,4 +21,6 @@ assert text.index('unresolved_guest_callback(r14->m4_callback)') < text.index('r
 assert 'disposition=rejected' in text
 assert 'r13->m14 &= ~1;' in text
 assert text.index('auto* next = r13->m4_next;') < text.index('removeLCSTarget(r4, r13);') < text.index('r13 = next;')
-print('PASS: generated registration, publication, lock and consumption guarded')
+assert 'native_context_storage_contract<sFieldModelRenderContext, sLCSTarget, p_workArea>()' in field
+assert 'prepare_registration(callback)' in field
+print('PASS: generated registration, publication, lock, consumption and native storage contract guarded')
