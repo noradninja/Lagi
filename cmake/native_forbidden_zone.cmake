@@ -1,5 +1,29 @@
 # Instrument the generated overlay only. Keep Azel's native fallback behavior.
 set(source_text "#include \"lagi/platform.h\"\n${source_text}")
+# Scene particles borrow the animation vector object from this reader. A
+# vector of cache entries relocates those objects when it grows; use the
+# same stable image/address cache service as native battle particles.
+if(relative_path STREQUAL "field/field_a7/a7_beamChargeWobble.cpp")
+  include("${CMAKE_CURRENT_LIST_DIR}/LagiFieldCallbackBoundary.cmake")
+  set(cache_old [=[    static std::vector<std::pair<u32, std::vector<sVdp1Quad>>> cache;
+    for (auto& entry : cache)
+    {
+        if (entry.first == ea.m_offset)
+        {
+            return &entry.second;
+        }
+    }
+    cache.emplace_back(ea.m_offset, initVdp1Quad(ea));
+    return &cache.back().second;]=])
+  set(cache_new [=[    static lagi::StableOverlayResourceCache<sSaturnMemoryFile, std::vector<sVdp1Quad>> cache;
+    return &cache.get(ea.m_file, static_cast<u32>(ea.m_offset),
+                      [&] { return initVdp1Quad(ea); });]=])
+  lagi_field_callback_replace_exact("${source_text}" "${cache_old}" "${cache_new}"
+    "${relative_path}/immutable-quad-cache" source_text)
+  string(PREPEND source_text "#include \"lagi/stable_overlay_resource_cache.h\"\n")
+  return()
+endif()
+
 # Register only already-implemented native handlers through the real dispatcher
 # function type; preserve their bodies and all unresolved registration guards.
 if(relative_path STREQUAL "field/field_a7/a7_skyTransporter.cpp" OR
