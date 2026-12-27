@@ -8,9 +8,10 @@ source=(root/'extern/Azel/AzelLib/field/fieldParticlePool.cpp').read_text()
 cmake=(root/'CMakeLists.txt').read_text()
 def binding(name):
  return re.search(r'set\('+name+r' \[=\[(.*?)\]=\]\)',cmake,re.S).group(1)
-old,new=binding('pool_payload_old'),binding('pool_payload_new')
-assert source.count(old)==1
-source=source.replace(old,new)
+for boundary in ('pool_payload','pool_quad_guard'):
+ old,new=binding(boundary+'_old'),binding(boundary+'_new')
+ assert source.count(old)==1
+ source=source.replace(old,new)
 def function(name):
  start=source.index(name); start=source.rfind('\n',0,start)+1
  first=source.index('{',start); depth=1; end=first+1

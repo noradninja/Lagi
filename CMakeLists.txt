@@ -4280,6 +4280,16 @@ ${source_text}")
    "            pSubEntry->m2C_deathMode = readSaturnU8(subEntry + 0x2C);\n            pSubEntry->m2D_hitSound = readSaturnU8(subEntry + 0x2D);\n            pSubEntry->m2E_deathSound = readSaturnU8(subEntry + 0x2E);\n            pSubEntry->m30_hitTranslation = readSaturnFP(subEntry + 0x30);\n            pSubEntry->m34_hitRotation = readSaturnFP(subEntry + 0x34);\n${enemy_parse_anchor}"
    source_text "${source_text}")
  elseif(relative_path STREQUAL "field/fieldParticlePool.cpp")
+  set(pool_quad_guard_old [=[s32 spawnParticleInPool(sParticlePoolManager* pManager, sParticleSpawnConfig* pDesc, s32 mode)
+{]=])
+  set(pool_quad_guard_new [=[s32 spawnParticleInPool(sParticlePoolManager* pManager, sParticleSpawnConfig* pDesc, s32 mode)
+{
+    // A rejected data record must not publish a perpetual empty slot.
+    if (!pManager || !pDesc || !pDesc->m8_pQuadData || pDesc->m8_pQuadData->empty())
+        return 0;]=])
+  include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/LagiFieldCallbackBoundary.cmake")
+  lagi_field_callback_replace_exact("${source_text}" "${pool_quad_guard_old}"
+    "${pool_quad_guard_new}" "${relative_path}/immutable-quad-input" source_text)
   set(pool_follow_anchor "#include \"fieldParticlePool.h\"")
   string(FIND "${source_text}" "${pool_follow_anchor}" pool_follow_found)
   if(pool_follow_found LESS 0)

@@ -28,6 +28,17 @@ struct sParticleTask : public s_workAreaTemplateWithCopy<sParticleTask> {
  set(end_timer_new [=[    if (--pThis->m40_lifetime < 0) {
         if(pThis->auditId)
             lagi::platform::logging::writef("[ParticleAudit] id=%u stage=end reason=timer ticks=%u\n",unsigned(pThis->auditId),unsigned(pThis->auditTicks));]=])
+ set(data_guard [=[{
+    sParticleTask* pNewParticleEffect = nullptr;]=])
+ set(data_guard_new [=[{
+    // Missing immutable animation data must not create an inert live task.
+    if (!pParent || !pParent->m4_vd1Allocation || !pVdp1Quad ||
+        pVdp1Quad->empty() || !pPosition) {
+        if(lagi::audit::particleId)
+            lagi::platform::logging::writef("[ParticleAudit] id=%u stage=rejected reason=missing-data\n",unsigned(lagi::audit::particleId));
+        return;
+    }
+    sParticleTask* pNewParticleEffect = nullptr;]=])
  set(create [=[    if (pNewParticleEffect == nullptr)
         return;]=])
  set(create_new [=[    if (pNewParticleEffect == nullptr) {
@@ -49,7 +60,7 @@ struct sParticleTask : public s_workAreaTemplateWithCopy<sParticleTask> {
         lagi::platform::logging::writef("[ParticleAudit] id=%u stage=create frames=%u cycleTicks=%u terminal=%u lifetime=%d scale=%d\n",
             unsigned(pNewParticleEffect->auditId),frames,ticks,terminal,int(lifetime),int(scale));
     }]=])
- foreach(site struct_begin update0 update1 end_anim end_timer create animation)
+ foreach(site struct_begin update0 update1 end_anim end_timer data_guard create animation)
   string(FIND "${src}" "${${site}}" found)
   if(found LESS 0)
    message(FATAL_ERROR "Particle audit ${site} boundary changed")

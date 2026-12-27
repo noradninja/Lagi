@@ -13,7 +13,7 @@ $begin=$service.IndexOf('std::vector<sVdp1Quad> initVdp1Quad(')
 $end=$service.IndexOf('void particleInitSub(',$begin)
 if($begin -lt 0 -or $end -le $begin){throw 'Service reader boundary changed'}
 [IO.File]::WriteAllText("$scratch/service.inc",$service.Substring($begin,$end-$begin))
-& cl /nologo /O2 /std:c++20 /EHsc "/I$scratch" "$PSScriptRoot/battle_quad_reader_test.cpp" "/Fe:$scratch/test.exe" "/Fo:$scratch/test.obj"
+& cl /nologo /O2 /std:c++20 /EHsc "/I$scratch" "/I$repo/include" "$PSScriptRoot/battle_quad_reader_test.cpp" "/Fe:$scratch/test.exe" "/Fo:$scratch/test.obj"
 if($LASTEXITCODE -ne 0){throw 'Quad reader test compile failed'}
 & "$scratch/test.exe"
 if($LASTEXITCODE -ne 0){throw 'Quad reader differential failed'}

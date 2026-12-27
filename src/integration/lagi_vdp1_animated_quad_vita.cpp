@@ -3,12 +3,28 @@
 #include "kernel/rayDisplay.h"
 #include "lagi/platform.h"
 #include "lagi/lagi_particle_color_adapter.h"
+#include "lagi/native_quad_table_extent.h"
 #include <cmath>
 
 std::vector<sVdp1Quad> initVdp1Quad(sSaturnPtr ptr)
 {
+    const auto* image = ptr.m_file;
+    const auto address = static_cast<u32>(ptr.m_offset);
+    const auto extent = image
+        ? lagi::inspect_quad_table(image->m_data, image->m_dataSize, image->m_base, address)
+        : lagi::QuadTableExtent{lagi::QuadTableStatus::missing_image};
+    if (!extent.valid()) {
+        static unsigned rejectedReports = 0;
+        if (rejectedReports < 8) {
+            ++rejectedReports;
+            lagi::platform::logging::writef("[NativeQuadTable] rejected=%u address=%08X\n",
+                unsigned(extent.status), unsigned(address));
+        }
+        return {};
+    }
     std::vector<sVdp1Quad> value;
-    while (true) {
+    value.reserve(extent.frames);
+    for (unsigned frame = 0; frame < extent.frames; ++frame) {
         auto& q = value.emplace_back();
         q.m0_isLast = readSaturnU8(ptr + 0x00);
         q.m1 = readSaturnU8(ptr + 0x01);
