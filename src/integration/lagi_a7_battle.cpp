@@ -95,6 +95,30 @@ struct Actor : s_workAreaTemplateWithCopy<Actor> {
 
 auto* engine() { return gBattleManager->m10_battleOverlay->m4_battleEngine; }
 
+// Read-only correlation of the currently linked adapter's pose with the
+// shared target/radar services. Positions and angles are native values in
+// their existing coordinate spaces; no front/rear assumption is made.
+void auditFormationPose(Formation* f, const char* event)
+{
+    static unsigned remaining = 512;
+    if (!remaining) return;
+    const auto* e = engine();
+    for (auto* a : f->actors) {
+        if (!a || !a->meter) continue;
+        if (!remaining) break;
+        --remaining;
+        lagi::platform::logging::writef(
+            "[A7ActorPose] event=%s engine=%p formation=%p actor=%p owner=%p number=%d age=%d q=%d status=%04x yaw=%d x=%d y=%d z=%d dragonX=%d dragonY=%d dragonZ=%d depth=%d flags=%08x\n",
+            event, static_cast<const void*>(e), static_cast<void*>(f),
+            static_cast<void*>(a), static_cast<void*>(static_cast<s_workAreaCopy*>(a)),
+            a->number, f->age, int(e->m22C_dragonCurrentQuadrant),
+            unsigned(e->m1E0_quadrantBitStatus), a->rotation.m4_Y.asS32(),
+            a->position.m0_X.asS32(), a->position.m4_Y.asS32(), a->position.m8_Z.asS32(),
+            e->m104_dragonPosition.m0_X.asS32(), e->m104_dragonPosition.m4_Y.asS32(),
+            e->m104_dragonPosition.m8_Z.asS32(), a->depth, unsigned(a->flags));
+    }
+}
+
 void draw(Actor* a) {
     if (!a->meter) return;
     if (a->frame && a->slot!=12) sHomingLaserTask_DrawSub1(&a->trail);
@@ -410,6 +434,7 @@ void prepare(Formation* f,int q) {
     f->lastTurn=f->age;
     lagi::platform::logging::writef("[A7Action] factory=%08X attack=%d quadrant=%d live=%02x shots=%02x dive=%d shift=%d\n",
         f->factory,int(action.name),q,live,action.shooters,f->diveIndex,action.shift);
+    auditFormationPose(f, "decision");
 }
 
 void sequence(Formation* f) {
@@ -465,6 +490,7 @@ void tick(Formation* f) {
         for(auto* a:f->actors)if(a && a->meter)
             lagi::platform::logging::writef("[A7Targets] actor=%d q=%d factor=%d y=%d\n",
                 a->number,q,int(a->targets.hitboxValues[q]),a->position.m4_Y.asS32());
+        auditFormationPose(f, "quadrant");
     }
     auto* clock=e->m3CC;
     // Native intro writes the interval and zeroes the clock after the
@@ -524,6 +550,7 @@ void tick(Formation* f) {
         if(e->m188_flags.m2000) {
             if(f->action.name>=0)battleEngine_displayAttackName(f->action.name,30,0);
             lagi::platform::logging::writef("[A7Combat] turn npc=%d quadrant=%d\n",f->slots[0],q);
+            auditFormationPose(f, "turn");
             f->m28_state=5;
         }
         break;
