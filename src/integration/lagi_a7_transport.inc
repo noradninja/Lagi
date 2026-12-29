@@ -1,5 +1,19 @@
 #include "field/fieldCutsceneTask3.h"
 
+// Observation only: the request service logs independently of the field
+// counter, so correlate the actual owner and value at the existing call site.
+static void lagiTraceFieldSoundOwner(const char* event, const void* owner,
+    const void* field, unsigned state, unsigned counter, unsigned before,
+    unsigned after, unsigned sound)
+{
+    static unsigned remaining = 192;
+    if (!remaining) return;
+    --remaining;
+    lagi::platform::logging::writef(
+        "[FieldSoundOwner] event=%s owner=%p field=%p state=%u counter=%u before=%u after=%u sound=%u\n",
+        event, owner, field, state, counter, before, after, sound);
+}
+
 // FLD_A7 06066404 adjusts the starting and ending yaw. 06069106
 // tracks the moving segment with the existing angular camera task.
 static void skyTransporterSegment_contextCallback_0605c9b4(s_skyTransporterSegment* pThis)
