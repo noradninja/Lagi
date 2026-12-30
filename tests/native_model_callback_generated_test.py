@@ -44,3 +44,39 @@ for path in sorted(upstream.glob("*.cpp")):
     raw += len(pinned)
 assert raw == 5, "review source inventory if registrations change"
 print(f"PASS: two typed native forwarders, {raw} unresolved registrations unchanged")
+
+# A5's existing handlers now use the same typed dispatch contract. The
+# remaining registration arguments must be byte-for-byte equivalent modulo
+# whitespace, and no new field task/handler is selected by this adaptation.
+garil = {
+    "a5_exitTriggerEntity.cpp": ("sA5ExitTriggerEntity", "pThis", "m34_modelCtx",
+                                 "a5ExitTrigger_contextCallback", "(void*)&"),
+    "a5_sandfallEntity.cpp": ("sA5SandfallEntity", "p", "m14_modelCtx",
+                             "a5SandfallEntity_discoveryCallback", "(void*)&"),
+    "a5_sandWorm.cpp": ("sA5SandWorm", "pThis", "m10C_modelCtx",
+                       "a5_sandWorm_renderContextHook", "reinterpret_cast<void*>(&"),
+    "a5_sceneryEntity.cpp": ("sA5SceneryEntity", "pThis", "m24_modelCtx",
+                            "a5SceneryEntity_contextCallback", "(void*)&"),
+}
+def compact(value):
+    return re.sub(r"\s+", "", value)
+
+for name, (owner, task, context, handler, cast) in garil.items():
+    pinned = (upstream.parent / "field_a5" / name).read_text(encoding="utf-8")
+    actual = (generated / ("field_field_a5_" + name)).read_text(encoding="utf-8")
+    old_first = f"initFieldModelRenderContext(&{task}->{context},{task},{cast}{handler}"
+    if cast.startswith("reinterpret"):
+        old_first += ")"
+    old_first += ","
+    new_first = (f"initFieldModelRenderContext(&{task}->{context},static_cast<p_workArea>({task}),"
+                 f"reinterpret_cast<void*>(lagi::field_callback::NativeModelThunk<s_workArea,"
+                 f"sLCSTarget,{owner},sFieldModelRenderContext,&{handler}>::callback()),")
+    old_compact, new_compact = compact(pinned), compact(actual)
+    assert old_compact.count(old_first) == 1, name
+    assert new_compact.count(new_first) == 1, name
+    assert old_first not in new_compact, name
+    # Preserve all other initializer arguments, rather than checking only the
+    # presence of a thunk somewhere in the generated translation unit.
+    tail = old_compact.split(old_first, 1)[1].split(");", 1)[0]
+    assert new_compact.split(new_first, 1)[1].split(");", 1)[0] == tail, name
+print("PASS: all four existing A5 model registrations use the native dispatcher signature")

@@ -121,3 +121,50 @@ function(lagi_adapt_field_callback_boundary relative_path input_text output_var)
  endif()
  set(${output_var} "#include \"lagi/field_callback_boundary.h\"\n#include \"lagi/platform.h\"\n${src}" PARENT_SCOPE)
 endfunction()
+
+# The four existing A5 native callbacks have the same erased registration ABI
+# as the two A7 callbacks already adapted in E.6H.18. Keep the pinned owner and
+# handler, changing only how they are exposed to the common dispatcher.
+function(lagi_adapt_existing_a5_model_registration relative_path input_text output_var)
+ if(relative_path STREQUAL "field/field_a5/a5_exitTriggerEntity.cpp")
+  set(context m34_modelCtx)
+  set(owner sA5ExitTriggerEntity)
+  set(task pThis)
+  set(handler a5ExitTrigger_contextCallback)
+  set(old [=[initFieldModelRenderContext(
+        &pThis->m34_modelCtx,
+        pThis,
+        (void*)&a5ExitTrigger_contextCallback,]=])
+ elseif(relative_path STREQUAL "field/field_a5/a5_sandfallEntity.cpp")
+  set(context m14_modelCtx)
+  set(owner sA5SandfallEntity)
+  set(task p)
+  set(handler a5SandfallEntity_discoveryCallback)
+  set(old [=[initFieldModelRenderContext(&p->m14_modelCtx, p, (void*)&a5SandfallEntity_discoveryCallback,]=])
+ elseif(relative_path STREQUAL "field/field_a5/a5_sandWorm.cpp")
+  set(context m10C_modelCtx)
+  set(owner sA5SandWorm)
+  set(task pThis)
+  set(handler a5_sandWorm_renderContextHook)
+  set(old [=[initFieldModelRenderContext(
+        &pThis->m10C_modelCtx,
+        pThis,
+        reinterpret_cast<void*>(&a5_sandWorm_renderContextHook),]=])
+ elseif(relative_path STREQUAL "field/field_a5/a5_sceneryEntity.cpp")
+  set(context m24_modelCtx)
+  set(owner sA5SceneryEntity)
+  set(task pThis)
+  set(handler a5SceneryEntity_contextCallback)
+  set(old [=[initFieldModelRenderContext(
+        &pThis->m24_modelCtx,
+        pThis,
+        (void*)&a5SceneryEntity_contextCallback,]=])
+ else()
+  message(FATAL_ERROR "Unexpected existing native model registration: ${relative_path}")
+ endif()
+ set(new "initFieldModelRenderContext(&${task}->${context}, static_cast<p_workArea>(${task}),
+        reinterpret_cast<void*>(lagi::field_callback::NativeModelThunk<s_workArea, sLCSTarget, ${owner}, sFieldModelRenderContext, &${handler}>::callback()),")
+ lagi_field_callback_replace_exact("${input_text}" "${old}" "${new}"
+    "${relative_path}/native-registration" src)
+ set(${output_var} "#include \"lagi/native_model_callback.h\"\n${src}" PARENT_SCOPE)
+endfunction()
