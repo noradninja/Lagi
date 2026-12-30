@@ -1,15 +1,27 @@
 # Lagi development status
 
-**Updated 22 November 2026**
-**Current hardware acceptance:** `5e252ba` gameplay paths, plus the subsequent passage-camera correction and overall performance improvement confirmed on 21 November 2026.
+**Updated 30 December 2026 — E.6H.22**
 
-This is the current project overview. The older, dated engineering reports remain useful for source addresses and test evidence, but they are not competing reports on the present build.
+**Latest hardware acceptance:** `9b1834575dd95690e7c88cc6f322c0af493dacdc` (E.6H.21D diagnostic Release, Forbidden Zone enabled).
 
-## Where the game stands
+## Current Disc 1 frontier
 
-The native boot and game sequence reaches the title, name entry, Ruins, flight, Excavation and Valley battles. We have since brought up world-map and camp routes and the first Garil Desert encounters. Not all story events, formations, visual effects or returns are complete.
+The tested route reaches Forbidden Zone after the validated Garil Desert boss, post-boss cinematics and return to Camp. Caravan entry, shop and WORLD exit are tested. The latest logs record six completed Forbidden Zone ordinary battles (32 enemies), two Garil battles (12 enemies), both transporter camera paths and all eight return movements in the longer Forbidden Zone capture. The player confirms returned-key audio and the previous Garil loss of control are corrected.
 
-The main game remains Azel-driven. Lagi supplies resource loading, native Vita services, graphics and audio integration, and synchronization; Neptune renders the captured game presentation. There is no substitute battle engine or separate Vita simulation of the original gameplay.
+The last validated progression boundary is **the final key-return camera completion in Forbidden Zone**. Central activation, the separate center encounter, onward entry, and the Disc 1 end/disc-change handoff are not validated. Disc 1 completion cannot be expressed as a defensible percentage without a full route inventory. See the [README's route table](../README.md#disc-1-progression-status) and [E.6H.22 hardware acceptance](E6H22_HARDWARE_ACCEPTANCE.md).
+
+## Current open issues and priorities
+
+- Field callback admission: unavailable handlers remain fail-closed (including the former sky-laser crash); do not disable the guard to advance the story.
+- Formation/visual parity: Skimmer submergence and protection, detection mesh lifetime and directional WEAK masks are not fully verified. Samples show native mesh forwarding, not final displayed pixels or authored behavior.
+- Progression: audit existing typed native transporter callback, its downstream dependencies and center encounter readiness before activation. Do not infer completion from decoded camera data or force story flags.
+- Performance: defer the cross-area entry/loading/audio starvation investigation and the minor Green Oasis exit slowdown; no new renderer change is indicated by the current logs.
+- Separate special-weapon substate route remains outside the validated ordinary gun-selection fix.
+- Later-disc data mounting is distinct from story implementation/acceptance. Optional battles and Berserk/visual effects still require coverage.
+
+The runtime remains native ARM. Lagi provides resource, platform, task-interface, graphics and audio services; Neptune renders. Preserve existing source ownership and native interfaces. The host SH-2 diagnostics are not compiled into the Vita runtime.
+
+Merge note: main's licensing and packaging changes were integrated without altering the tested source-side gameplay service fixes. The merged tree passed the Vita Release build and native/link/package boundary checks; the exact device-tested revision remains E.6H.21D.
 
 ## Implemented systems
 
@@ -17,14 +29,16 @@ The main game remains Azel-driven. Lagi supplies resource loading, native Vita s
 | --- | --- |
 | Startup and disc access | Original movies, title, name entry, accepted four-disc selector, CUE/BIN mounting and disc-backed assets |
 | Field and towns | Native tasks, scripts, flight, collision, interactions, cinematics, radar, menus and field rendering |
-| Battle | Native A3/A5 bring-up, targeting, weapons, enemy lifecycles, results/rewards and shared progression |
+| Battle | Native A3/A5 and ordinary A7 bring-up, targeting, weapons, enemy lifecycles, results/rewards and shared progression; incomplete formation/center encounter coverage |
 | Graphics | VDP1 geometry, sprites, effects and Gouraud; VDP2 normal/rotation layers, priority, color operations, windows and fades |
 | Audio/video | Native audio and SCSP DSP runtime ARM backend; Sega FILM/Cinepak playback |
 | Persistence | Vita save/load integration and preserved progression fields; see the save-format notes |
 
 These features have different validation histories. A linked task or successful damage calculation does not establish that its complete visual effect or story transition is working.
 
-## Current Garil/Valley work
+## Historical Garil/Valley work (November 2026)
+
+The following entries retain the November evidence and pending-at-the-time checks. They are historical, not an assertion that every listed issue remains open after later device validations.
 
 **New source checkpoints, awaiting device acceptance:** single/horned enemy turns and homing attacks, plus Nanyd rush/coordinated attacks, now use shared battle services. Host/native-contract regressions and full Vita packaging pass. Dual-enemy formation, actor signals, spacing, camera and completion paths are source-connected; combined host boundary checks pass, while whole-encounter device acceptance remains open. Variant combat and intro paths are source-connected with shared model, damage, speech and cleanup services; integrated actor/formation host checks pass, while device acceptance remains open. See [GARIL_ENEMY_ATTACK_TRACE.md](GARIL_ENEMY_ATTACK_TRACE.md).
 

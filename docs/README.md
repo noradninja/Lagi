@@ -7,7 +7,8 @@ Lagi has moved through several major renderer, runtime and battle milestones. Th
 | Document | Purpose |
 | --- | --- |
 | [Project README](../README.md) | Project overview and current scope |
-| [Development status](STATUS.md) | Current playable route, Valley/Garil baseline and open hardware checks |
+| [Development status](STATUS.md) | Current Disc 1 frontier, tested route, known issues and progression gates |
+| [E.6H.22 hardware acceptance](E6H22_HARDWARE_ACCEPTANCE.md) | Garil and Forbidden Zone device evidence; next progression gates |
 | [Building Lagi](BUILDING.md) | Current CMake defaults, Windows paths and build commands |
 | [Architecture](ARCHITECTURE.md) | Ownership between Azel, Lagi and Neptune |
 | [Neptune renderer](NEPTUNE_RENDERER.md) | Shared rendering and presentation systems |
