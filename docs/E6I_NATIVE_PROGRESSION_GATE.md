@@ -57,3 +57,45 @@ validate hardware: selectable supported targets, activation sequence, scene
 transition, encounter initialization, result/return and onward progression.
 Do not request a device test of this admission-only hardening to claim restored
 progression; there is no new playable segment in this checkpoint.
+
+## E.6I.3D - transporter critical path
+
+The E.6H.22 Forbidden Zone battle log records the final key-return camera
+ending at line 11541. The capture contains ordinary A7 battle entries and
+no status 0x0E switch or center encounter entry.
+
+In the generated Release sources, the center transporter publishes its own
+typed native LCS callback. The callback selects the existing field script
+from the returned-key count. At eight returns, the owner can proceed through
+its activation states and create the compiled delayed-exit task. The task
+passes status 0x0E to the shared field-exit helper. That helper either queues
+the status directly or takes its deferred field-exit branch, according to
+the live field state. None of the five unresolved model callbacks is called
+by the inspected transporter owner, callback or delayed-exit task. This
+local call-path result does not establish all prerequisites in the field
+script or the live publication and exit conditions.
+
+The generated module-manager status table maps 0x0E to story battle slot 2.
+The supplied Disc 1 COMMON.DAT (SHA-256
+c709b5cf2a23fe2969caca4b412885db52d13f4c27bcab4c89d7d7cd3c18c0e3)
+maps that slot to overlay/subbattle 2/7. The existing battle manager remaps
+2/7 to overlay 0x13, subbattle 0. The same COMMON overlay table names
+BTL_A7_2.PRG at 0x13 and lists one subbattle. This route reaches the
+separate overlay's current native admission rejection once preflight runs.
+The two missing encounter factories remain prerequisites for admission.
+
+The generated module manager has the 0x0E dispatch entry and a transition
+switch entry. Its normal status-completion evaluator has no explicit 0x0E
+case and falls through to its unsupported-status default if invoked for
+that index. The victory-to-next-module handoff needs separate verification
+and integration. The next numbered status alone does not establish the
+correct result or destination.
+
+First device milestone: confirm ordinary selection of the existing center
+transporter and its native activation, then identify the actual status and
+battle request if the existing build reaches them. The previously packaged
+E.6I.2B diagnostic build can report entry and return of the transporter
+callback. Its absence from the historical E.6H.22 log is expected because
+that build predates the observer. Treat a blocked preflight as the end of
+that test. This source review changes no build behavior and does not
+establish a successful device activation or transport to the next area.
