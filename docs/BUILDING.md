@@ -89,3 +89,7 @@ absence of the retired probe string and the VPK CRC/SELF match. Stale object
 files in a reused build directory are not treated as linked dependencies.
 The host diagnostics use their own independent test driver:
 `tests/guest_runtime_test.ps1` from an MSVC developer environment.
+
+## License / release requirements
+
+See [Licensing and release checklist](LICENSING.md) before distributing a VPK. Every new VPK includes the scoped project license and third-party notices; publish the matching complete corresponding source and review dependency and asset provenance separately. Free, noncommercial distribution does not remove the current audio license requirements.
