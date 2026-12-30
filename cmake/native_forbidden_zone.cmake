@@ -61,9 +61,10 @@ if(relative_path STREQUAL "field/field_a7/a7_skyTransporterSegment.cpp")
   set(source_text "${prefix}\n#include \"lagi_a7_transport.inc\"\n${suffix}")
   string(REPLACE "${old}" "pThis->m2C_counter = len.asS32() / 0x2F68;" source_text "${source_text}")
 
-  # Trace only existing owner mutations and requests. Never alter the gate,
-  # counter width, order, sound ID, or state machine. Match the exact number
-  # of pinned call sites, including both completion branches.
+  # Preserve the existing requests and gate, but bound native ownership
+  # bookkeeping: a release of an empty count must not turn into 255.
+  string(PREPEND source_text "#include \"lagi/native_sound_owner_count.h\"\n")
+  # Match the exact number of pinned call sites, including both completion branches.
   function(lagi_a7_sound_owner_trace anchor replacement expected)
     string(REPLACE "${anchor}" "" removed "${source_text}")
     string(LENGTH "${source_text}" before)
@@ -84,14 +85,18 @@ if(relative_path STREQUAL "field/field_a7/a7_skyTransporterSegment.cpp")
     if(op STREQUAL "++")
       set(event "increment")
       set(expected 1)
+      set(mutation "lagi::nativeSoundOwnerAcquire(pFieldData->m278);")
     else()
       set(event "decrement")
       set(expected 2)
+      set(mutation "lagi::nativeSoundOwnerRelease(pFieldData->m278);")
     endif()
     set(anchor "pFieldData->m278${op};")
     lagi_a7_sound_owner_trace("${anchor}"
-      "{ const unsigned lagiSoundBefore = ${value}; ${anchor} lagiTraceFieldSoundOwner(\"${event}\", ${owner_args}, lagiSoundBefore, ${value}, 0x70); }" ${expected})
+      "{ const unsigned lagiSoundBefore = ${value}; ${mutation} lagiTraceFieldSoundOwner(\"${event}\", ${owner_args}, lagiSoundBefore, ${value}, 0x70); }" ${expected})
   endforeach()
+  lagi_a7_sound_owner_trace("if ((s8)pFieldData->m278 <= 0)"
+    "if (pFieldData->m278 == 0)" 2)
   foreach(request IN ITEMS "playSystemSoundEffect(0x70);" "playBattleSoundEffect(0x70);" "playSystemSoundEffect(0x75);")
     if(request STREQUAL "playSystemSoundEffect(0x70);")
       set(event "start")
