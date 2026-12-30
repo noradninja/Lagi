@@ -8,6 +8,19 @@ static void second(int* value, int amount) { *value -= amount; }
 
 int main() {
     using namespace lagi::field_callback;
+    // Generic owner-chain fixture: any missing stage must yield no list.
+    struct List { int writes=0; } list;
+    struct Subfield { List* m340_pLCS=nullptr; } sub;
+    struct Field { Subfield* m8_pSubFieldData=nullptr; } field;
+    assert(publication_list(static_cast<Field*>(nullptr))==nullptr);
+    assert(publication_list(&field)==nullptr);
+    field.m8_pSubFieldData=&sub;
+    assert(publication_list(&field)==nullptr);
+    sub.m340_pLCS=&list;
+    assert(publication_list(&field)==&list);
+    assert(list.writes==0);
+    sub.m340_pLCS=nullptr;
+    assert(publication_list(&field)==nullptr);
     static_assert(!unresolved_guest_address(0));
     static_assert(!unresolved_guest_address(0x05ffffff));
     static_assert(unresolved_guest_address(0x06000000));

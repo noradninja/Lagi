@@ -63,7 +63,14 @@ function(lagi_adapt_field_callback_boundary relative_path input_text output_var)
             unsigned(reinterpret_cast<std::uintptr_t>(r5->m4_callback)));
         return;
     }]=])
-  set(sites register publish lock dispatch)
+  set(list_old [=[    s_LCSTask* r13 = getFieldTaskPtr()->m8_pSubFieldData->m340_pLCS;
+
+    r14->m19 &= ~0x30;]=])
+  set(list_new [=[    s_LCSTask* r13 = lagi::field_callback::publication_list(getFieldTaskPtr());
+    if (!r14 || !r13) return;
+
+    r14->m19 &= ~0x30;]=])
+  set(sites register list publish lock dispatch)
  elseif(relative_path STREQUAL "field/fieldModelRender.cpp")
   set(register_old [=[    pCtx->m4_initCallback = callback;]=])
   set(register_new [=[    const auto registration = lagi::field_callback::prepare_registration(callback);
@@ -88,7 +95,19 @@ function(lagi_adapt_field_callback_boundary relative_path input_text output_var)
     if (lagi::field_callback::unresolved_guest_callback(pCtx->m4_initCallback))
         return;
     if ((pCtx->m18_visibilityFlags & 1) == 0)]=])
-  set(sites register publish)
+  set(list_old [=[    s_LCSTask* pLCS = getFieldTaskPtr()->m8_pSubFieldData->m340_pLCS;
+
+    pCtx->m19_drawFlags &= 0xCF;]=])
+  set(list_new [=[    s_LCSTask* pLCSTask = lagi::field_callback::publication_list(getFieldTaskPtr());
+    if (!pCtx || !pLCSTask) return;
+
+    pCtx->m19_drawFlags &= 0xCF;]=])
+  set(list_again_old [=[        s_LCSTask* pLCSTask = getFieldTaskPtr()->m8_pSubFieldData->m340_pLCS;
+        pLCSTask->m10++;
+        if (pLCSTask != nullptr && pLCSTask->mC < 0x100)]=])
+  set(list_again_new [=[        pLCSTask->m10++;
+        if (pLCSTask->mC < 0x100)]=])
+  set(sites register list publish list_again)
  else()
   message(FATAL_ERROR "Unexpected field callback source: ${relative_path}")
  endif()

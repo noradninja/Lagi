@@ -10,6 +10,16 @@ constexpr bool unresolved_guest_address(std::uintptr_t address) noexcept {
     return address >= 0x06000000u && address < 0x06100000u;
 }
 
+// Resolve only the currently published native field context. The caller owns
+// the lifetime of each non-null pointer; this is not a stale-pointer verifier.
+// No publication or work-area dereference is possible while the field, its
+// subfield or the interaction list has not been created (or is being cleared).
+template<class Field>
+auto publication_list(Field* field) noexcept -> decltype(field->m8_pSubFieldData->m340_pLCS) {
+    if (!field || !field->m8_pSubFieldData) return nullptr;
+    return field->m8_pSubFieldData->m340_pLCS;
+}
+
 enum class CallbackKind { none, native_candidate, unresolved_guest };
 
 template<class Pointer>
