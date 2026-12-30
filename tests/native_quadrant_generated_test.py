@@ -8,9 +8,13 @@ targets = (root / "battle_battleOverlay_C.cpp").read_text(encoding="utf-8")
 if len(sys.argv) > 2 and sys.argv[2] == "OFF":
     assert "lagi_battle_quadrant_audit.inc" not in engine + targets
     assert "lagiAuditTargetEpoch" not in targets
+    assert "lagiAuditGunReadiness" not in engine
+    assert "lagiResetRadarAudit" not in engine
 else:
     assert engine.count('lagi_battle_quadrant_audit.inc') == 1
     assert engine.count('lagiAuditRadar(') == 4
+    assert engine.count('lagiResetRadarAudit();') == 1
+    assert engine.count('lagiAuditGunReadiness(pThis);') == 1
     for label in ('Safety', 'Danger', 'Attack', 'orbit'):
         assert engine.count('"' + label + '", lagiAuditBefore') == 1
     assert targets.count('lagi_battle_quadrant_audit.inc') == 1

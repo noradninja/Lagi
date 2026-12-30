@@ -17,6 +17,10 @@ if(relative_path STREQUAL "battle/battleEngine.cpp")
   set(anchor "void battleEngine_FlagQuadrantBitForSafety(u16 uParm1)")
   lagi_quadrant_audit_replace("${anchor}"
     "#include \"lagi_battle_quadrant_audit.inc\"\n\n${anchor}")
+  set(anchor "void battleEngine_Init(s_battleEngine* pThis, sSaturnPtr overlayBattleData)\n{")
+  lagi_quadrant_audit_replace("${anchor}" "${anchor}\n    lagiResetRadarAudit();")
+  set(anchor "void updateBattleIntro(s_battleEngine* pThis)\n{")
+  lagi_quadrant_audit_replace("${anchor}" "${anchor}\n    lagiAuditGunReadiness(pThis);")
   foreach(kind IN ITEMS Safety Danger Attack)
     set(anchor "void battleEngine_FlagQuadrantBitFor${kind}(u16 uParm1)\n{")
     lagi_quadrant_audit_replace("${anchor}"
