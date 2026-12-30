@@ -11,6 +11,7 @@ Lagi has moved through several major renderer, runtime and battle milestones. Th
 | [E.6H.22 hardware acceptance](E6H22_HARDWARE_ACCEPTANCE.md) | Garil and Forbidden Zone device evidence; next progression gates |
 | [E.6I native progression gate](E6I_NATIVE_PROGRESSION_GATE.md) | Field-owner readiness, downstream admission and remaining native dependencies (feature branch) |
 | [E.6I native field validation](E6I_NATIVE_FIELD_VALIDATION.md) | Shared publication guard, opt-in bounded callback observations and limited hardware regression |
+| [E.6I callback reuse audit](E6I_CALLBACK_REUSE_AUDIT.md) | Cross-image exact-prefix comparison and native owner availability; no new callback admitted |
 | [Building Lagi](BUILDING.md) | Current CMake defaults, Windows paths and build commands |
 | [Architecture](ARCHITECTURE.md) | Ownership between Azel, Lagi and Neptune |
 | [Neptune renderer](NEPTUNE_RENDERER.md) | Shared rendering and presentation systems |

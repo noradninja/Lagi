@@ -22,4 +22,31 @@ except ValueError:
     pass
 else:
     raise AssertionError('image overflow was accepted')
-print('PASS: generic callback image audit synthetic cases')
+# Synthetic exact-prefix matching (not an instruction or actual game fixture).
+source = bytes(range(96))
+comparison = bytearray(b"\xff" * 100)
+comparison[4:68] = source[0:64]
+comparison[70:78] = source[0:8]
+# Odd-offset hit must not be counted.
+comparison[81:89] = source[0:8]
+assert m.exact_prefix_matches(source, base, base, comparison, base+0x200) == {
+    8:(base+0x204,base+0x246),16:(base+0x204,),32:(base+0x204,),64:(base+0x204,)}
+assert m.exact_prefix_matches(source, base, base, source, base, exclude_source_entry=True) == {
+    8:(),16:(),32:(),64:()}
+repeated = source[:64]+source[:64]
+assert m.exact_prefix_matches(repeated, base, base, repeated, base,
+                              exclude_source_entry=True)[64] == (base+64,)
+# Source/target bases may differ; target alignment follows its address, not offset.
+assert m.exact_prefix_matches(source, base, base, comparison, base+0x201)[8] == (base+0x252,)
+for kwargs in [dict(address=base+1),dict(address=base+90),dict(widths=()),
+               dict(widths=(3,)),dict(comparison_base=0xfffffff0),
+               dict(exclude_source_entry=True)]:
+    args=dict(source=source,source_base=base,address=base,comparison=comparison,comparison_base=base)
+    args.update(kwargs)
+    try:
+        m.exact_prefix_matches(**args)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError(f"invalid comparison was accepted: {kwargs}")
+print('PASS: generic callback image audit and exact-prefix synthetic cases')
