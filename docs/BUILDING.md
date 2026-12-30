@@ -67,6 +67,29 @@ Our main authored test path runs from the title and Ruins through flight, Excava
 
 Shaders are in `shaders/`. Portable and original-data fixtures live in `tests/`; logging/performance tools live in `tools/`. The SCSP DSP runtime ARM backend is the default and does not require a `dsp_backend.txt` override.
 
+
+## Native execution boundary (E.6H.15, Forbidden Zone branch)
+
+The bounded SH-2 diagnostic is strictly a host development tool under
+`tools/guest_runtime/`. Do not compile or link it into the Vita binary, expose
+its include directory to the device target, or route native task callbacks
+through it. No device flag enables it. The former startup probe is retired;
+if updating an older build directory, remove its stale cache option with
+`-U LAGI_GUEST_COMPAT_PROBE` when configuring.
+
+For a Release/Ninja build, add `-DCMAKE_EXPORT_COMPILE_COMMANDS=ON` at
+configuration and run the boundary audit after building the VPK:
+
+```powershell
+python tests/native_runtime_boundary_test.py --build-dir cmake-build-vita-production --nm "$env:VITASDK/bin/arm-vita-eabi-nm.exe"
+```
+
+This checks the actual compile/link graph, unstripped linked ELF symbols,
+absence of the retired probe string and the VPK CRC/SELF match. Stale object
+files in a reused build directory are not treated as linked dependencies.
+The host diagnostics use their own independent test driver:
+`tests/guest_runtime_test.ps1` from an MSVC developer environment.
+
 ## License / release requirements
 
 See [Licensing and release checklist](LICENSING.md) before distributing a VPK. Every new VPK includes the scoped project license and third-party notices; publish the matching complete corresponding source and review dependency and asset provenance separately. Free, noncommercial distribution does not remove the current audio license requirements.

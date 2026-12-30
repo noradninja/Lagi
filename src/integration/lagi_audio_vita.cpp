@@ -805,6 +805,14 @@ void submit_sound_request(const PendingSound& request)
     if (!g_sequence || request.soundIndex < 0)
         return;
 
+    if((g_sequenceNumber==11 || g_sequenceNumber==15 || g_sequenceNumber==12 || g_sequenceNumber==16) &&
+       (request.soundIndex==0x70 || request.soundIndex==0x75 ||
+        request.soundIndex==0x69 || request.soundIndex==0x6c)) {
+        const auto config=sound_config_for(static_cast<s16>(request.soundIndex));
+        lagi::platform::logging::writef("[A7Sound] sequence=%d sound=%d command=%d slot=%d\n",
+            int(g_sequenceNumber),int(request.soundIndex),int(request.bankIndex),
+            config.isNull()?-1:int(readSaturnS8(config+3)));
+    }
     if (request.bankIndex == 1) {
         const sSaturnPtr config =
             sound_config_for(static_cast<s16>(request.soundIndex));

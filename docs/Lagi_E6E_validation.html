@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lagi Â· E.6E hardware validation</title>
+<style>
+body{max-width:45rem;margin:4vh auto;padding:1.2rem;background:#0c1821;color:#efefeb;font:17px/1.55 system-ui}
+h1{line-height:1.1}small,b{color:#80e6c0}label,section,pre{display:block;background:#162937;padding:1rem;margin:.6rem 0;border-radius:.5rem}
+select,input,button,textarea{font:inherit;max-width:100%;accent-color:#80e6c0}
+select{float:right;margin-left:.5rem}label{display:flow-root}button{padding:.6rem 1rem;background:#80e6c0;color:#0c1821;border:0;border-radius:.4rem}
+pre{white-space:pre-wrap;overflow-wrap:anywhere}textarea{box-sizing:border-box;width:100%}
+</style>
+<small>NEPTUNE / E.6E &middot; eef3e11</small>
+<h1>Forbidden Zone combat</h1>
+<p>Use a spare save with a visible morph color and unopened transporter blocks. Stop before targeting the unlocked center. Its separate boss overlay still waits on white.</p>
+<section><b>First run</b><ol>
+<li>Take a reference image of the dragon in flight. Fight at least three times without opening morph. Check color immediately after each victory. If wrong, capture before and after visiting morph and note the encounter number.</li>
+<li>Listen during the opening message. Look behind the Lazara for the mesh. Switch flanks twice, then stop moving. Compare forced shifts and actual attacks. Watch a kill and the final defeat.</li>
+<li>For six skimmers, stay at the front long enough to observe a pause. Move to the side, then rear. Check the mesh during dives, spray on return and whether targeting recovers. Test a last survivor.</li>
+<li>Follow the first and last blocks. Listen from launch through travel and arrival. Verify the camera returns and control resumes. Save the report and the original log.</li>
+</ol></section>
+<section><b>Open the fresh lagi.log</b><p>The file stays on this device. Save the report below and return it with the original log.</p><input id="file" type="file" aria-label="Vita log"></section>
+<pre id="out">Waiting for the combat log</pre>
+<div id="checks"></div>
+<textarea id="notes" rows="5" placeholder="Device, FPS, enemy count, attacks, rewards and last visible action if stalled" aria-label="Notes"></textarea>
+<p><button id="save">Save test report</button></p>
+<small>Return the original log as well. Video is only needed for a visible regression.</small>
+<script>
+const el=id=>document.getElementById(id);
+const checks=[
+ 'Flight, music and reference color before combat',
+ 'Opening sound starts and stops with the introduction',
+ 'Rear mesh follows Lazara and clears after the effect',
+ 'Normal control resumes before the next hostile action',
+ 'Flank evasion, Laser and Laser Storm remain playable',
+ 'Skimmers begin at the surface, lock and dive',
+ 'Underwater mesh clears on resurfacing, spray visible',
+ 'Side Energy Sphere and prepared Ray Blast',
+ 'WEAK, damage and last survivor targeting',
+ 'Breakup visible on regular kill and last enemy',
+ 'Victory and rewards once, flight resumes',
+ 'Dragon color after first return','Dragon color after repeated returns',
+ 'Transporter launch, travel and arrival sounds',
+ 'First block camera tracks and releases','Last block camera tracks and releases',
+ 'Center unlocks, controls resume before targeting it',
+ 'Stable water, frame pacing and audio throughout'];
+for(const item of checks){
+ const row=document.createElement('label');
+ row.innerHTML='<select><option>Pending</option><option>PASS</option><option>FAIL</option><option>N/T</option></select>'+item;
+ el('checks').append(row);
+}
+function review(log){
+ const names=['Scavengers','Lazara','Lazara','Lazara Skimmers','Lazara','Lazara Hunting Group','Hellions','Hellions','Hellions'];
+ const moves={'-2':'Hold','-1':'Dive',2:'Laser',3:'Laser Storm',4:'Evasion',5:'Displacer Shield cue',6:'Poor evasion',9:'Ray Blast',10:'Energy Sphere',13:'Stone Slasher',16:'Laser',17:'Provocation / shift',19:'Laser',20:'Laser Storm',21:'Evasion',22:'Ray Blast',23:'Laser Stream',25:'Poor evasion'};
+ const rows=[],events=[],seen=new Set();
+ let battle,requested,phase;
+ for(const line of log.split(/\r?\n/)){
+   if(/\[(A7Transport|A7Sound|BattlePalette)\]/.test(line))
+     events.push('After start '+rows.length+' '+line.trim());
+   if(battle && /\[(A7Clock|A7Intro|A7Mesh|A7Death)\]/.test(line))battle.motion.push(line.trim());
+   const request=line.match(/\[GarilBattleRiders\] overlay=2 sub=(\d+)\b/);
+   if(request){requested=request[1];phase='requested';}
+   if(requested && line.includes('[BattleStartup] generic data ready'))phase='generic data loaded';
+   if(requested && line.includes('[AzelFS] loaded BTL_A7.PRG'))phase='A7 data loaded';
+   if(battle && line.includes('[BattleEntryPhase]'))battle.phase=line.trim();
+   const entry=line.match(/\[BattleStartup\] enter BTL_A7\.PRG overlay=2 sub=(\d+)\b/);
+   if(entry){
+     requested=null;
+     battle={sub:entry[1],actions:[],motion:[],factors:new Set(),actors:0,turns:0,hits:0,kills:0,returnSeen:false,setup:'setup missing'};
+     rows.push(battle);seen.add(entry[1]);continue;
+   }
+   if(line.includes('[BattleStartup] waiting:') || line.includes('[ForbiddenZone] unsupported'))
+     events.push(line);
+   if(line.includes('[BattleStartup] enter '))battle=null;
+   if(!battle)continue;
+   const action=line.match(/\[A7Action\] .*attack=(-?\d+) quadrant=(\d+).* shift=(\d+)/);
+   if(action)battle.actions.push('Q'+action[2]+' '+(moves[action[1]]||action[1])+(action[3]!='0'?' move '+action[3]:''));
+   if(line.includes('[A7Motion]'))battle.motion.push(line.split('[A7Motion] ')[1]);
+   if(line.includes('[A7Targets]'))battle.factors.add(line.split('[A7Targets] ')[1]);
+   if(line.includes('sphere allocation failed'))events.push(line);
+   if(line.includes('[A7Combat] actor=')){
+     battle.actors++;
+     if(/\b(targets|hp)=0\b/.test(line))events.push(line);
+   }
+   if(line.includes('[A7Combat] factory='))battle.setup=line.split('[A7Combat] ')[1];
+   if(line.includes('[A7Combat] turn '))battle.turns++;
+   if(line.includes('[A7Combat] impact '))battle.hits++;
+   if(line.includes('[A7Combat] defeated '))battle.kills++;
+   if(battle.actors && /\[LagiFieldAdapter\] field=4 sub=\d+ submissions=[1-9]/.test(line)){
+     battle.returnSeen=true;battle=null;
+   }
+ }
+ const result=['Palette copies '+(log.match(/\[BattlePalette\] restored=1/g)||[]).length+
+   ' | Unchanged '+(log.match(/\[BattlePalette\] restored=0/g)||[]).length+
+   ' | Breakups '+(log.match(/\[A7Death\]/g)||[]).length+
+   ' | Dive bottoms '+(log.match(/\[A7Mesh\]/g)||[]).length,'A7 starts '+rows.length+' | Sub-battles seen '+([...seen].join(', ')||'none')];
+ rows.forEach((b,i)=>result.push('#'+(i+1)+' '+names[b.sub]+' sub '+b.sub+' | '+b.setup+'\nActors '+b.actors+
+   ' | Turns '+b.turns+' | Impacts '+b.hits+' | Defeats '+b.kills+
+   ' | Field heartbeat '+(b.returnSeen?'seen':'unconfirmed')+
+   '\nActions '+(b.actions.join(' â†’ ')||'none logged')+
+   '\n'+[...b.factors,...b.motion].join('\n')));
+ if(!log.includes('[A7Intro]'))result.push('No E.6E intro samples. Check the build and log date or capture a longer run.');
+ result.push('Impacts count laser and contact hits only. Verify sphere hits, water, WEAK and lock-on on screen.');
+ if(requested)result.push('A7 sub '+requested+' | '+phase+' | No battle task entry recorded');
+ if(battle && !battle.actors && battle.phase)result.push(battle.phase);
+ return [...result,...new Set(events)].join('\n');
+}
+el('file').onchange=async e=>{
+ const file=e.target.files[0];
+ el('out').textContent='Waiting for a readable log';
+ if(file)try{el('out').textContent=review(await file.text());}
+ catch{el('out').textContent='Unable to read this file. Select the original log again.';}
+};
+el('save').onclick=()=>{
+ const counts={};
+ for(const input of document.querySelectorAll('select'))counts[input.value]=(counts[input.value]||0)+1;
+ const text=['Lagi E.6E Â· eef3e11',Object.entries(counts).map(([k,v])=>v+' '+k).join(', '),el('out').textContent,...Array.from(document.querySelectorAll('select'),(s,i)=>s.value+' Â· '+checks[i]),el('notes').value].join('\n');
+ const a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob([text],{type:'text/plain'}));
+ a.download='Lagi_E6E_result.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+</script></html>

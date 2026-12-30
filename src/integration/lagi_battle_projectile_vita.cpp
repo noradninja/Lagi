@@ -188,7 +188,12 @@ bool lagiCreateNativeBallisticQuadProjectile(const sVec3_FP& source,
     const sVec3_FP& target,sSaturnPtr descriptor)
 {
     if(descriptor.isNull())return false;
-    const auto d=lagiReadBattleProjectileDescriptor(descriptor);
+    return lagiLaunchBallisticQuad(source,target,lagiReadBattleProjectileDescriptor(descriptor));
+}
+
+bool lagiLaunchBallisticQuad(const sVec3_FP& source,const sVec3_FP& target,
+    const sLagiBattleProjectileDescriptor& d)
+{
     if(d.hierarchy || d.quad.isNull() || d.travel<=0 || d.lifetime<0 ||
        d.slot>=dramAllocatorEnd.size() ||
        (!d.muzzle.isNull() && d.muzzleSlot!=d.slot) ||

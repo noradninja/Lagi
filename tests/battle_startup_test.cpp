@@ -17,7 +17,11 @@ struct FadeValue{int value=255;int getInteger()const{return value;}};
 struct {struct {bool m20_stopped=true;FadeValue m0_color[3];}m0_fade0;}g_fadeControls;
 unsigned resourceBytes=lagi::battle_generic_minimum_bytes;
 unsigned tutorialBytes=392928;
-unsigned getFileSize(const char* name){if(std::string(name)=="BTL_T0.PRG")return tutorialBytes;assert(std::string(name)=="BTL_A3.PRG");return resourceBytes;}
+unsigned zoneBytes=391532;
+unsigned getFileSize(const char* name){
+    if (std::string(name)=="BTL_A7.PRG") return zoneBytes;
+    if (std::string(name).find("BTL_A5")==0) return 1;
+    if(std::string(name)=="BTL_T0.PRG")return tutorialBytes;assert(std::string(name)=="BTL_A3.PRG");return resourceBytes;}
 struct BTL_GenericData{u8* m_data=nullptr;unsigned m_dataSize=0;static void staticInit();};
 BTL_GenericData* g_BTL_GenericData=nullptr;
 void BTL_GenericData::staticInit(){
@@ -32,6 +36,18 @@ int bossEntries=0;
 int tutorialEntries=0;
 s_workArea* overlayStart_BTL_T0(s_workArea* parent){assert(parent==expectedParent);++tutorialEntries;return allocationSucceeds?parent:nullptr;}
 s_workArea* overlayStart_BTL_A3_2(s_workArea* parent){assert(parent==expectedParent);++bossEntries;return allocationSucceeds?parent:nullptr;}
+int zoneEntries=0,desertEntries=0;
+s_workArea* overlayStart_BTL_A7(s_workArea* parent){
+    assert(parent==expectedParent);++zoneEntries;return allocationSucceeds?parent:nullptr;
+}
+s_workArea* overlayStart_BTL_A5(s_workArea* parent){++desertEntries;return parent;}
+s_workArea* overlayStart_BTL_A5_2(s_workArea* parent){++desertEntries;return parent;}
+s_workArea* overlayStart_BTL_A5_3(s_workArea* parent){++desertEntries;return parent;}
+struct {struct {u8 m2_rider1=1,m3_rider2=2;} gameStats;} mainGameState;
+std::string startupError;
+int genericDisc=-1;
+bool bossGrowthOwnerReady(const void*){return false;}
+void lagiRegisterNativeVdp1Owner(const void*,lagi::NativeVdp1OwnerRegistration::Ready){}
 #include "service.inc"
 struct sBattleOverlayTask:s_workArea {int m0=1,m2_numLoadedFnt=0;};
 struct {int m4=0;}graphicEngineStatus;
@@ -43,7 +59,7 @@ int main(){
     const int firstError=reports;assert(!lagiPrepareNativeA3Battle() && reports==firstError);
     gBattleManager=&manager;gCommonFile=&common;
     assert(!lagiPrepareNativeA3Battle());
-    common.battleOverlaySetup={{"BTL_A3.PRG",10},{"BTL_A3_2.PRG",2},{"BTL_A5.PRG",1},{"BTL_T0.PRG",6}};
+    common.battleOverlaySetup={{"BTL_A3.PRG",10},{"BTL_A3_2.PRG",2},{"BTL_A7_2.PRG",1},{"BTL_T0.PRG",6}};
     manager.m2_currentBattleOverlayId=-1;assert(!lagiPrepareNativeA3Battle());
     manager.m2_currentBattleOverlayId=2;assert(!lagiPrepareNativeA3Battle() && initializations==0);
     manager.m2_currentBattleOverlayId=0;manager.m6_subBattleId=10;assert(!lagiPrepareNativeA3Battle());
@@ -89,6 +105,48 @@ int main(){
     manager.m6_subBattleId=0;tutorialBytes=392927;assert(!lagiPrepareNativeA3Battle());tutorialBytes=392928;
     allocationSucceeds=false;assert(!lagiEnterNativeA3Battle(&parent));allocationSucceeds=true;
     manager.m2_currentBattleOverlayId=2;assert(!lagiEnterNativeA3Battle(&parent) && tutorialEntries==7 && entries==started);
+    sBattleOverlayTask blocked;expectedParent=&blocked;
+    battleOverlayTask_Draw(&blocked);
+    assert(blocked.m0==1 && !blocked.m2_numLoadedFnt);
+    common.battleOverlaySetup[2]={"BTL_A7.PRG",9,"BTL_A7.FNT"};
+#if LAGI_FORBIDDEN_ZONE
+    zoneBytes=391531;
+    battleOverlayTask_Draw(&blocked);
+    assert(blocked.m0==1 && !blocked.m2_numLoadedFnt && !zoneEntries);
+    zoneBytes=391532;
+    manager.m6_subBattleId=9;
+    battleOverlayTask_Draw(&blocked);
+    assert(blocked.m0==1 && !blocked.m2_numLoadedFnt && !zoneEntries);
+    for(int sub=0;sub<9;++sub){
+        manager.m6_subBattleId=sub;
+        sBattleOverlayTask a7;expectedParent=&a7;
+        lagi::battleLoadingCover.begin();
+        const int before=fontLoads;
+        allocationSucceeds=false;
+        battleOverlayTask_Draw(&a7);
+        assert(a7.m0==1 && zoneEntries==2*sub+1 && fontLoads==before+2);
+        allocationSucceeds=true;
+        battleOverlayTask_Draw(&a7);
+        assert(a7.m0==2 && zoneEntries==2*sub+2 && fontLoads==before+2);
+        battleOverlayTask_Draw(&a7);
+        assert(zoneEntries==2*sub+2 && entries==started);
+        // E.6B continued publishing 119 field submissions without an engine.
+        assert(lagi::battleLoadingCover.retainPreviousScene(119,false));
+        assert(lagi::battleLoadingCover.retainPreviousScene(0,true));
+        assert(!lagi::battleLoadingCover.retainPreviousScene(1,true));
+    }
+#else
+    battleOverlayTask_Draw(&blocked);
+    assert(blocked.m0==1 && !blocked.m2_numLoadedFnt && !zoneEntries);
+#endif
+    manager.m6_subBattleId=0;
+    for(auto name:{"BTL_A5.PRG","BTL_A5_2.PRG","BTL_A5_3.PRG"}){
+        common.battleOverlaySetup[2]={name,1};
+        sBattleOverlayTask desert;
+        battleOverlayTask_Draw(&desert);
+        assert(desert.m0==2);
+    }
+    assert(desertEntries==3);
     delete[] g_BTL_GenericData->m_data;delete g_BTL_GenericData;g_BTL_GenericData=nullptr;
-    puts("PASS: production A3/T0 preflight and generated native overlay Draw: six tutorial indices, truncated tutorial resource, explicit factory/no fallback, generic-data retry/once-init, authored IDs, unsupported overlay/disc rejection, factory retry without duplicate fonts, running-state handoff; mocked engine/data parser");
+    puts("PASS: generated overlay Draw, production preflight and dispatch, mocked factories, fade and retry");
 }

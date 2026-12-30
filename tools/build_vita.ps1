@@ -2,6 +2,7 @@
 param(
     [switch]$Diagnostics,
     [switch]$ConfigureOnly,
+    [switch]$ForbiddenZone,
     [ValidateRange(1,128)][int]$Jobs=8
 )
 $ErrorActionPreference='Stop'
@@ -11,6 +12,11 @@ $compact='ON'
 if ($Diagnostics) {
     $build=Join-Path $root 'cmake-build-vita-diagnostics'
     $compact='OFF'
+}
+$zone='OFF'
+if ($ForbiddenZone) {
+    $zone='ON'
+    $build+='-forbidden-zone'
 }
 $originalPath=$env:Path
 $originalSdk=$env:VITASDK
@@ -42,6 +48,7 @@ try {
     $sdkPath=$env:VITASDK.Replace('\','/')
     $options=@('-DCMAKE_BUILD_TYPE=Release',"-DVITASDK=$sdkPath",
         "-DCMAKE_TOOLCHAIN_FILE=$sdkPath/share/vita.toolchain.cmake",
+        "-DLAGI_FORBIDDEN_ZONE:BOOL=$zone",
         "-DLAGI_FIELD_COMPACT_LOG:BOOL=$compact")
     cmake -S $root -B $build -G Ninja -C "$root/cmake/LagiProduction.cmake" @options
     if ($LASTEXITCODE) { throw 'Vita configuration failed.' }
@@ -51,6 +58,7 @@ try {
         if ($cache -notcontains "LAGI_$($setting):BOOL=ON") { throw "Missing production option $setting" }
     }
     if ($cache -notcontains "LAGI_FIELD_COMPACT_LOG:BOOL=$compact") { throw 'Unexpected field logging mode.' }
+    if ($cache -notcontains "LAGI_FORBIDDEN_ZONE:BOOL=$zone") { throw 'Unexpected Forbidden Zone mode.' }
     if (!$ConfigureOnly) {
         cmake --build $build --target Lagi.vpk-vpk --parallel $Jobs
         if ($LASTEXITCODE) { throw 'Vita package build failed.' }

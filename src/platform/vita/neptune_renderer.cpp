@@ -10731,6 +10731,19 @@ static bool buildNativeSceneFrame()
             appendWithState(submission.state);
         const auto count=g_sceneCpuMesh.polygonRecords.size()-first;
         if(count)g_sceneSubmissionRanges.push_back({first,count,submissionOrder});
+        if(submission.submissionAuditId) {
+            // Observe the actual flattened records, not a guessed effect role.
+            static unsigned auditBudget=4096;
+            if(auditBudget) {
+                --auditBudget;
+                unsigned mesh=0;
+                for(std::size_t p=first;p<first+count;++p)
+                    mesh+=bool(g_sceneCpuMesh.polygonRecords[p].cmdPmod&0x0100u);
+                logging::writef("[NativeEffectAppend] id=%u model=%p generation=%llu polygons=%u mesh=%u\n",
+                    unsigned(submission.submissionAuditId),static_cast<void*>(submission.model),
+                    static_cast<unsigned long long>(submission.modelGeneration),unsigned(count),mesh);
+            }
+        }
     }
     // Assembly emits ranges in physical order before the Azel sort. Prove
     // exact coverage with a walk over model descriptors. Any Edge or shadow

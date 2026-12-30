@@ -38,6 +38,20 @@ elseif(relative_path STREQUAL "battle/battleEngine.cpp")
  # do not start the energy-consuming phase for an unavailable selection.
  lagi_replace_target_anchor("            pThis->m38D_battleSubMode = 3;\n            pThis->m384_battleModeDelay = 0;\n            break;\n        }\n    case 3: // consume energy bar"
   "            if (!${selected}) break;\n            pThis->m38D_battleSubMode = 3;\n            pThis->m384_battleModeDelay = 0;\n            break;\n        }\n    case 3: // consume energy bar" 1)
+ # A zero count is a transient registry publication, not a committed shot.
+ # Keep the existing cancellation path available even when there is no
+ # target to select. Close the selection-only block before input handling.
+ set(count "gBattleManager->m10_battleOverlay->mC_targetSystem->m20A_numSelectableEnemies")
+ set(input_boundary [=[            gBattleManager->m10_battleOverlay->m8_gridTask->m140_desiredCameraTarget[2] = -vecDistance(*pThis->m3D4_pCurrentCameraPosition, *pThis->m3D8_pDesiredCameraPosition);
+
+            if ((graphicEngineStatus.m4514.m0_inputDevices[0].m0_current.m8_newButtonDown & 6) == 0)]=])
+ set(open_cancel [=[            gBattleManager->m10_battleOverlay->m8_gridTask->m140_desiredCameraTarget[2] = -vecDistance(*pThis->m3D4_pCurrentCameraPosition, *pThis->m3D8_pDesiredCameraPosition);
+        }
+
+            if ((graphicEngineStatus.m4514.m0_inputDevices[0].m0_current.m8_newButtonDown & 6) == 0)]=])
+ lagi_replace_target_anchor("${input_boundary}" "${open_cancel}" 1)
+ lagi_replace_target_anchor("if (!${selected}) break;\n            pThis->m38D_battleSubMode = 3;\n            pThis->m384_battleModeDelay = 0;\n            break;\n        }\n    case 3: // consume energy bar"
+  "if (${count} <= 0 || !${selected}) break;\n            pThis->m38D_battleSubMode = 3;\n            pThis->m384_battleModeDelay = 0;\n            break;\n    case 3: // consume energy bar" 1)
  foreach(index IN ITEMS "pThis->m384_battleModeDelay" "0")
   lagi_replace_target_anchor("${snapshot}[${index}]->m4_targetable->m50_flags |= 0x20000;\n                    ${snapshot}[${index}]->m4_targetable->m50_flags &= ~0x10000;"
    "if (auto* entry=lagi::nativeLiveTargetAt(${snapshot},${index})) { entry->m50_flags |= 0x20000; entry->m50_flags &= ~0x10000; }" 1)

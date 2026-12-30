@@ -17,6 +17,10 @@ s_workArea* lagiCreateNativeHomingBattleProjectile(s_workAreaCopy* parent,
 bool lagiCreateNativeBallisticQuadProjectile(const sVec3_FP& source,
     const sVec3_FP& target,sSaturnPtr descriptor);
 
+struct sLagiBattleProjectileDescriptor;
+bool lagiLaunchBallisticQuad(const sVec3_FP& source,const sVec3_FP& target,
+    const sLagiBattleProjectileDescriptor& descriptor);
+
 // Parent owns the live world-space hotpoint and state for this child task.
 // Charge quads have private mutable frame dimensions, never shared-cache writes.
 s_workArea* lagiCreateNativeBattleChargeQuad(s_workAreaCopy* parent,

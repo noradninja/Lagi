@@ -6,6 +6,7 @@
 #include <unordered_map>
 #include <memory>
 #include <new>
+#include <vector>
 using s32=int32_t;using u32=uintptr_t;using u16=uint16_t;
 struct sVec3_FP {int m0_X=0,m4_Y=0,m8_Z=0;};
 using Vec=sVec3_FP;
@@ -21,7 +22,7 @@ struct sParticlePoolManager {
  int m10_currentIndex=0,m14_maxParticles=3,m18_activeCount=0,m1C_peakActiveCount=0;
 };
 struct sParticleSpawnConfig {
- Vec *m0_pPosition,*m4_pVelocity;void* m8_pQuadData=nullptr;
+ Vec *m0_pPosition,*m4_pVelocity;const std::vector<int>* m8_pQuadData=nullptr;
  int mC_velocityScaleX=0,m10_velocityScaleY=0;
  int(*m14_updateFunc)(sParticleSlot*);int m18_heapSize;void* m1C_heapData;
 };
@@ -41,7 +42,7 @@ Field* getFieldTaskPtr(){return &field;}
 struct {int m10_palette=0;}vdp2PrintStatus;
 void vdp2DebugPrintSetPosition(int,int){}
 void vdp2PrintfSmallFont(const char*,int,int){}
-void particleInitSub(Quad*,u16,void*){}
+void particleInitSub(Quad*,u16,const std::vector<int>*){}
 void particleDrawSimple(sParticleSlot*){}
 void particleDrawBillboard(sParticleSlot*){}
 s32 spawnParticleInPool(sParticlePoolManager*,sParticleSpawnConfig*,s32);
@@ -55,7 +56,15 @@ int finished(sParticleSlot*){return 2;}
 int main() {
  sParticleSlot slots[3];sParticlePoolManager pool{ {},slots,slots };
  Vec position{1,2,3},velocity{4,5,6};int payload=0x12345678;
+ std::vector<int> frameData{1},emptyData;
  sParticleSpawnConfig desc{&position,&velocity,nullptr,0,0,finished,sizeof(payload),&payload};
+ assert(!spawnParticleInPool(&pool,&desc,0));
+ desc.m8_pQuadData=&emptyData;
+ assert(!spawnParticleInPool(&pool,&desc,0));
+ assert(!pool.m18_activeCount && allocations.empty());
+ desc.m8_pQuadData=&frameData;
+ assert(!spawnParticleInPool(nullptr,&desc,0));
+ assert(!spawnParticleInPool(&pool,nullptr,0));
  // A long-running pool must not retain completed payloads until field teardown.
  for(int cycle=0;cycle<10000;++cycle) {
   for(int i=0;i<3;++i)assert(spawnParticleInPool(&pool,&desc,i&1)==1);

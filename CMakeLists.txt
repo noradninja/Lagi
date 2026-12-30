@@ -15,6 +15,7 @@ set(VITA_VERSION "00.40")
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+option(LAGI_FORBIDDEN_ZONE "Enable native WORLD Forbidden Zone field 4" OFF)
 option(LAGI_STOCHASTIC_FILTER "Use SGX stochastic filter for UI and Cinepak" ON)
 option(LAGI_DITHER_LOOKUP "Use a repeating FP16 offset texture instead of screen parity arithmetic" ON)
 option(LAGI_FULLRES "Render native Vita gameplay/movie modes at 960x544 (test only)" ON)
@@ -22,6 +23,7 @@ option(LAGI_AZEL_PROBE "Compile an Azel source portability probe" ON)
 option(LAGI_AZEL_RUINS_LINK_TRIM "Temporarily discard unreachable Azel code for Ruins bring-up" ON)
 option(LAGI_BATTLE_NATIVE_BUILD "Compile native battle engine/A3 bring-up dependencies (does not enable encounters)" ON)
 option(LAGI_BATTLE_LINK_AUDIT "Retain native A3 battle entry to audit its full link graph without executing it" OFF)
+option(LAGI_NATIVE_QUADRANT_TRACE "Observe shared battle radar and target quadrant interfaces" OFF)
 option(LAGI_BATTLE_EXECUTE_A3 "Enable experimental native BTL_A3 encounter startup (hardware validation required)" ON)
 if(LAGI_BATTLE_EXECUTE_A3 AND NOT LAGI_BATTLE_NATIVE_BUILD)
  message(FATAL_ERROR "LAGI_BATTLE_EXECUTE_A3 requires LAGI_BATTLE_NATIVE_BUILD")
@@ -317,6 +319,9 @@ option(LAGI_E022_ACTIVATE "Opt in to authenticated E022 native dispatch and Camp
 option(LAGI_CARAVAN_BUILD_SERVICES "Compile and link staged Caravan services without admitting runtime dispatch" OFF)
 option(LAGI_CARAVAN_ACTIVATE "Opt in to native status57 Caravan setup0 dispatch" OFF)
 option(LAGI_CARAVAN_SHOP_ACTIVATE "Opt in to staged native Caravan shop hardware candidate" OFF)
+if(LAGI_FORBIDDEN_ZONE AND NOT LAGI_CARAVAN_ACTIVATE)
+ message(FATAL_ERROR "Forbidden Zone requires the complete WORLD and Caravan route")
+endif()
 if(LAGI_CARAVAN_SHOP_ACTIVATE AND NOT LAGI_CARAVAN_ACTIVATE)
  message(FATAL_ERROR "LAGI_CARAVAN_SHOP_ACTIVATE requires LAGI_CARAVAN_ACTIVATE")
 endif()
@@ -1174,6 +1179,10 @@ function(lagi_prepare_upstream_azel_source relative_path out_var)
 
  file(READ "${input_path}" source_text)
  set(original_text "${source_text}")
+ if(relative_path STREQUAL "LCS.cpp" OR relative_path STREQUAL "field/fieldModelRender.cpp")
+  include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/LagiFieldCallbackBoundary.cmake")
+  lagi_adapt_field_callback_boundary("${relative_path}" "${source_text}" source_text)
+ endif()
  if(LAGI_BATTLE_HUD_EXTENSIONS AND LAGI_BATTLE_NATIVE_BUILD AND
     (relative_path STREQUAL "battle/battleHud.cpp" OR relative_path STREQUAL "battle/battleCommandMenu.cpp"))
   lagi_tag_battle_hud_extension("${relative_path}" "${source_text}" source_text)
@@ -2555,6 +2564,26 @@ p_workArea lagiAzelCreateNativeMenuCover(p_workArea parent,
    endif()
   endif()
 
+  if(LAGI_FORBIDDEN_ZONE)
+   set(lagi_a7_anchor [=[        else if (!strcmp(pFieldDefinition->m_prg, "FLD_D5.PRG"))]=])
+   set(lagi_a7_route [=[        else if (fieldTaskPtr->m2C_currentFieldIndex == 4 &&
+                 static_cast<unsigned>(fieldTaskPtr->m2E_currentSubFieldIndex) < 3u &&
+                 !strcmp(pFieldDefinition->m_prg, "FLD_A7.PRG"))
+        {
+            gFieldOverlayFunction = overlayStart_FLD_A7;
+            lagi::platform::logging::writef("[ForbiddenZone] selected field=4 sub=%d entry=%d prevSub=%d\n",
+                fieldTaskPtr->m2E_currentSubFieldIndex, fieldTaskPtr->m30_fieldEntryPoint,
+                fieldTaskPtr->m32_previousSubField);
+        }
+]=])
+   string(REPLACE "${lagi_a7_anchor}" "${lagi_a7_route}${lagi_a7_anchor}" source_text "${source_text}")
+   string(REGEX MATCHALL "gFieldOverlayFunction = overlayStart_FLD_A7" lagi_a7_matches "${source_text}")
+   list(LENGTH lagi_a7_matches lagi_a7_count)
+   if(NOT lagi_a7_count EQUAL 1)
+    message(FATAL_ERROR "Expected one story A7 dispatch")
+   endif()
+  endif()
+
   # Do not expose the removed temporary System menu as native functionality.
   string(REPLACE
    "    pWorkArea->m3_menuButtonStates[4] = 1; // setup"
@@ -3629,6 +3658,8 @@ void s_LCSLaser_DeleteTrailSub0(s32 r4)]=]
   endif()
   string(REPLACE "getBit(0xA * 8 + 1)" "getBit(0xA * 8 + 6)"
    source_text "${source_text}")
+ elseif(LAGI_FORBIDDEN_ZONE AND relative_path MATCHES "^battle/BTL_A7/BTL_A7_(data|env)[.]cpp$")
+  include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_a7_battle.cmake")
  elseif(relative_path STREQUAL "battle/BTL_A5/BTL_A5_2_env.cpp" AND LAGI_BATTLE_NATIVE_BUILD)
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_garil_boss_line_color.cmake")
   include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_garil_boss_line_color.cmake")
@@ -3841,6 +3872,10 @@ static void a5LightEffectSubtask_Draw(sA5LightEffectSubtask*) { Unimplemented();
   endif()
   string(REPLACE "${debris_bones_old}" "initBonesFromHierarchy(pTask, pHierarchy, boneIdx, rootMatrix, &lagiPoseModel);" source_text "${source_text}")
   set(source_text "#include \"lagi/lagi_azel_upstream_prelude.h\"\n#include \"mainMenuDebugTasks.h\"\n${source_text}")
+ elseif(LAGI_FORBIDDEN_ZONE AND relative_path MATCHES "^field/field_a7/(o_fld_a7|a7_skyTransporter|a7_skyTransporterSegment|a7_beamChargeWobble)[.]cpp$")
+  include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_forbidden_zone.cmake")
+ elseif(relative_path STREQUAL "field/fieldHorizon.cpp")
+  include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_field_horizon.cmake")
  elseif(relative_path STREQUAL "field/fieldAnimRingSubTask.cpp")
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
    "${CMAKE_CURRENT_SOURCE_DIR}/src/integration/lagi_field_anim_ring_draw.inc")
@@ -4246,6 +4281,16 @@ ${source_text}")
    "            pSubEntry->m2C_deathMode = readSaturnU8(subEntry + 0x2C);\n            pSubEntry->m2D_hitSound = readSaturnU8(subEntry + 0x2D);\n            pSubEntry->m2E_deathSound = readSaturnU8(subEntry + 0x2E);\n            pSubEntry->m30_hitTranslation = readSaturnFP(subEntry + 0x30);\n            pSubEntry->m34_hitRotation = readSaturnFP(subEntry + 0x34);\n${enemy_parse_anchor}"
    source_text "${source_text}")
  elseif(relative_path STREQUAL "field/fieldParticlePool.cpp")
+  set(pool_quad_guard_old [=[s32 spawnParticleInPool(sParticlePoolManager* pManager, sParticleSpawnConfig* pDesc, s32 mode)
+{]=])
+  set(pool_quad_guard_new [=[s32 spawnParticleInPool(sParticlePoolManager* pManager, sParticleSpawnConfig* pDesc, s32 mode)
+{
+    // A rejected data record must not publish a perpetual empty slot.
+    if (!pManager || !pDesc || !pDesc->m8_pQuadData || pDesc->m8_pQuadData->empty())
+        return 0;]=])
+  include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/LagiFieldCallbackBoundary.cmake")
+  lagi_field_callback_replace_exact("${source_text}" "${pool_quad_guard_old}"
+    "${pool_quad_guard_new}" "${relative_path}/immutable-quad-input" source_text)
   set(pool_follow_anchor "#include \"fieldParticlePool.h\"")
   string(FIND "${source_text}" "${pool_follow_anchor}" pool_follow_found)
   if(pool_follow_found LESS 0)
@@ -4420,6 +4465,10 @@ static void particleDrawBillboard(sParticleSlot* pEntry)
   string(SUBSTRING "${source_text}" ${spline_end} -1 spline_suffix)
   set(source_text "${spline_prefix}${spline_coefficients}\n${spline_suffix}")
  elseif(relative_path STREQUAL "battle/battleOverlay_C.cpp" AND LAGI_BATTLE_NATIVE_BUILD)
+  if(LAGI_NATIVE_QUADRANT_TRACE)
+   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_battle_quadrant_audit.cmake")
+   include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_battle_quadrant_audit.cmake")
+  endif()
   # Native 0605C8AE..0605C8DC: screen bounds are left/top/right/bottom,
   # so projected Y is <= top and >= bottom, not the reverse interval.
   set(target_viewport_anchor "(screenResolution[1] <= projY) &&\n                    (projY <= screenResolution[3])")
@@ -5760,6 +5809,10 @@ ${source_text}")
     source_text "${source_text}")
   endforeach()
  elseif(relative_path STREQUAL "battle/battleEngine.cpp" AND LAGI_BATTLE_NATIVE_BUILD)
+  if(LAGI_NATIVE_QUADRANT_TRACE)
+   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_battle_quadrant_audit.cmake")
+   include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_battle_quadrant_audit.cmake")
+  endif()
   if(LAGI_BATTLE_NATIVE_BUILD)
    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_gun_target_snapshot.cmake")
    include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_gun_target_snapshot.cmake")
@@ -5988,21 +6041,18 @@ ${source_text}")
     message(FATAL_ERROR "Native battle overlay startup boundary changed")
    endif()
    string(REPLACE "${startup_anchor}" "        if (!lagiPrepareNativeA3Battle()) return;\n${startup_anchor}" source_text "${source_text}")
-   string(REPLACE "                overlayStart_BTL_A3(pThis);" "                if (!lagiEnterNativeA3Battle(pThis)) return;" source_text "${source_text}")
-   string(REPLACE "                overlayStart_BTL_A3_2(pThis);" "                if (!lagiEnterNativeA3Battle(pThis)) return;" source_text "${source_text}")
-   string(REPLACE "                overlayStart_BTL_T0(pThis);" "                if (!lagiEnterNativeA3Battle(pThis)) return;" source_text "${source_text}")
-   # Restore the three authored Garil battle entries. All other unsupported
-   # overlays remain disconnected by the fallback regex below.
-   foreach(a5_overlay A5 A5_2 A5_3)
-    set(a5_dispatch "                overlayStart_BTL_${a5_overlay}(pThis);")
-    string(FIND "${source_text}" "${a5_dispatch}" a5_dispatch_found)
-    if(a5_dispatch_found LESS 0)
-     message(FATAL_ERROR "Garil battle dispatch anchor missing: ${a5_overlay}")
-    endif()
-    string(REPLACE "${a5_dispatch}"
-     "                if (!lagiEnterNativeA3Battle(pThis)) return;"
-     source_text "${source_text}")
-   endforeach()
+   # The checked service already selects the factory by COMMON name.
+   # A second per-overlay list let A7 advance to running without a task.
+   string(FIND "${source_text}" [=[            if (sBattleOverlayName == std::string("BTL_A3.PRG"))]=] dispatch_begin)
+   string(FIND "${source_text}" [=[            pThis->m0++;
+        }
+    case 2: // running]=] dispatch_end)
+   if(dispatch_begin LESS 0 OR dispatch_end LESS_EQUAL dispatch_begin)
+    message(FATAL_ERROR "Native battle overlay dispatch boundary changed")
+   endif()
+   string(SUBSTRING "${source_text}" 0 ${dispatch_begin} dispatch_prefix)
+   string(SUBSTRING "${source_text}" ${dispatch_end} -1 dispatch_suffix)
+   set(source_text "${dispatch_prefix}            if (!lagiEnterNativeA3Battle(pThis)) return;\n${dispatch_suffix}")
    # A retry after main-task allocation failure must not push fonts twice.
    set(battle_fonts_old [=[        loadFnt("ITEM.FNT");
         pThis->m2_numLoadedFnt++;
@@ -6025,9 +6075,7 @@ ${source_text}")
    endif()
    string(REPLACE "${battle_fonts_old}" "${battle_fonts_new}" source_text "${source_text}")
   endif()
-  # Keep every unintegrated overlay/debug teardown disconnected. The explicit
-  # A3 execution path above has already replaced its one native call with the
-  # checked service boundary; all other overlay references are removed here.
+  # Keep direct factory calls disconnected in non-execution builds.
   string(REPLACE
    "        BattleEnd_deleteSub0();"
    "        /* Lagi 0.040: battle teardown deferred until battle milestone */"
@@ -6303,7 +6351,12 @@ static void a5WormPassageEntrance_Init(sA5WormPassageEntrance* pThis, sSaturnPtr
   string(REPLACE "(u32)((u8*)pNpc + 0x14)" "lagiA5StoryWormCameraAnchor(pNpc)" source_text "${source_text}")
   string(REPLACE "        Unimplemented();\n        //a5_startProximityCamera_0606f9e4" "        a5_startProximityCamera_0606f9e4" source_text "${source_text}")
   string(REPLACE "    Unimplemented();\n    //a5_startProximityCamera_0606f9e4" "    a5_startProximityCamera_0606f9e4" source_text "${source_text}")
+ elseif(relative_path STREQUAL "battle/particleEffect.cpp")
+  include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/LagiParticleAudit.cmake")
+  lagi_adapt_particle_audit("${source_text}" source_text)
  elseif(relative_path STREQUAL "field/fieldCutsceneTask3.cpp")
+  include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/LagiFieldCameraAudit.cmake")
+  lagi_adapt_camera_audit("${source_text}" source_text)
   # FLD_A5 060723A8..B6 integrates the authored orbit radius each tick.
   set(orbit_radius_anchor "        pThis->m1C += pThis->m3C;")
   string(FIND "${source_text}" "${orbit_radius_anchor}" orbit_radius_found)
@@ -8732,6 +8785,10 @@ if(LAGI_BATTLE_NATIVE_BUILD)
   list(APPEND LAGI_AZEL_TOWN_RUNTIME_RELATIVE_SOURCES ${LAGI_BATTLE_A5_SOURCES})
   list(APPEND LAGI_AZEL_TOWN_RUNTIME_RELATIVE_SOURCES
    field/fieldModelRender.cpp field/fieldAnimRingSubTask.cpp)
+  if(LAGI_FORBIDDEN_ZONE)
+   list(APPEND LAGI_AZEL_TOWN_RUNTIME_RELATIVE_SOURCES field/fieldHorizon.cpp
+    battle/BTL_A7/BTL_A7.cpp battle/BTL_A7/BTL_A7_data.cpp battle/BTL_A7/BTL_A7_env.cpp)
+  endif()
  endif()
  list(APPEND LAGI_AZEL_TOWN_RUNTIME_RELATIVE_SOURCES field/fieldSpline.cpp field/fieldBeamSpark.cpp)
  list(REMOVE_DUPLICATES LAGI_AZEL_TOWN_RUNTIME_RELATIVE_SOURCES)
@@ -9252,6 +9309,11 @@ if(LAGI_BATTLE_NATIVE_BUILD)
  set_property(SOURCE src/integration/lagi_disc_file_vita.cpp src/integration/lagi_map_resources_vita.cpp src/integration/lagi_azel_books_menu.cpp APPEND PROPERTY COMPILE_DEFINITIONS LAGI_TRACK_RESIDENT_VIDEO=1)
 endif()
 if(LAGI_BATTLE_EXECUTE_A3)
+ if(LAGI_FORBIDDEN_ZONE)
+  set_property(SOURCE src/integration/lagi_battle_startup_vita.cpp APPEND PROPERTY COMPILE_DEFINITIONS LAGI_FORBIDDEN_ZONE=1)
+  target_include_directories(lagi PRIVATE "${LAGI_AZEL_SOURCE_ROOT}/battle/BTL_A7")
+  target_sources(lagi PRIVATE src/integration/lagi_a7_battle.cpp)
+ endif()
  target_sources(lagi PRIVATE src/integration/lagi_battle_startup_vita.cpp src/integration/lagi_world_boundary_vita.cpp src/integration/lagi_world_map_model.cpp src/integration/lagi_world_map_display.cpp src/integration/lagi_world_map_travel.cpp src/integration/lagi_world_map_arrival.cpp src/integration/lagi_world_map_label.cpp src/integration/lagi_world_map_sprite_text.cpp src/integration/lagi_world_map_message.cpp src/integration/lagi_world_map_ground.cpp src/integration/lagi_world_map_destinations_draw.cpp)
  if(LAGI_WORLD_MAP_BRINGUP AND LAGI_BATTLE_EXECUTE_A3)
   target_sources(lagi PRIVATE src/integration/lagi_garil_script_native.cpp src/integration/lagi_garil_placement.cpp src/integration/lagi_garil_script_choice.cpp)

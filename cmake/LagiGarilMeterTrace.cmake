@@ -32,5 +32,23 @@ function(lagi_adapt_garil_meter_trace input_text output_var)
   endif()
   string(REPLACE "${${site}}" "${${site}_new}" text "${text}")
  endforeach()
+ set(award [=[        gBattleManager->m10_battleOverlay->m4_battleEngine->m474_XPReceivedFromBattle +=]=])
+ set(award_new [=[        auto* auditEngine = gBattleManager->m10_battleOverlay->m4_battleEngine;
+        const auto auditXPBefore = auditEngine->m474_XPReceivedFromBattle;
+        const auto auditDyneBefore = auditEngine->m478_dyneReceivedFromBattle;
+        gBattleManager->m10_battleOverlay->m4_battleEngine->m474_XPReceivedFromBattle +=]=])
+ set(clear [=[        pThis->m31 &= ~1;]=])
+ set(clear_new [=[        lagi::platform::logging::writef("[BattleXPEnemy] engine=%p meter=%p entry=%d xpBefore=%d xpAfter=%d dyneBefore=%d dyneAfter=%d\n",
+            static_cast<void*>(auditEngine), static_cast<void*>(pThis), int(pThis->m2C_entryIndex),
+            int(auditXPBefore), int(auditEngine->m474_XPReceivedFromBattle),
+            int(auditDyneBefore), int(auditEngine->m478_dyneReceivedFromBattle));
+        pThis->m31 &= ~1;]=])
+ foreach(site award clear)
+  string(FIND "${text}" "${${site}}" found)
+  if(found LESS 0)
+   message(FATAL_ERROR "Battle reward audit ${site} boundary changed")
+  endif()
+  string(REPLACE "${${site}}" "${${site}_new}" text "${text}")
+ endforeach()
  set(${output_var} "#include \"lagi/platform.h\"\n${text}" PARENT_SCOPE)
 endfunction()

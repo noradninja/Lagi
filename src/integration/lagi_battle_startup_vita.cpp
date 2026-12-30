@@ -16,6 +16,9 @@
 #include "battle/BTL_A5/BTL_A5_3.h"
 #include "battle/BTL_T0/BTL_T0.h"
 #include "commonOverlay.h"
+#if LAGI_FORBIDDEN_ZONE
+#include "battle/BTL_A7/BTL_A7.h"
+#endif
 
 namespace {
 std::string startupError;
@@ -74,7 +77,13 @@ bool lagiPrepareNativeA3Battle()
     const auto& entry=gCommonFile->battleOverlaySetup[overlay];
     const bool desertOverlay = entry.m4_prg=="BTL_A5.PRG" ||
         entry.m4_prg=="BTL_A5_2.PRG" || entry.m4_prg=="BTL_A5_3.PRG";
-    if(entry.m4_prg!="BTL_A3.PRG" && entry.m4_prg!="BTL_A3_2.PRG" &&
+    bool zone=false;
+#if LAGI_FORBIDDEN_ZONE
+    zone=entry.m4_prg=="BTL_A7.PRG";
+    if(zone && (overlay!=2 || sub<0 || sub>=9 || getFileSize("BTL_A7.PRG")<391532u))
+        return reject("invalid Forbidden Zone battle or truncated overlay");
+#endif
+    if(!zone && entry.m4_prg!="BTL_A3.PRG" && entry.m4_prg!="BTL_A3_2.PRG" &&
        entry.m4_prg!="BTL_T0.PRG" && !desertOverlay)
         return reject("overlay not integrated: "+entry.m4_prg);
     if(desertOverlay && getFileSize(entry.m4_prg.c_str())==0u)
@@ -113,6 +122,9 @@ bool lagiEnterNativeA3Battle(s_workArea* parent)
     else if(name=="BTL_A5.PRG") task=overlayStart_BTL_A5(parent);
     else if(name=="BTL_A5_2.PRG") task=overlayStart_BTL_A5_2(parent);
     else if(name=="BTL_A5_3.PRG") task=overlayStart_BTL_A5_3(parent);
+#if LAGI_FORBIDDEN_ZONE
+    else if(name=="BTL_A7.PRG") task=overlayStart_BTL_A7(parent);
+#endif
     else return reject("overlay entry not integrated: "+name);
     if(!task)
         return reject("native battle main-task allocation failed: "+name);

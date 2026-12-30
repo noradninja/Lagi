@@ -6,41 +6,37 @@ Lagi brings Panzer Dragoon Saga to the PlayStation Vita by running reconstructed
 
 This is not a Saturn emulator and does not use VitaGL. Lagi uses the original game data supplied by the player.
 
-## Where development stands
+Instruction-level SH-2 diagnostics, if used during development, remain host-only tools. They are not compiled into the Vita executable and do not participate in gameplay. Native ARM task and platform services remain the runtime boundary.
 
-**Development update — 21 December 2026**
+## Disc 1 progression status
 
-Lagi has progressed from the opening scenes through the Ruins, Excavation, the Valley and Garil Desert, including the area's boss battle and both post-boss cinematics, including the return to Camp.
+**Development update — 30 December 2026 (E.6H.22)**
 
-The earlier VitaTV validation (2e321ea) confirms 30 FPS during stationary and active dragon morphing in Camp, Valley and Garil Desert, and normal combat. The report records 97 PASS, zero FAIL, two untested Urchin checks and a pending combat checkbox corroborated by the measured 30 FPS and runtime log.
+The tested story route now extends from the opening through Garil Desert's boss and post-boss cinematics, into Forbidden Zone. Forbidden Zone field entry, its ordinary combat encounters and the initial and final transporter key-return camera sequences have been exercised on Vita.
+
+**Current frontier: Forbidden Zone, after the eight key-return movements.** The central activation, separate center encounter and onward story handoff have not yet been validated. Disc 1 has therefore not been completed end to end; no percentage is claimed without a complete story/encounter checklist.
 
 | Disc 1 progression | Current status |
 | --- | --- |
 | Opening movies, title screen and name entry | Working |
-| Ruins, early town exploration and flight | Working |
-| Excavation and Valley combat | Working |
-| World map, camp visits and story transitions into Garil Desert | Working |
-| Garil Desert exploration, passages and encounters | Working along the tested story route |
-| Garil Desert boss battle and rewards | Hardware validated |
-| First post-boss cinematic (E021) | Hardware validated |
-| Second post-boss cinematic (E022) and return to Camp | Hardware validated on the tested route |
-| Caravan | Entry, shop and WORLD return tested |
-| Forbidden Zone | Unlocked on the tested save. Field entry pending |
-| Remaining Disc 1 story and later discs | Not yet fully implemented or validated |
+| Ruins, early town exploration and flight | Working on tested route |
+| Excavation and Valley combat | Working on tested route |
+| World map, Camp and story transitions into Garil Desert | Working on tested route |
+| Garil Desert exploration, passages and ordinary encounters | Working on tested route; E.6H.22 target-readiness regression passed |
+| Garil Desert boss battle, rewards and E021/E022 cinematics | Hardware validated on tested route |
+| Caravan entry, shop and return to WORLD | Tested |
+| Forbidden Zone field entry, ordinary battles, rewards and field returns | Hardware validated: six battles in latest run |
+| Forbidden Zone transporter key-return movements, camera and travel/arrival audio | Hardware validated; both camera sequences completed |
+| Forbidden Zone central activation, separate center encounter, onward progression | Not yet validated / guarded where native handlers are unavailable |
+| Disc 1 ending and disc-change handoff; later discs' story | Not yet validated end to end |
 
-These milestones describe the tested progression route, not complete parity with every optional encounter, effect or interaction in the Saturn game. **Lagi is still a work in progress, and the full game is not yet playable.**
+The latest hardware baseline is [E.6H.21D (9b18345)](https://github.com/noradninja/Lagi/commit/9b1834575dd95690e7c88cc6f322c0af493dacdc). The E.6H.22 test confirmed the return-audio fix and the Garil battle softlock fix, with eight total completed battles across Garil and Forbidden Zone. See [the acceptance report](docs/E6H22_HARDWARE_ACCEPTANCE.md) for the evidence and [current development status](docs/STATUS.md) for scope. The merged development tree also carries the licensing and packaging changes; this combined tree has been build-checked, not independently hardware-validated.
 
-### What we are working on next
+These milestones describe the tested route, not complete parity with every optional battle, effect or interaction. **Lagi remains a work in progress; the full game is not yet playable.**
 
-The next milestone is enabling and testing Forbidden Zone entry on
-`feature/forbidden-zone`. The [Caravan handoff](docs/E5_CAMP_CARAVAN_MORPH_AUDIO_AUDIT.md)
-records status 61, mode 3 with zero model submissions. Trace the existing
-field admission path and preserve the authored unlock and save state.
+### Next milestone
 
-The [production profile](docs/BUILDING.md) on `main` includes the 10G
-field optimizations. The [11 device regression](docs/Lagi_P14B11_validation.html)
-is pending. The [graphics ledger](docs/GRAPHICS_OPTIMIZATION_LEDGER.md)
-distinguishes hardware results from build checks.
+E.6I continues on `feature/forbidden-zone`: audit existing field interaction bindings, central transporter activation dependencies, and the center encounter/transition readiness. Reuse native services and retain the guards for unavailable handlers. Do not force progression. The [build guide](docs/BUILDING.md), [native handoff](docs/E6H_NATIVE_HANDOFF.md) and [graphics ledger](docs/GRAPHICS_OPTIMIZATION_LEDGER.md) distinguish build checks, hardware acceptance and outstanding dependencies.
 
 ## Current capabilities
 
@@ -50,13 +46,25 @@ distinguishes hardware results from build checks.
 - **Audio and video:** Native game audio, ARM SCSP DSP translation and Sega FILM/Cinepak movie playback. Audio processing and synchronization have improved, although some playback issues remain.
 - **Discs and saves:** Four-disc CUE/BIN selection, ISO9660 resource access and Vita storage through native save/load flows. Being able to mount all four discs does not mean their entire story is playable.
 
-## Performance and known limitations
+## Performance
 
-The target is a consistent **30 FPS** on Vita hardware. The 10G hardware run measured 29.86 FPS across 3,910 Garil A5 gameplay intervals and passed Caravan pans at 30 FPS. Occasional missed presentation deadlines remain possible; heavier boss transformations and later scenes require separate validation.
+The target is a consistent **30 FPS** on Vita hardware. The 10G hardware run measured 29.86 FPS across 3,910 Garil A5 gameplay intervals and passed Caravan pans at 30 FPS. Earlier morph-menu hardware validation recorded 30 FPS in Camp, Valley and Garil. Occasional missed deadlines remain possible, and heavier or later scenes require separate validation.
 
-Full-resolution gameplay (960×544) is enabled by default, with a lower-resolution rendering option available for testing. Further graphics and audio optimization, missing effects and story coverage remain part of ongoing development.
+Full-resolution gameplay (960x544) is enabled by default, with a lower-resolution rendering option available for testing. The Forbidden Zone test configuration requires the explicit enablement described in the [build guide](docs/BUILDING.md).
 
-The current development source is ahead of earlier public releases. The milestone described here is not a new release announcement. Refer to the build documentation and development ledger for the tested feature configuration.
+## Known issues and incomplete coverage
+
+| Area / subsystem | Known limitation |
+| --- | --- |
+| Forbidden Zone field interactions | Some targets (including the sky-laser interaction reported by the tester) are unavailable because the corresponding native handler is not present; fail-closed guards prevent the earlier invalid callback crash. |
+| Forbidden Zone progression | Central activation, separate center encounter, onward story handoff and Disc 1 ending remain unvalidated. |
+| Forbidden Zone combat behavior | Some formation behavior is provisional; multi-actor submergence/protection, persistent detection mesh effects, directional WEAK visibility and exact effect timing remain unverified. |
+| Battle transitions (all tested areas) | Brief entry stalls interrupt audio; E.6H.22 captures recorded longest presentation intervals of approximately 1.69–1.70 s in Forbidden Zone and 1.87–1.89 s in Garil. Synchronous resource or audio scheduling attribution is not yet established. |
+| Shared gun selection | Ordinary empty-target recovery is fixed and hardware validated. A separate pre-existing special-weapon substate route is not covered by that fix. |
+| Garil Green Oasis exit | A brief camera-downward transition FPS drop was reported; deferred unless a similar issue recurs. |
+| Other battle effects and optional content | Some Berserk effect producers, less-tested enemies, visual/timing parity and later-disc story content remain incomplete. |
+
+A successful build or log marker alone does not certify visual parity. The current development source is ahead of earlier public releases; the milestone described here is not a new release announcement.
 
 ## Disc setup
 

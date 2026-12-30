@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lagi E.6F diagnostic validation</title>
+<style>
+body{max-width:50rem;margin:4vh auto;padding:0 1rem 4rem;background:#0d1720;color:#e6f3fa;font:16px/1.55 system-ui,sans-serif}
+h1{line-height:1.15} small,b{color:#80e6c0}section,label,pre{display:block;background:#162937;padding:1rem;margin:.65rem 0;border-radius:.45rem}
+select,input,button,textarea{font:inherit;max-width:100%;accent-color:#80e6c0} select{float:right;margin-left:.7rem}
+label{display:flow-root}button{padding:.6rem 1rem;background:#80e6c0;color:#0c1821;border:0;border-radius:.4rem}
+pre{white-space:pre-wrap;overflow-wrap:anywhere}textarea{box-sizing:border-box;width:100%}
+</style>
+<small>NEPTUNE / E.6F &middot; diagnostic hardware gate</small>
+<h1>Forbidden Zone: source-ownership audit</h1>
+<p>This is an instrumentation build, not a combat-behavior restoration. Preserve a spare save and record the starting player level and cumulative XP. Stop before the center boss encounter, which remains outside the accepted scope.</p>
+<section><b>Run sequence</b><ol>
+<li>Fight the two previously observed formations repeatedly. Record the result rank, displayed XP and player level for each battle. If available, record the four proficiency levels separately.</li>
+<li>Observe the detection effect from opening message until leader defeat; keep still, then change quadrants. Note when the visible effect stops. Watch multiple skimmers before/after leader defeat from front and flank quadrants. Do not assume a draw request means a visible mesh.</li>
+<li>Look for water splash timing on dive and return. Capture short video if possible; include the visible effect from beginning to end.</li>
+<li>Trigger the first and last transporter path on a save where the blocks remain unopened. Check tracking, audio, arrival and release of control.</li>
+<li>After each victory check the dragon color without opening morph. Capture before/after morph if it changes. Return the fresh original log and exported report.</li>
+</ol></section>
+<section><b>Analyze original Vita log locally</b><p>Nothing is uploaded by this page. Missing events are not a pass. The report is a consistency check, not proof of correct rendered pixels or authoritative gameplay.</p><input id="file" type="file" aria-label="Vita log"></section>
+<pre id="out">Waiting for the fresh log.</pre>
+<div id="checks"></div>
+<textarea id="notes" rows="6" aria-label="Observations" placeholder="Starting and ending XP/level, ranks, effect durations, camera, palette, video timestamps, FPS"></textarea>
+<p><button id="save">Save test report</button></p>
+<script>
+const checks=[
+'Startup and existing save load',
+'Enemy destruction, SFX and attack cadence unchanged from E.6E',
+'Transporter sounds and arrival unchanged',
+'First transporter camera follows and releases',
+'Final transporter camera follows and releases',
+'Detection effect stays visible until leader defeat (known outstanding)',
+'Skimmer dives and mesh match observed movement (known outstanding)',
+'Water sprites visible at dive and return',
+'Player XP and rank shown match the log',
+'Player and proficiency levels recorded separately',
+'Dragon color stays correct after each battle without visiting morph',
+'No new stalls or material performance regression'
+];
+function review(log){
+ const rows=[], faults=[], pending=new Map(), results=new Map(), visuals=new Map(), particles=new Map();
+ const stages={}, ids=new Map();
+ const rx=/\[(BattleXPEnemy|BattleXPResult|BattleXPLevel|BattleXPThreshold|BattleXPProficiency|A7VisualAudit|NativeEffectSubmit|NativeEffectAppend|A7SplashAudit|ParticleAudit|FieldCamera|A7TransportCamera)\]\s+([^\r\n]+)/g;
+ let rec, num=0;
+ const n=(o,k)=>Number(o[k]);
+ const check=(condition,msg)=>{if(!condition)faults.push(msg);};
+ for(const m of log.matchAll(rx)){
+  const kind=m[1], o=Object.fromEntries([...m[2].matchAll(/(\w+)=([^\s]+)/g)].map(x=>[x[1],x[2]]));
+  num++; stages[kind]=(stages[kind]||0)+1;
+  if(kind==='BattleXPEnemy'){
+   const p=pending.get(o.engine)||{xp:0,dyne:0,lastXp:null,lastDyne:null,meters:new Set(),count:0};
+   check(!p.meters.has(o.meter),'Repeated meter in pending reward batch: '+o.meter);
+   if(p.lastXp!==null)check(p.lastXp===n(o,'xpBefore')&&p.lastDyne===n(o,'dyneBefore'),'Reward ledger discontinuity on '+o.engine);
+   p.meters.add(o.meter);p.count++;p.xp+=n(o,'xpAfter')-n(o,'xpBefore');p.dyne+=n(o,'dyneAfter')-n(o,'dyneBefore');
+   p.lastXp=n(o,'xpAfter');p.lastDyne=n(o,'dyneAfter');pending.set(o.engine,p);
+  }else if(kind==='BattleXPResult'){
+   const p=pending.get(o.engine);
+   if(p){check(p.xp===n(o,'base')&&p.dyne===n(o,'dyneGrant'),'Raw reward sum mismatch on '+o.result);pending.delete(o.engine);}
+   check(Math.min(99999999,n(o,'xpBefore')+n(o,'rated'))===n(o,'xpAfter'),'Cumulative XP mismatch on '+o.result);
+   check(Math.min(9999999,n(o,'dyneBefore')+n(o,'dyneGrant'))===n(o,'dyneAfter'),'Cumulative Dyne mismatch on '+o.result);
+   const res={o,p,level:null,thresholds:[],axes:[]};results.set(o.result,res);rows.push(res);
+  }else if(kind==='BattleXPLevel'){
+   const r=results.get(o.result);if(r){r.level=o;check(n(o,'new')-n(o,'old')===n(o,'gained'),'Level delta mismatch on '+o.result);}
+  }else if(kind==='BattleXPThreshold'){
+   const r=results.get(o.result);if(r){r.thresholds.push(o);if(r.level)check(o.stage==='crossed'?n(r.level,'xp')>=n(o,'xp'):n(r.level,'xp')<n(o,'xp'),'Level threshold mismatch on '+o.result);}
+  }else if(kind==='BattleXPProficiency'){
+   const r=results.get(o.result);if(r)r.axes.push(o);
+  }else if(kind==='A7VisualAudit'&&o.id){
+   visuals.set(o.id,{o,submit:0,mesh:0,append:0,appendMesh:0,rejected:0});
+  }else if(kind==='NativeEffectSubmit'||kind==='NativeEffectAppend'){
+   const v=visuals.get(o.id);if(v){if(kind==='NativeEffectSubmit'){v.submit++;v.mesh+=n(o,'mesh');v.rejected+=n(o,'accepted')===0?1:0;}else{v.append++;v.appendMesh+=n(o,'mesh');}}
+  }else if(kind==='A7SplashAudit'){particles.set(o.id,{o,create:null,end:null});}
+  else if(kind==='ParticleAudit'){const p=particles.get(o.id);if(p)p[o.stage]=o;}
+  else if(kind==='FieldCamera'||kind==='A7TransportCamera'){
+   const k=kind+' '+(o.stage||'?')+(o.reason?' '+o.reason:'');ids.set(k,(ids.get(k)||0)+1);
+  }
+ }
+ if(!num)return 'No E.6F diagnostic markers. Select the fresh log from the diagnostic build. No result inferred.';
+ let out=['E.6F audit: '+num+' markers','Event counts: '+Object.entries(stages).map(([k,v])=>k+'='+v).join(', '),'','REWARD ACCOUNTING'];
+ for(const [i,r] of rows.entries()){
+  const o=r.o,l=r.level;
+  out.push('Battle '+(i+1)+': '+(r.p?r.p.count+' meters, raw ledger '+r.p.xp:'no enemy ledger captured')+'; rank '+o.rank+'; rated '+o.rated+'; cumulative '+o.xpBefore+' -> '+o.xpAfter+'; '+(l?'player level '+l.old+' -> '+l.new:'level evaluation not captured'));
+  if(r.thresholds.length)out.push('  '+r.thresholds.map(t=>t.stage+' level '+t.level+' threshold '+t.xp).join('; '));
+  if(r.axes.length)out.push('  proficiency: '+r.axes.map(a=>a.stage+' axis '+a.axis+' level '+a.level+' XP '+a.xp).join('; '));
+ }
+ if(!rows.length)out.push('No result commit captured.');
+ if(pending.size)out.push('Unfinished reward batches: '+pending.size+' (not a failure by itself).');
+ out.push('','VISUAL TRANSITIONS (existing adapter state, not authoritative behavior)');
+ for(const [id,v] of visuals)out.push('id '+id+' actor '+v.o.number+' age '+v.o.age+' state '+v.o.previous+' -> '+v.o.current+' prior ticks '+v.o.previousTicks+' depth '+v.o.depth+' | submitted '+v.submit+' ('+v.mesh+' mesh polygons, '+v.rejected+' rejected), appended '+v.append+' ('+v.appendMesh+' mesh polygons)'+(!v.append?' [append unconfirmed]':''));
+ if(!visuals.size)out.push('No visual transition captured.');
+ out.push('','PARTICLE LIFETIMES');
+ for(const [id,p] of particles){
+  const c=p.create,e=p.end;
+  out.push('id '+id+' crossing='+p.o.crossing+' age='+p.o.age+' | '+(c?'frames '+c.frames+' cycle '+c.cycleTicks+' ticks, terminal '+c.terminal:'creation unconfirmed')+' | '+(e?'natural end '+e.ticks+' ticks':'end not captured'));
+  if(c&&e&&e.reason==='animation'&&n(c,'terminal')===1)check(n(e,'ticks')===n(c,'cycleTicks')+1,'Particle tick mismatch id '+id);
+ }
+ if(!particles.size)out.push('No sampled particles.');
+ out.push('','CAMERA DISPATCH');
+ for(const [k,v] of ids)out.push(k+': '+v);
+ if(!ids.size)out.push('No camera requests captured.');
+ out.push('','Consistency alerts: '+faults.length,...faults,'','Zero alerts is not hardware acceptance. Mesh append is not proof of composited pixels; missing completion may be parent cancellation or a truncated log. Review the original sequence and screen evidence.');
+ return out.join('\n');
+}
+if(typeof document!=='undefined'){
+ const el=id=>document.getElementById(id);
+ for(const t of checks){
+  const label=document.createElement('label'), s=document.createElement('select');
+  for(const value of ['PENDING','PASS','FAIL','N/T']){const option=document.createElement('option');option.value=option.textContent=value;s.append(option);}
+  label.append(s,document.createTextNode(t));el('checks').append(label);
+ }
+ el('file').onchange=async e=>{const file=e.target.files[0];if(file)try{el('out').textContent=review(await file.text());}catch(err){el('out').textContent='Unable to analyze log: '+err.message;}};
+ el('save').onclick=()=>{const text=['Lagi E.6F diagnostic validation',el('out').textContent,...Array.from(document.querySelectorAll('select'),(s,i)=>s.value+' - '+checks[i]),el('notes').value].join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/plain'}));a.download='Lagi_E6F_result.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);};
+}
+</script></html>

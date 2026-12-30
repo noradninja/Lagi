@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lagi · E.6C hardware validation</title>
+<style>
+body{max-width:45rem;margin:4vh auto;padding:1.2rem;background:#0c1821;color:#efefeb;font:17px/1.55 system-ui}
+h1{line-height:1.1}small,b{color:#80e6c0}label,section,pre{display:block;background:#162937;padding:1rem;margin:.6rem 0;border-radius:.5rem}
+select,input,button,textarea{font:inherit;max-width:100%;accent-color:#80e6c0}
+select{float:right;margin-left:.5rem}label{display:flow-root}button{padding:.6rem 1rem;background:#80e6c0;color:#0c1821;border:0;border-radius:.4rem}
+pre{white-space:pre-wrap;overflow-wrap:anywhere}textarea{box-sizing:border-box;width:100%}
+</style>
+<small>NEPTUNE / E.6C &middot; b071f2f</small>
+<h1>Forbidden Zone battle entry</h1>
+<p>Use a spare save and normal encounter settings. First check that white clears and the opponents appear. If it stalls, mark later checks N/T and collect the log before restarting. Enemy timing, attack patterns and arena effects are provisional.</p>
+<section><b>Flight plan</b><ol>
+<li>Enter from WORLD, fly until combat starts and note the arena and opponents. If stuck, capture the last image and copy the log before restarting.</li>
+<li>Let an enemy turn play out. Move between quadrants, check the radar and attack with the gun and lasers. Note any untargetable enemies or invisible hits.</li>
+<li>Finish the fight, check rewards and resume flight. Try a second and third encounter if convenient. No need to collect every variant. Avoid the unfinished transporter camera and boss sequence.</li>
+<li>Use N/T for unavailable checks. Save and return the report and original log. The log summary counts events only.</li>
+</ol></section>
+<section><b>Open the fresh lagi.log</b><p>The file stays on this device. Save the report below and return it with the original log.</p><input id="file" type="file" aria-label="Vita log"></section>
+<pre id="out">Waiting for the startup log</pre>
+<div id="checks"></div>
+<textarea id="notes" rows="5" placeholder="Device, FPS, enemy count, attacks, rewards and last visible action if stalled" aria-label="Notes"></textarea>
+<p><button id="save">Save test report</button></p>
+<small>Return the original log as well. Video is only needed for a visible regression.</small>
+<script>
+const el=id=>document.getElementById(id);
+const checks=[
+ 'Save load and WORLD entry','Flight and encounter trigger','Fade clears into arena',
+ 'Sky, ground, horizon and scrolling','Enemy models, animation and spacing','Riders and dragon',
+ 'Battle music and sound effects','Quadrants, camera and radar','Gun targets and HP decrease',
+ 'Laser locks, trails and damage','Enemy turn starts and returns control','Enemy fire visible and hits make sense',
+ 'Defeated enemies stop taking hits','Victory and rewards exactly once','Flight resumes with controls and music',
+ 'Second encounter loads and finishes','Another formation or arena','No new crashes or prolonged stalls'];
+for(const item of checks){
+ const row=document.createElement('label');
+ row.innerHTML='<select><option>Pending</option><option>PASS</option><option>FAIL</option><option>N/T</option></select>'+item;
+ el('checks').append(row);
+}
+function review(log){
+ const rows=[],events=[],seen=new Set();
+ let battle,requested,phase;
+ for(const line of log.split(/\r?\n/)){
+   const request=line.match(/\[GarilBattleRiders\] overlay=2 sub=(\d+)\b/);
+   if(request){requested=request[1];phase='requested';}
+   if(requested && line.includes('[BattleStartup] generic data ready'))phase='generic data loaded';
+   if(requested && line.includes('[AzelFS] loaded BTL_A7.PRG'))phase='A7 data loaded';
+   if(battle && line.includes('[BattleEntryPhase]'))battle.phase=line.trim();
+   const entry=line.match(/\[BattleStartup\] enter BTL_A7\.PRG overlay=2 sub=(\d+)\b/);
+   if(entry){
+     requested=null;
+     battle={sub:entry[1],actors:0,turns:0,hits:0,kills:0,returnSeen:false,setup:'setup missing'};
+     rows.push(battle);seen.add(entry[1]);continue;
+   }
+   if(line.includes('[BattleStartup] waiting:') || line.includes('[ForbiddenZone] unsupported'))
+     events.push(line);
+   if(line.includes('[BattleStartup] enter '))battle=null;
+   if(!battle)continue;
+   if(line.includes('[A7Combat] actor=')){
+     battle.actors++;
+     if(/\b(targets|hp)=0\b/.test(line))events.push(line);
+   }
+   if(line.includes('[A7Combat] factory='))battle.setup=line.split('[A7Combat] ')[1];
+   if(line.includes('[A7Combat] turn '))battle.turns++;
+   if(line.includes('[A7Combat] impact '))battle.hits++;
+   if(line.includes('[A7Combat] defeated '))battle.kills++;
+   if(battle.actors && /\[LagiFieldAdapter\] field=4 sub=\d+ submissions=[1-9]/.test(line)){
+     battle.returnSeen=true;battle=null;
+   }
+ }
+ const result=['A7 starts '+rows.length+' | Sub-battles seen '+([...seen].join(', ')||'none')];
+ rows.forEach((b,i)=>result.push('#'+(i+1)+' sub '+b.sub+' | '+b.setup+'\nActors '+b.actors+
+   ' | Turns '+b.turns+' | Impacts '+b.hits+' | Defeats '+b.kills+
+   ' | Field heartbeat '+(b.returnSeen?'seen':'unconfirmed')));
+ if(requested)result.push('A7 sub '+requested+' | '+phase+' | No battle task entry recorded');
+ if(battle && !battle.actors && battle.phase)result.push(battle.phase);
+ return [...result,...new Set(events)].join('\n');
+}
+el('file').onchange=async e=>{
+ const file=e.target.files[0];
+ el('out').textContent='Waiting for a readable log';
+ if(file)try{el('out').textContent=review(await file.text());}
+ catch{el('out').textContent='Unable to read this file. Select the original log again.';}
+};
+el('save').onclick=()=>{
+ const counts={};
+ for(const input of document.querySelectorAll('select'))counts[input.value]=(counts[input.value]||0)+1;
+ const text=['Lagi E.6C · b071f2f',Object.entries(counts).map(([k,v])=>v+' '+k).join(', '),el('out').textContent,...Array.from(document.querySelectorAll('select'),(s,i)=>s.value+' · '+checks[i]),el('notes').value].join('\n');
+ const a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob([text],{type:'text/plain'}));
+ a.download='Lagi_E6C_result.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+</script></html>

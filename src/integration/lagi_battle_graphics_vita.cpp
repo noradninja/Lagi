@@ -7,6 +7,8 @@
 #include "lagi/disc_image.h"
 #include "lightSetup.h"
 #include <new>
+#include "lagi/platform.h"
+#include <vector>
 #include <cstring>
 
 extern sVdpVar1* vdpVar2;
@@ -14,6 +16,10 @@ extern sVdpVar1* vdpVar2;
 namespace {
 struct BattleGraphics {
     lagi::resident_video::Snapshot resident;
+    // File-backed restore reloads the original CGB, but the active morph
+    // writes its output palette in-place after that file was loaded.
+    std::vector<u8> palette;
+    unsigned paletteOffset{}, level{};
     s_graphicEngineStatus_405C projection;
     sVdp2Controls controls;
     sFadeControls fade;
@@ -55,6 +61,17 @@ void* lagiCaptureBattleGraphics(bool includeFade)
     auto* saved=new(std::nothrow) BattleGraphics{};
     if(!saved)return nullptr;
     lagi::resident_video::capture(saved->resident);
+    saved->level=unsigned(mainGameState.gameStats.m1_dragonLevel);
+    if(gDragonState && saved->level<gDragonMorphDataPerLevel.size()) {
+        const auto& data=gDragonMorphDataPerLevel[saved->level];
+        const unsigned offset=unsigned(data.m_m8[0].m6_textureOffset)*8;
+        const unsigned count=unsigned(data.m0_numMCBEntries);
+        if(offset<0x4000 && count && count<=(0x4000-offset)/32) {
+            saved->paletteOffset=0x12000+offset;
+            const auto* src=getVdp1Pointer(0x25c00000+saved->paletteOffset);
+            if(src)saved->palette.assign(src,src+32*count);
+        }
+    }
     saved->projection=graphicEngineStatus.m405C;
     // Never retain pointers into recycled VDP1 command lists.
     saved->hasLocal=saved->projection.setLocalCoordinatesEA!=nullptr;
@@ -95,6 +112,8 @@ bool lagiPreserveBattleDragonTexture(const char* filename,std::size_t bytes)
     if(!filename || !*filename || !bytes || bytes>0x4000)return false;
     if(activeFieldBackup && !lagi::resident_video::retainCanonicalDragonTexture(
         activeFieldBackup->resident,lagi::disc::selected_disc(),filename,bytes))return false;
+    // An evolution replaces the previous canonical owner.
+    if(activeFieldBackup)activeFieldBackup->palette.clear();
     // The checked commit copied the staged CGB directly instead of loadFile.
     // Publish that provenance too (including debug battles without a backup).
     lagi::resident_video::record_load(filename,getVdp1Pointer(0x25C12000),bytes);
@@ -113,6 +132,17 @@ bool lagiRestoreBattleGraphics(void*& backup)
     // Native resource reload precedes the explicit VRAM/color-span restore.
     // No field resume or deletion occurs if staging failed or disc changed.
     if(!lagi::resident_video::restore(saved->resident))return false;
+    if(!saved->palette.empty() && saved->level==unsigned(mainGameState.gameStats.m1_dragonLevel) && gDragonState) {
+        auto* dst=getVdp1Pointer(0x25c00000+saved->paletteOffset);
+        const auto bytes=saved->palette.size();
+        if(dst) {
+            const bool replaced=std::memcmp(dst,saved->palette.data(),bytes)!=0;
+            if(replaced)std::memcpy(dst,saved->palette.data(),bytes);
+            lagi::platform::renderer::invalidate_vdp1_texture_range(saved->paletteOffset,bytes);
+            lagi::platform::logging::writef("[BattlePalette] restored=%d level=%u bytes=%u\n",
+                int(replaced),saved->level,unsigned(bytes));
+        }
+    }
     auto* local=graphicEngineStatus.m405C.setLocalCoordinatesEA;
     auto* clip=graphicEngineStatus.m405C.setClippingCoordinatesEA;
     graphicEngineStatus.m405C=saved->projection;

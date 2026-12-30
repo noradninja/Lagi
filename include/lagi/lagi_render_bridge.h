@@ -124,6 +124,8 @@ struct RenderSubmission {
     SubmissionState state{};
     // Proven producer role; independent of material, model pointer and
     // physical polygon slot. The same model could be submitted normally.
+    // Optional one-shot, frame-owned provenance only. Never used for rendering decisions.
+    std::uint32_t submissionAuditId=0;
     bool nativeTownShadow=false;
     std::uint16_t nativeTownShadowOffset=0;
 };
@@ -134,6 +136,8 @@ void submit_native_town_shadow(sProcessed3dModel* model,std::uint16_t offset);
 
 // Reset per-frame submission diagnostics before Azel task draw execution.
 void begin_frame(bool forceDynamicSubmissions = false);
+// Producer-only diagnostic scope. Zero disables; return previous scope for restoration.
+std::uint32_t set_submission_audit_id(std::uint32_t id);
 
 // Call on the task/producer thread before destroying a temporary native model.
 // Published geometry remains owned by its frame; the raw identity is opaque.
