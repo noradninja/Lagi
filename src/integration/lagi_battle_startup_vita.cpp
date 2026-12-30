@@ -47,6 +47,25 @@ bool reject(const std::string& error)
     }
     return false;
 }
+
+// A successful preflight and native dispatch must agree on which linked
+// factories are admitted. Source files alone are not a readiness declaration.
+// Keep incomplete overlays out of this table until their native dependencies
+// have been integrated and tested.
+using NativeBattleFactory = decltype(&overlayStart_BTL_A3);
+NativeBattleFactory nativeBattleFactory(const std::string& name)
+{
+    if(name=="BTL_A3.PRG") return &overlayStart_BTL_A3;
+    if(name=="BTL_A3_2.PRG") return &overlayStart_BTL_A3_2;
+    if(name=="BTL_T0.PRG") return &overlayStart_BTL_T0;
+    if(name=="BTL_A5.PRG") return &overlayStart_BTL_A5;
+    if(name=="BTL_A5_2.PRG") return &overlayStart_BTL_A5_2;
+    if(name=="BTL_A5_3.PRG") return &overlayStart_BTL_A5_3;
+#if LAGI_FORBIDDEN_ZONE
+    if(name=="BTL_A7.PRG") return &overlayStart_BTL_A7;
+#endif
+    return nullptr;
+}
 }
 
 bool lagiPrepareNativeA3Battle()
@@ -77,14 +96,12 @@ bool lagiPrepareNativeA3Battle()
     const auto& entry=gCommonFile->battleOverlaySetup[overlay];
     const bool desertOverlay = entry.m4_prg=="BTL_A5.PRG" ||
         entry.m4_prg=="BTL_A5_2.PRG" || entry.m4_prg=="BTL_A5_3.PRG";
-    bool zone=false;
 #if LAGI_FORBIDDEN_ZONE
-    zone=entry.m4_prg=="BTL_A7.PRG";
+    const bool zone=entry.m4_prg=="BTL_A7.PRG";
     if(zone && (overlay!=2 || sub<0 || sub>=9 || getFileSize("BTL_A7.PRG")<391532u))
         return reject("invalid Forbidden Zone battle or truncated overlay");
 #endif
-    if(!zone && entry.m4_prg!="BTL_A3.PRG" && entry.m4_prg!="BTL_A3_2.PRG" &&
-       entry.m4_prg!="BTL_T0.PRG" && !desertOverlay)
+    if(!nativeBattleFactory(entry.m4_prg))
         return reject("overlay not integrated: "+entry.m4_prg);
     if(desertOverlay && getFileSize(entry.m4_prg.c_str())==0u)
         return reject("desert battle overlay missing: "+entry.m4_prg);
@@ -114,18 +131,19 @@ bool lagiEnterNativeA3Battle(s_workArea* parent)
 {
     // Native entry owns overlay data, current-overlay selection and creation
     // of the music/wait/engine task. No substitute scene or debug stats.
-    const auto& name=gCommonFile->battleOverlaySetup[gBattleManager->m2_currentBattleOverlayId].m4_prg;
-    s_workArea* task=nullptr;
-    if(name=="BTL_A3.PRG") task=overlayStart_BTL_A3(parent);
-    else if(name=="BTL_A3_2.PRG") task=overlayStart_BTL_A3_2(parent);
-    else if(name=="BTL_T0.PRG") task=overlayStart_BTL_T0(parent);
-    else if(name=="BTL_A5.PRG") task=overlayStart_BTL_A5(parent);
-    else if(name=="BTL_A5_2.PRG") task=overlayStart_BTL_A5_2(parent);
-    else if(name=="BTL_A5_3.PRG") task=overlayStart_BTL_A5_3(parent);
-#if LAGI_FORBIDDEN_ZONE
-    else if(name=="BTL_A7.PRG") task=overlayStart_BTL_A7(parent);
-#endif
-    else return reject("overlay entry not integrated: "+name);
+    if(!gBattleManager || !gCommonFile || !parent)
+        return reject("native entry manager/COMMON/parent unavailable");
+    const int overlay=gBattleManager->m2_currentBattleOverlayId;
+    if(overlay<0 || static_cast<std::size_t>(overlay)>=gCommonFile->battleOverlaySetup.size())
+        return reject("entry overlay index outside COMMON table");
+    const auto& entry=gCommonFile->battleOverlaySetup[overlay];
+    const auto& name=entry.m4_prg;
+    const auto factory=nativeBattleFactory(name);
+    if(!factory) return reject("overlay entry not integrated: "+name);
+    const int sub=gBattleManager->m6_subBattleId;
+    if(sub<0 || static_cast<unsigned>(sub)>=entry.mC_numSubBattles)
+        return reject("entry subbattle index outside authored overlay");
+    s_workArea* task=factory(parent);
     if(!task)
         return reject("native battle main-task allocation failed: "+name);
     const bool authoredGrowth=name=="BTL_A5_2.PRG" &&

@@ -9,6 +9,7 @@ Lagi has moved through several major renderer, runtime and battle milestones. Th
 | [Project README](../README.md) | Project overview and current scope |
 | [Development status](STATUS.md) | Current Disc 1 frontier, tested route, known issues and progression gates |
 | [E.6H.22 hardware acceptance](E6H22_HARDWARE_ACCEPTANCE.md) | Garil and Forbidden Zone device evidence; next progression gates |
+| [E.6I native progression gate](E6I_NATIVE_PROGRESSION_GATE.md) | Field-owner readiness, downstream admission and remaining native dependencies (feature branch) |
 | [Building Lagi](BUILDING.md) | Current CMake defaults, Windows paths and build commands |
 | [Architecture](ARCHITECTURE.md) | Ownership between Azel, Lagi and Neptune |
 | [Neptune renderer](NEPTUNE_RENDERER.md) | Shared rendering and presentation systems |

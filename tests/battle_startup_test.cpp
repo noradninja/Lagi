@@ -55,15 +55,24 @@ std::string sBattleOverlayName;int fontLoads=0;
 void loadFnt(const char*){assert(g_BTL_GenericData);++fontLoads;}
 #include "overlay.inc"
 int main(){
+    s_workArea invalidParent;
+    assert(!lagiEnterNativeA3Battle(&invalidParent));
     assert(!lagiPrepareNativeA3Battle() && initializations==0);
     const int firstError=reports;assert(!lagiPrepareNativeA3Battle() && reports==firstError);
     gBattleManager=&manager;gCommonFile=&common;
     assert(!lagiPrepareNativeA3Battle());
     common.battleOverlaySetup={{"BTL_A3.PRG",10},{"BTL_A3_2.PRG",2},{"BTL_A7_2.PRG",1},{"BTL_T0.PRG",6}};
     manager.m2_currentBattleOverlayId=-1;assert(!lagiPrepareNativeA3Battle());
+    assert(!lagiEnterNativeA3Battle(&invalidParent));
+    manager.m2_currentBattleOverlayId=4;assert(!lagiEnterNativeA3Battle(&invalidParent));
     manager.m2_currentBattleOverlayId=2;assert(!lagiPrepareNativeA3Battle() && initializations==0);
+    assert(!lagiEnterNativeA3Battle(&invalidParent) && !entries && !bossEntries && !zoneEntries && !tutorialEntries && !desertEntries);
     manager.m2_currentBattleOverlayId=0;manager.m6_subBattleId=10;assert(!lagiPrepareNativeA3Battle());
     manager.m6_subBattleId=-1;assert(!lagiPrepareNativeA3Battle());
+    assert(!lagiEnterNativeA3Battle(&invalidParent));
+    manager.m6_subBattleId=10;assert(!lagiEnterNativeA3Battle(&invalidParent));
+    manager.m6_subBattleId=0;assert(!lagiEnterNativeA3Battle(nullptr));
+    assert(!entries && !bossEntries && !zoneEntries && !tutorialEntries && !desertEntries);
     manager.m6_subBattleId=3;resourceBytes=0;assert(!lagiPrepareNativeA3Battle() && initializations==0);
     resourceBytes=lagi::battle_generic_minimum_bytes;loadSucceeds=false;
     assert(!lagiPrepareNativeA3Battle() && initializations==1 && !g_BTL_GenericData);
