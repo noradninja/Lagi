@@ -24,6 +24,7 @@ option(LAGI_AZEL_RUINS_LINK_TRIM "Temporarily discard unreachable Azel code for 
 option(LAGI_BATTLE_NATIVE_BUILD "Compile native battle engine/A3 bring-up dependencies (does not enable encounters)" ON)
 option(LAGI_BATTLE_LINK_AUDIT "Retain native A3 battle entry to audit its full link graph without executing it" OFF)
 option(LAGI_NATIVE_QUADRANT_TRACE "Observe shared battle radar and target quadrant interfaces" OFF)
+option(LAGI_NATIVE_FIELD_CALLBACK_TRACE "Bounded observation of verified native model callbacks" OFF)
 option(LAGI_BATTLE_EXECUTE_A3 "Enable experimental native BTL_A3 encounter startup (hardware validation required)" ON)
 if(LAGI_BATTLE_EXECUTE_A3 AND NOT LAGI_BATTLE_NATIVE_BUILD)
  message(FATAL_ERROR "LAGI_BATTLE_EXECUTE_A3 requires LAGI_BATTLE_NATIVE_BUILD")

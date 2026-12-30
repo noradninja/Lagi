@@ -13,8 +13,14 @@ expectations = {
 for name, (owner, handler) in expectations.items():
     path = generated / ("field_field_a7_" + name)
     text = path.read_text(encoding="utf-8")
+    trace = "--trace" in sys.argv[3:]
+    suffix = ", LagiNativeModelTrace>::callback()" if trace else ">::callback()"
     assert text.count("NativeModelThunk<s_workArea, sLCSTarget, " + owner +
-                      ", sFieldModelRenderContext, &" + handler + ">::callback()") == 1, name
+                      ", sFieldModelRenderContext, &" + handler + suffix) == 1, name
+    assert ("BoundedNativeModelTrace<LagiNativeModelTraceSite" in text) == trace, name
+    if trace:
+        site = Path(name).stem.removeprefix("a7_")
+        assert f'name = "{site}"' in text, name
     assert re.search(r"initFieldModelRenderContext\(&pTask->\w+, static_cast<p_workArea>\(pTask\),"
                      r"\s*reinterpret_cast<void\*>\(lagi::field_callback::NativeModelThunk", text), name
     assert "(void*)&" + handler not in text, name

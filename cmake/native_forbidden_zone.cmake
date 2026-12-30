@@ -40,6 +40,17 @@ if(relative_path STREQUAL "field/field_a7/a7_skyTransporter.cpp" OR
     set(native_new [=[initFieldModelRenderContext(&pTask->m30_modelCtx, static_cast<p_workArea>(pTask),
             reinterpret_cast<void*>(lagi::field_callback::NativeModelThunk<s_workArea, sLCSTarget, s_skyTransporterSegment, sFieldModelRenderContext, &skyTransporterSegment_contextCallback_0605c9b4>::callback()),]=])
   endif()
+  if(LAGI_NATIVE_FIELD_CALLBACK_TRACE)
+    # The original handler and dispatch signature remain exactly the same.
+    # Select the diagnostic observer only for these already-bound owner sites.
+    if(relative_path STREQUAL "field/field_a7/a7_skyTransporter.cpp")
+      set(trace_site "skyTransporter")
+    else()
+      set(trace_site "skyTransporterSegment")
+    endif()
+    string(REPLACE ">::callback()" ", LagiNativeModelTrace>::callback()" native_new "${native_new}")
+    string(PREPEND source_text "#include \"lagi/native_model_callback.h\"\n#include \"lagi/platform.h\"\nnamespace {\nstruct LagiNativeModelTraceSite { static constexpr const char* name = \"${trace_site}\"; };\nusing LagiNativeModelTrace = lagi::field_callback::BoundedNativeModelTrace<LagiNativeModelTraceSite, &lagi::platform::logging::writef>;\n}\n")
+  endif()
   lagi_field_callback_replace_exact("${source_text}" "${native_old}" "${native_new}"
     "${relative_path}/native-registration" source_text)
   if(relative_path STREQUAL "field/field_a7/a7_skyTransporter.cpp")

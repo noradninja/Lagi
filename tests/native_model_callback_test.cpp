@@ -1,5 +1,9 @@
 #include "lagi/native_model_callback.h"
 #include <cassert>
+#include <cstdarg>
+#include <cstdio>
+#include <string>
+#include <vector>
 #include <type_traits>
 
 namespace {
@@ -22,6 +26,16 @@ void owner_and_context(Owner* owner, Model* model) {
     ++owner->calls;
     owner->value += model->value;
 }
+std::vector<std::string> trace;
+void observe(const char* format, ...) {
+    char buffer[256];
+    va_list args;
+    va_start(args, format);
+    std::vsnprintf(buffer, sizeof(buffer), format, args);
+    va_end(args);
+    trace.emplace_back(buffer);
+}
+struct FixtureSite { static constexpr const char* name = "fixture"; };
 }
 
 int main() {
@@ -53,4 +67,14 @@ int main() {
     assert(owner.calls==2 && model.value==3 && owner.value==7);
     Derived::callback()(base,published);
     assert(owner.calls==3 && model.value==3 && owner.value==10);
+    using Observer = BoundedNativeModelTrace<FixtureSite, &observe, 2>;
+    using Traced = NativeModelThunk<Base,Target,Owner,Model,&owner_and_context,Observer>;
+    for (int i=0; i<3; ++i) Traced::callback()(base,published);
+    assert(owner.calls==6 && owner.value==19 && model.value==3);
+    assert(trace.size()==4 && Observer::recorded==2);
+    assert(trace[0].find("site=fixture serial=1 stage=begin")!=std::string::npos);
+    assert(trace[1].find("site=fixture serial=1 stage=return")!=std::string::npos);
+    assert(trace[2].find("site=fixture serial=2 stage=begin")!=std::string::npos);
+    assert(trace[3].find("site=fixture serial=2 stage=return")!=std::string::npos);
+
 }
