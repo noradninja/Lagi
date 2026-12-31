@@ -1,3 +1,4 @@
+#include "lagi/native_line_color.h"
 #include "lagi/platform.h"
 #include "lagi/native_base_streams.h"
 #include "lagi/native_clear_schedule.h"
@@ -6439,15 +6440,17 @@ static void drawPublishedVdp1Ui(
                 continue;
             }
             auto* vertices = g_vdp1UiLineVertices + slot * 4u;
-            const auto c = command.cmdColr;
             const auto expand = [](unsigned v) { return static_cast<std::uint8_t>((v << 3) | (v >> 2)); };
             const std::int16_t xs[4] = {command.xa,command.xb,command.xc,command.xd};
             const std::int16_t ys[4] = {command.ya,command.yb,command.yc,command.yd};
-            for (unsigned i = 0; i < 4; ++i)
+            for (unsigned i = 0; i < 4; ++i) {
+                const auto c = commandType == 6u && command.hasGouraud && (command.cmdPmod & 4u)
+                    ? lagi::nativeLineColor(command.cmdColr, command.gouraud[i]) : command.cmdColr;
                 vertices[i] = {command.fieldRadar ? radarX(xs[i]) : xs[i] / 176.0f * saturnAspectCorrection,
                     command.fieldRadar ? radarY(ys[i]) : -ys[i] / 112.0f, commandZ(i),
                     expand(c & 31u), expand((c >> 5) & 31u), expand((c >> 10) & 31u),
                     static_cast<std::uint8_t>(lagi::vdp1_half_transparent(command.cmdPmod) ? 128u : 255u)};
+            }
             sceGxmSetVertexProgram(g_probeContext, g_probeVertexProgram);
             sceGxmSetFragmentProgram(g_probeContext,nativeSolidFragmentProgram(command.cmdPmod));
             const auto solidPolygonMode = commandType == 6u
