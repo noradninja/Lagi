@@ -18,6 +18,16 @@ if(relative_path STREQUAL "field/field_a7/a7_effectTask.cpp")
   return()
 endif()
 
+if(relative_path STREQUAL "field/field_a7/o_fld_a7_common.cpp")
+  include("${CMAKE_CURRENT_LIST_DIR}/LagiFieldCallbackBoundary.cmake")
+  # 06056BC2..06056BD0 passes R5=2, R6=32 to 06076EA8.
+  lagi_field_callback_replace_exact("${source_text}"
+    "createParticlePoolTask(parent, 1, 0x40);"
+    "createParticlePoolTask(parent, 2, 0x20);"
+    "${relative_path}/subfield-zero-pool" source_text)
+  return()
+endif()
+
 # Scene particles borrow the animation vector object from this reader. A
 # vector of cache entries relocates those objects when it grows; use the
 # same stable image/address cache service as native battle particles.
@@ -53,6 +63,21 @@ if(relative_path STREQUAL "field/field_a7/a7_skyTransporter.cpp" OR
       "*((u8*)pThis->m14_subtask + 0x2C) = 1;"
       "extern void lagiFinishA7Trail(p_workArea); lagiFinishA7Trail(pThis->m14_subtask);"
       "${relative_path}/trail-stop" source_text)
+    string(PREPEND source_text "#include \"lagi/lagi_azel_upstream_prelude.h\"\n#include \"field/fieldParticlePool.h\"\n")
+    set(pool_site "        switch (pThis->m50_state)")
+    set(pool_trace [=[        static int lastState = -1, samples = 0;
+        if (auto* pool = pFieldData->m280_particlePool) {
+            if (samples < 12 && lastState != pThis->m50_state) {
+                ++samples;
+                lastState = pThis->m50_state;
+                lagi::platform::logging::writef("[A7Pool] state=%d areaBase=%08X active=%d capacity=%d\n",
+                    lastState, unsigned(pool->m0_memoryArea.m4_characterArea),
+                    int(pool->m18_activeCount), int(pool->m14_maxParticles));
+            }
+        }
+        switch (pThis->m50_state)]=])
+    lagi_field_callback_replace_exact("${source_text}" "${pool_site}" "${pool_trace}"
+      "${relative_path}/pool-samples" source_text)
     set(native_old [=[initFieldModelRenderContext(&pTask->m1C_renderCtx, pTask,
             (void*)&skyTransporter_RenderCallback,]=])
     set(native_new [=[initFieldModelRenderContext(&pTask->m1C_renderCtx, static_cast<p_workArea>(pTask),
