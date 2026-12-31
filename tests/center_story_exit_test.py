@@ -15,7 +15,23 @@ with zipfile.ZipFile(sys.argv[2]) as disc:
     movie = disc.read("MOVIE.DAT")
     assert disc.getinfo("EVT029.CPK").file_size == 17126288
     assert disc.getinfo("EVT029.FNT").file_size == 466
-    assert disc.getinfo("BTL_X0.PRG").file_size == 446076
+    x0 = disc.read("BTL_X0.PRG")
+    assert len(x0) == 446076
+    for asset in ("BTL_X0.FNT", "AD.MCB", "AD.CGB", "AD3.MCB", "AD3.CGB", "AD_EFF.CGB",
+                  "FNS_A7_2.SCB", "FNS_A7_2.PNB", "FRS_A7_2.SCB", "FRS_A7_2.PNB", "SPACE.PNB"):
+        assert disc.getinfo(asset).file_size > 0
+
+# Check the actual first encounter table against the generated native callbacks.
+formation, _, environment = struct.unpack_from(">III", x0, 0x060b286c - 0x06054000)
+factory, = struct.unpack_from(">I", x0, formation - 0x06054000)
+assert (factory, environment) == (0x06060d94, 0x0605498a)
+dispatch = (root / "center/BTL_X0_data.cpp").read_text().lower()
+assert "case 0x06060d94:\n        btl_x0_createformation0(" in dispatch
+assert "case 0x0605498a:\n        create_btl_x0_env(" in dispatch
+for name in ("BTL_A7_2_env.cpp", "BTL_X0_env.cpp"):
+    env = (root / "center" / name).read_text()
+    assert '"FNS_A7_2.PNB"' in env and "mF8_PRINA = 0x604" in env
+    assert "mF0_PRISA = 0x405" in env and "mFC_PRIR = 3" in env
 
 def read(address, kind="H"):
     return struct.unpack_from(">" + kind, main, address - 0x06006000)[0]

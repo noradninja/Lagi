@@ -20,6 +20,7 @@
 #include "battle/BTL_A7/BTL_A7.h"
 #if LAGI_CENTER_BATTLE
 #include "battle/BTL_A7/BTL_A7_2.h"
+#include "battle/BTL_X0/BTL_X0.h"
 #endif
 #endif
 
@@ -67,6 +68,7 @@ NativeBattleFactory nativeBattleFactory(const std::string& name)
 #if LAGI_FORBIDDEN_ZONE
     if(name=="BTL_A7.PRG") return &overlayStart_BTL_A7;
 #if LAGI_CENTER_BATTLE
+    if(name=="BTL_X0.PRG") return &overlayStart_BTL_X0;
     if(name=="BTL_A7_2.PRG") return &overlayStart_BTL_A7_2;
 #endif
 #endif
@@ -77,6 +79,11 @@ NativeBattleFactory nativeBattleFactory(const std::string& name)
 #if LAGI_CENTER_BATTLE
 static bool centerBattleReady(const std::string& name, int overlay, int sub)
 {
+    if (name == "BTL_X0.PRG") {
+        if (overlay != 0x0e || sub != 0)
+            return reject("unsupported X0 encounter selection");
+        return getFileSize(name.c_str()) >= 446076u || reject("X0 battle overlay missing or truncated");
+    }
     if (name != "BTL_A7_2.PRG") return true;
     if (overlay != 0x13 || sub != 0)
         return reject("invalid center encounter selection");

@@ -17,10 +17,13 @@ struct FadeValue{int value=255;int getInteger()const{return value;}};
 struct {struct {bool m20_stopped=true;FadeValue m0_color[3];}m0_fade0;}g_fadeControls;
 unsigned resourceBytes=lagi::battle_generic_minimum_bytes;
 unsigned tutorialBytes=392928;
+unsigned x0Bytes=446076;
+int x0Entries=0;
 unsigned centerBytes=370416;
 int centerEntries=0;
 unsigned zoneBytes=391532;
 unsigned getFileSize(const char* name){
+    if (std::string(name)=="BTL_X0.PRG") return x0Bytes;
     if (std::string(name)=="BTL_A7_2.PRG") return centerBytes;
     if (std::string(name)=="BTL_A7.PRG") return zoneBytes;
     if (std::string(name).find("BTL_A5")==0) return 1;
@@ -39,6 +42,9 @@ int bossEntries=0;
 int tutorialEntries=0;
 s_workArea* overlayStart_BTL_T0(s_workArea* parent){assert(parent==expectedParent);++tutorialEntries;return allocationSucceeds?parent:nullptr;}
 s_workArea* overlayStart_BTL_A3_2(s_workArea* parent){assert(parent==expectedParent);++bossEntries;return allocationSucceeds?parent:nullptr;}
+s_workArea* overlayStart_BTL_X0(s_workArea* parent){
+    assert(parent==expectedParent);++x0Entries;return allocationSucceeds?parent:nullptr;
+}
 s_workArea* overlayStart_BTL_A7_2(s_workArea* parent){
     assert(parent==expectedParent);++centerEntries;return allocationSucceeds?parent:nullptr;
 }
@@ -186,6 +192,33 @@ int main(){
 #else
     battleOverlayTask_Draw(&center);
     assert(center.m0==1 && !centerEntries);
+#endif
+    common.battleOverlaySetup[14]={"BTL_X0.PRG",3,"BTL_X0.FNT"};
+    sBattleOverlayTask x0;expectedParent=&x0;
+    lagi::battleLoadingCover.begin();
+    common.battleOverlaySetup[19]=common.battleOverlaySetup[14];
+    assert(!lagiEnterNativeA3Battle(&x0));
+    manager.m2_currentBattleOverlayId=14;
+    for(int sub:{1,2}){
+        manager.m6_subBattleId=sub;
+        assert(!lagiPrepareNativeA3Battle() && !lagiEnterNativeA3Battle(&x0));
+    }
+    manager.m6_subBattleId=0;
+    --x0Bytes;
+    battleOverlayTask_Draw(&x0);
+    assert(!x0Entries && !x0.m2_numLoadedFnt && !lagiEnterNativeA3Battle(&x0));
+    ++x0Bytes;
+#if LAGI_CENTER_BATTLE
+    allocationSucceeds=false;
+    battleOverlayTask_Draw(&x0);
+    assert(x0.m0==1 && x0Entries==1);
+    allocationSucceeds=true;
+    battleOverlayTask_Draw(&x0);
+    battleOverlayTask_Draw(&x0);
+    assert(x0.m0==2 && x0Entries==2 && centerEntries==2);
+#else
+    battleOverlayTask_Draw(&x0);
+    assert(x0.m0==1 && !x0Entries);
 #endif
     delete[] g_BTL_GenericData->m_data;delete g_BTL_GenericData;g_BTL_GenericData=nullptr;
     puts("PASS: generated overlay Draw, production preflight and dispatch, mocked factories, fade and retry");

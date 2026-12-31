@@ -23,10 +23,81 @@ function(lagi_center_source relative_path digest)
                          sItemVisualEffectTask createItemVisualEffect)
   string(REPLACE "${symbol}" "lagiCenter_${symbol}" src "${src}")
  endforeach()
- foreach(header IN ITEMS battleFormationBase battleEnemyModels battleEnemyProjectile itemVisualEffect)
+ foreach(header IN ITEMS battleFormationBase battleEnemyModels battleEnemyProjectile itemVisualEffect battleHitModel)
   string(REPLACE "\"battle/${header}.h\"" "\"${header}.h\"" src "${src}")
  endforeach()
  string(REPLACE "#include \"PDS.h\"" "#include \"lagi/lagi_azel_upstream_prelude.h\"" src "${src}")
+ if(name STREQUAL "berserk_berserkerRage.cpp")
+  # Only the upstream bolt service is used by X0. Leave player attacks pinned.
+  string(FIND "${src}" "static void sBerserkerRageTask_Delete(" end)
+  if(end LESS 0)
+   message(FATAL_ERROR "Review shared bolt service boundary")
+  endif()
+  string(SUBSTRING "${src}" 0 ${end} src)
+  string(REPLACE "sBerserkerRage" "lagiCenter_sBerserkerRage" src "${src}")
+ endif()
+ if(name STREQUAL "BTL_X0_formation.cpp")
+  # The Saturn work area offsets are field names, not native C++ offsets.
+  string(REPLACE "#include \"battle/battleManager.h\"" "#include \"battle/battleManager.h\"\n#include \"battle/battleGrid.h\"" src "${src}")
+  string(REPLACE "u8* pGrid = (u8*)gBattleManager->m10_battleOverlay->m8_gridTask;"
+   "auto* pGrid = gBattleManager->m10_battleOverlay->m8_gridTask;" src "${src}")
+  lagi_field_callback_replace_exact("${src}" "memcpy(pGrid + 0xE4, pGrid + 0x134, 0x18);"
+   "pGrid->mE4_currentCameraReferenceCenter = pGrid->m134_desiredCameraPosition;
+            pGrid->mF0_currentCameraReferenceForward = pGrid->m140_desiredCameraTarget;" "X0 camera references" src)
+  lagi_field_callback_replace_exact("${src}" "memset(pGrid + 0x108, 0, 0x18);"
+   "pGrid->m108_deltaCameraPosition.zeroize();
+            pGrid->m114_deltaCameraTarget.zeroize();" "X0 camera deltas" src)
+  string(REPLACE "*(s32*)(pGrid + 0x1C0)" "pGrid->m1BC_cameraRotationStep[1]" src "${src}")
+  if(src MATCHES "pGrid [+]")
+   message(FATAL_ERROR "X0 grid still uses guest offsets")
+  endif()
+ endif()
+ if(name STREQUAL "BTL_X0_enemy.cpp")
+  string(PREPEND src "#include \"lagi/platform.h\"\n")
+  # Report each reachable upstream omission once without changing the handler.
+  string(REPLACE "Unimplemented();" [=[do {
+        static bool reported = false;
+        if (!reported) {
+            reported = true;
+            lagi::platform::logging::writef("[X0Missing] function=%s line=%d\n", __func__, __LINE__);
+        }
+        Unimplemented();
+    } while (false);]=] src "${src}")
+  string(PREPEND src "#include \"lagi/native_task_disposal.h\"\n")
+  lagi_field_callback_replace_exact("${src}" "#include \"battle/berserkEffects.h\"" [=[#include "battle/berserkEffects.h"
+#include "battle/homingLaser.h"
+struct lagiCenter_sFormationTaskBase;
+p_workArea formationCreateIntroEffectImpl(lagiCenter_sFormationTaskBase*, sSaturnPtr, s8);
+void berserkerRage_createBolt(p_workArea, sVec3_FP*, sVec3_FP*, s16, s16, s32, s32, s32, s32);
+static void sHomingLaserTask_shiftTrailSegmentsNoScroll(sHomingLaserTrailData* trail, sVec3_FP* pos) {
+    sVec3_FP zero = {};
+    sHomingLaserTask_shiftTrailSegments(trail, pos, &zero);
+}]=] "X0 shared effects" src)
+ endif()
+ if(name STREQUAL "BTL_X0_enemy.cpp" OR name STREQUAL "battleHitModel.cpp")
+  # These tasks own model vectors, even when the overlay is torn down early.
+  if(name STREQUAL "battleHitModel.cpp")
+   string(PREPEND src "#include \"lagi/native_task_disposal.h\"\n")
+   set(owners sBattleHitModel)
+  else()
+   set(owners sBTL_X0_EnemyModel sBTL_X0_AttackSubPart)
+  endif()
+  foreach(type IN LISTS owners)
+   string(REGEX MATCHALL "${type}[*] [A-Za-z]+ = create[^;]+" sites "${src}")
+   list(LENGTH sites count)
+   if((type STREQUAL "sBTL_X0_EnemyModel" AND NOT count EQUAL 2) OR
+      (NOT type STREQUAL "sBTL_X0_EnemyModel" AND NOT count EQUAL 1))
+    message(FATAL_ERROR "Review X0 model owners: ${type}")
+   endif()
+   list(REMOVE_DUPLICATES sites)
+   foreach(site IN LISTS sites)
+    string(REGEX MATCH "[*] ([A-Za-z]+) =" match "${site}")
+    set(var "${CMAKE_MATCH_1}")
+    string(REPLACE "${site};" "${site};
+    if (${var}) lagi::tasks::register_work_area_disposer(${var}, [](void* area) { delete static_cast<${type}*>(area); });" src "${src}")
+   endforeach()
+  endforeach()
+ endif()
  if(name STREQUAL "BTL_A7_2_enemy.cpp")
   # All five concrete tasks own model vectors. Preserve their typed destructors.
   string(PREPEND src "#include \"lagi/native_task_disposal.h\"\n")
@@ -85,3 +156,17 @@ foreach(unit IN ITEMS BTL_A7_2 BTL_A7_2_env BTL_A7_2_data)
  lagi_center_source("BTL_A7/${unit}.cpp" baseline)
 endforeach()
 set_property(SOURCE src/integration/lagi_battle_startup_vita.cpp APPEND PROPERTY COMPILE_DEFINITIONS LAGI_CENTER_BATTLE=1)
+
+lagi_center_source(BTL_X0/BTL_X0.cpp 31891be604ba9b43aeb8ed59390d6138ad5a378141fb904dd095125ce83e71d0)
+lagi_center_source(BTL_X0/BTL_X0.h d7ab1ca79b5b8c3954b6652abe60853fce005a10c189b0c43205b331b1c069b8)
+lagi_center_source(BTL_X0/BTL_X0_data.cpp de9a1ed56f30379ba3f8d7a94733e1a35a0a6b8a42a6202719ef6eacd87a40df)
+lagi_center_source(BTL_X0/BTL_X0_data.h 79a7a0ba1ae225440a94121a4b0889693c4a91de130e09c73047fc5697d2c875)
+lagi_center_source(BTL_X0/BTL_X0_enemy.cpp e98ad1c8f818cd4a167335ec00faf051ca35dae5b164fa56c21613ea6d216213)
+lagi_center_source(BTL_X0/BTL_X0_enemy.h 61ee99c50d6b6ea863e289676bf6ce28ad2137ccdab5272a5651f82474a7e110)
+lagi_center_source(BTL_X0/BTL_X0_env.cpp 0f826f4bf39827052797cb1bf777360a72e2a7ff08e2cd03806f93bbc135b8f3)
+lagi_center_source(BTL_X0/BTL_X0_env.h 56c83361df7660f306e627c3a929580c8c0f0c79294a9eabdcf054be74e348a6)
+lagi_center_source(BTL_X0/BTL_X0_formation.cpp e9c8ab7697c3e6e736df02730301466169b4d98c599bd4ae66b83afaaf971437)
+lagi_center_source(BTL_X0/BTL_X0_formation.h a0f231cb63c02119c361f9cc5e1ca3efb70238719165a93b6c0dc148c2b7fe64)
+lagi_center_source(battleHitModel.cpp f100fda8ff162ceed85b094bed5c5635e9aae0e017eb7b6bb2daf78ca7bb20c9)
+lagi_center_source(battleHitModel.h b3b43d13bbc636b97fef927de92defa1e4feff054da5dbd7363a1a6bd60e401f)
+lagi_center_source(berserk_berserkerRage.cpp 3b267ee972131113367d72705c4ef07dd275f3dca2c2a5e6f8875feaffee7591)
