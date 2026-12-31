@@ -36,6 +36,29 @@ function(lagi_center_source relative_path digest)
   string(SUBSTRING "${src}" 0 ${end} src)
   string(REPLACE "sBerserkerRage" "lagiCenter_sBerserkerRage" src "${src}")
  endif()
+ if(name STREQUAL "BTL_A7_2_env.cpp" OR name STREQUAL "BTL_X0_env.cpp")
+  # Wave updates read last frame's native Y values. Give queued DMA its own
+  # Saturn-order copy within the same task allocation, as in E011.
+  string(PREPEND src "#include \"lagi/native_line_table.h\"\n")
+  lagi_field_callback_replace_exact("${src}"
+   "pThis->m7C_lineScrollParams.m0_buffer = allocateHeapForTask(pThis, 0xC00);"
+   [=[auto* nativeRows = static_cast<u8*>(allocateHeapForTask(pThis, 2 * 0xC00));
+    pThis->m7C_lineScrollParams.m0_buffer = nativeRows;
+    if (!nativeRows) return;
+    auto* dmaRows = nativeRows + 0xC00;
+    std::memset(dmaRows, 0, 0xC00);]=] "${name}/line storage" src)
+  lagi_field_callback_replace_exact("${src}"
+   "setupCinematicBarData(1, { (u32*)pThis->m7C_lineScrollParams.m0_buffer, 0xC00 / 4 }, 0x25E24000, 0xC0);"
+   "setupCinematicBarData(1, { reinterpret_cast<u32*>(dmaRows), 0xC00 / 4 }, 0x25E24000, 0xC0);"
+   "${name}/line transfer" src)
+  lagi_field_callback_replace_exact("${src}"
+   "updateWaveDistortionParams(&pThis->m7C_lineScrollParams);"
+   [=[auto* nativeRows = static_cast<u8*>(pThis->m7C_lineScrollParams.m0_buffer);
+        if (!nativeRows) return;
+        updateWaveDistortionParams(&pThis->m7C_lineScrollParams);
+        lagi::serializeNativeLineTable(nativeRows, nativeRows + 0xC00, 224u * 3u);]=]
+   "${name}/line publication" src)
+ endif()
  if(name STREQUAL "BTL_X0_formation.cpp")
   # The Saturn work area offsets are field names, not native C++ offsets.
   string(REPLACE "#include \"battle/battleManager.h\"" "#include \"battle/battleManager.h\"\n#include \"battle/battleGrid.h\"" src "${src}")
