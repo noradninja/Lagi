@@ -26,7 +26,8 @@ $end=$source.IndexOf('void lagiRegisterNativeVdp1Owner(')
 if($begin -lt 0 -or $end -le $begin){throw 'Production startup service boundary changed'}
 [IO.File]::WriteAllText("$scratch/service.inc","namespace {`n"+$source.Substring($begin,$end-$begin))
 $zone=[int]($cache -match 'LAGI_FORBIDDEN_ZONE:BOOL=ON')
-& cl "/DLAGI_FORBIDDEN_ZONE=$zone" /nologo /O2 /std:c++20 /EHsc "/I$scratch" "/I$repo/include" "$PSScriptRoot/battle_startup_test.cpp" "/Fe:$scratch/test.exe" "/Fo:$scratch/test.obj"
+$center=[int]($zone -and $cache -match '(?m)^LAGI_CENTER_AZEL_ROOT:PATH=[^\r\n]+')
+& cl "/DLAGI_FORBIDDEN_ZONE=$zone" "/DLAGI_CENTER_BATTLE=$center" /nologo /O2 /std:c++20 /EHsc "/I$scratch" "/I$repo/include" "$PSScriptRoot/battle_startup_test.cpp" "/Fe:$scratch/test.exe" "/Fo:$scratch/test.obj"
 if($LASTEXITCODE -ne 0){throw 'Battle startup test compile failed'}
 & "$scratch/test.exe"
 if($LASTEXITCODE -ne 0){throw 'Battle startup test failed'}

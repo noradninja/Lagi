@@ -18,6 +18,9 @@
 #include "commonOverlay.h"
 #if LAGI_FORBIDDEN_ZONE
 #include "battle/BTL_A7/BTL_A7.h"
+#if LAGI_CENTER_BATTLE
+#include "battle/BTL_A7/BTL_A7_2.h"
+#endif
 #endif
 
 namespace {
@@ -63,10 +66,25 @@ NativeBattleFactory nativeBattleFactory(const std::string& name)
     if(name=="BTL_A5_3.PRG") return &overlayStart_BTL_A5_3;
 #if LAGI_FORBIDDEN_ZONE
     if(name=="BTL_A7.PRG") return &overlayStart_BTL_A7;
+#if LAGI_CENTER_BATTLE
+    if(name=="BTL_A7_2.PRG") return &overlayStart_BTL_A7_2;
+#endif
 #endif
     return nullptr;
 }
 }
+
+#if LAGI_CENTER_BATTLE
+static bool centerBattleReady(const std::string& name, int overlay, int sub)
+{
+    if (name != "BTL_A7_2.PRG") return true;
+    if (overlay != 0x13 || sub != 0)
+        return reject("invalid center encounter selection");
+    if (getFileSize(name.c_str()) < 370416u)
+        return reject("center battle overlay missing or truncated");
+    return true;
+}
+#endif
 
 bool lagiPrepareNativeA3Battle()
 {
@@ -100,6 +118,9 @@ bool lagiPrepareNativeA3Battle()
     const bool zone=entry.m4_prg=="BTL_A7.PRG";
     if(zone && (overlay!=2 || sub<0 || sub>=9 || getFileSize("BTL_A7.PRG")<391532u))
         return reject("invalid Forbidden Zone battle or truncated overlay");
+#endif
+#if LAGI_CENTER_BATTLE
+    if (!centerBattleReady(entry.m4_prg, overlay, gBattleManager->m6_subBattleId)) return false;
 #endif
     if(!nativeBattleFactory(entry.m4_prg))
         return reject("overlay not integrated: "+entry.m4_prg);
@@ -138,6 +159,9 @@ bool lagiEnterNativeA3Battle(s_workArea* parent)
         return reject("entry overlay index outside COMMON table");
     const auto& entry=gCommonFile->battleOverlaySetup[overlay];
     const auto& name=entry.m4_prg;
+#if LAGI_CENTER_BATTLE
+    if (!centerBattleReady(entry.m4_prg, overlay, gBattleManager->m6_subBattleId)) return false;
+#endif
     const auto factory=nativeBattleFactory(name);
     if(!factory) return reject("overlay entry not integrated: "+name);
     const int sub=gBattleManager->m6_subBattleId;
