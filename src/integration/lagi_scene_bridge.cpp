@@ -275,7 +275,9 @@ void sync_presentation_state(unsigned textScope,std::uint32_t producerFrame)
                  gGameStatus.m0_gameMode == 6) && !nbg.additive &&
                 lagi::sceneNbg0BehindWorldBand(regs->m20_BGON,
                     regs->mF8_PRINA,regs->mF0_PRISA,regs->mFC_PRIR);
-            nbg.enabled = nbg.enabled && (nbg.behindWorld ||
+            nbg.betweenRbgAndSprites = nbg.enabled && lagi::sceneNbg0MiddleBand(
+                regs->m20_BGON,regs->mF8_PRINA,regs->mF0_PRISA,regs->mFC_PRIR,regs->mEC_CCCTL);
+            nbg.enabled = nbg.enabled && (nbg.behindWorld || nbg.betweenRbgAndSprites ||
                 lagi::sceneNbg0OverlayBand(regs->m20_BGON,regs->mF8_PRINA,regs->mF0_PRISA));
             lagi::platform::renderer::presentation_set_scene_nbg0(nbg);
             static unsigned nbgReports=0;

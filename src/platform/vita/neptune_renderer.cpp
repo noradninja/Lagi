@@ -19609,6 +19609,8 @@ static void renderBasicWingViewer()
         if (!spriteComposite && g_sceneNbg0.behindWorld && g_viewMode != 19)
             drawSceneNbg0Gpu();
         if (!spriteComposite) drawSceneVdp2Background();
+        if (!spriteComposite && g_sceneNbg0.betweenRbgAndSprites && g_viewMode != 19)
+            drawSceneNbg0Gpu();
         // Azel's far-plane VDP1 sprites (for example the flight horizon
         // strip) sit above RBG0 but behind world geometry. Foreground VDP1
         // commands remain in the normal late composition pass below.
@@ -19754,7 +19756,8 @@ static void renderBasicWingViewer()
                 return;
             }
             g_spriteUiPriorityActive=priorityUi;
-            const bool lateNbg0 = !spriteComposite && !g_sceneNbg0.behindWorld;
+            const bool lateNbg0 = !spriteComposite && !g_sceneNbg0.behindWorld &&
+                                  !g_sceneNbg0.betweenRbgAndSprites;
             if (lateNbg0 && g_viewMode != 19) drawSceneNbg0Gpu();
             static int lastGarilComposeView = -1;
             if (g_sceneGameMode == 3u && lastGarilComposeView != g_viewMode) {

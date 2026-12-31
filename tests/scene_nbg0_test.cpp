@@ -87,6 +87,14 @@ int main(){
     assert(lagi::sceneNbg0Supported(0x11,0x8000,0x101,0));
     assert(!lagi::sceneNbg0Supported(1,0xc000,0x101,0));
     assert(lagi::sceneNbg0MapBase(0,63,3)==0x1e000);
+    // Device capture: rotation priority 3, additive plane 4, primary sprites 5.
+    assert(lagi::sceneNbg0Supported(0x0101,0x80a0,0x0143,0));
+    assert(lagi::sceneNbg0MiddleBand(0x11b,0x604,0x405,3,0x143));
+    assert(!lagi::sceneNbg0OverlayBand(0x11b,0x604,0x405));
+    assert(!lagi::sceneNbg0MiddleBand(0x11a,0x604,0x405,3,0x143));
+    assert(!lagi::sceneNbg0MiddleBand(0x11b,0x604,0x405,3,0x053));
+    assert(!lagi::sceneNbg0MiddleBand(0x11b,0x604,0x405,4,0x143));
+    assert(!lagi::sceneNbg0MiddleBand(0x11b,0x605,0x405,3,0x143));
     assert(lagi::sceneNbg0OverlayBand(0x1b,0x605,0x404)); // Native E011 priorities.
     assert(!lagi::sceneNbg0OverlayBand(0x1b,0x603,0x404));
     assert(!lagi::sceneNbg0OverlayBand(0x1b,0x607,0x404));

@@ -5,6 +5,7 @@ struct SceneNbg0State {
     bool enabled=false;
     bool additive=false;
     bool behindWorld=false;
+    bool betweenRbgAndSprites=false;
     // Native normal-background packet; no camera/effect-specific positions.
     float gpu[8][4]{};
 };
@@ -30,6 +31,15 @@ constexpr bool sceneNbg0Supported(unsigned chctla,unsigned pncn,unsigned ccctl,u
 constexpr unsigned sceneNbg0MapBase(unsigned mpofn,unsigned page,unsigned plsz) {
     const unsigned pages=1u<<((plsz&1)+((plsz>>1)&1));
     return ((((mpofn&7)*64+(page&63))&~(pages-1))*0x800)&0x7ffff;
+}
+// The additive plane is resolved above the rotation background but below
+// primary sprites. Never move priority ties or ratio layers into this pass.
+constexpr bool sceneNbg0MiddleBand(unsigned bgon,unsigned prina,unsigned prisa,
+                                   unsigned prir,unsigned ccctl) {
+    const unsigned p=prina&7u;
+    return (bgon&0x11u)==0x11u && (ccctl&0x101u)==0x101u &&
+           (prir&7u)!=0 && (prir&7u)<p && p<(prisa&7u) &&
+           (!(bgon&2u) || p<((prina>>8)&7u));
 }
 constexpr bool sceneNbg0OverlayBand(unsigned bgon,unsigned prina,unsigned prisa) {
     const unsigned p=prina&7;
