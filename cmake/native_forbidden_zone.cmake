@@ -1,5 +1,23 @@
 # Instrument the generated overlay only. Keep Azel's native fallback behavior.
 set(source_text "#include \"lagi/platform.h\"\n${source_text}")
+if(relative_path STREQUAL "field/field_a7/a7_effectTask.cpp")
+  set(trail_path "${CMAKE_CURRENT_LIST_DIR}/../src/integration/lagi_a7_trail.inc")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${trail_path}")
+  file(READ "${trail_path}" trail)
+  string(FIND "${source_text}" "// 06056e7c - draw" start)
+  string(FIND "${source_text}" "// 06057296 - spawner" stop)
+  if(start LESS 0 OR stop LESS_EQUAL start)
+    message(FATAL_ERROR "A7 trail draw boundary changed")
+  endif()
+  math(EXPR length "${stop} - ${start}")
+  string(SUBSTRING "${source_text}" ${start} ${length} old_draw)
+  if(NOT old_draw MATCHES "Unimplemented[(][)]")
+    message(FATAL_ERROR "Review new upstream A7 trail implementation")
+  endif()
+  string(REPLACE "${old_draw}" "${trail}\n" source_text "${source_text}")
+  return()
+endif()
+
 # Scene particles borrow the animation vector object from this reader. A
 # vector of cache entries relocates those objects when it grows; use the
 # same stable image/address cache service as native battle particles.
@@ -31,6 +49,10 @@ if(relative_path STREQUAL "field/field_a7/a7_skyTransporter.cpp" OR
   include("${CMAKE_CURRENT_LIST_DIR}/LagiFieldCallbackBoundary.cmake")
   string(PREPEND source_text "#include \"lagi/native_model_callback.h\"\n")
   if(relative_path STREQUAL "field/field_a7/a7_skyTransporter.cpp")
+    lagi_field_callback_replace_exact("${source_text}"
+      "*((u8*)pThis->m14_subtask + 0x2C) = 1;"
+      "extern void lagiFinishA7Trail(p_workArea); lagiFinishA7Trail(pThis->m14_subtask);"
+      "${relative_path}/trail-stop" source_text)
     set(native_old [=[initFieldModelRenderContext(&pTask->m1C_renderCtx, pTask,
             (void*)&skyTransporter_RenderCallback,]=])
     set(native_new [=[initFieldModelRenderContext(&pTask->m1C_renderCtx, static_cast<p_workArea>(pTask),
