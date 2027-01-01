@@ -82,7 +82,12 @@ function(lagi_center_source relative_path digest)
    "static_cast<sBTL_A7_2_Punisher*>(pThis)->m_DrawMethod = nullptr;"
    "Punisher death draw owner" src)
  endif()
+ if(name STREQUAL "BTL_X0_enemy.h")
+  lagi_field_callback_replace_exact("${src}" "u8 m60_pad[4];" "u16 m60_recovery; u16 m62_pad;" "X0 recovery" src)
+ endif()
  if(name STREQUAL "BTL_X0_enemy.cpp")
+  lagi_field_callback_replace_exact("${src}" "Unimplemented(); // complex beam spawning state machine with camera, fade, and damage"
+   "#include \"lagi_x0_rage.inc\"" "X0 multi-beam update" src)
   string(PREPEND src "#include \"lagi/platform.h\"\n")
   # Report each reachable upstream omission once without changing the handler.
   string(REPLACE "Unimplemented();" [=[do {
@@ -96,6 +101,8 @@ function(lagi_center_source relative_path digest)
   string(PREPEND src "#include \"lagi/native_task_disposal.h\"\n")
   lagi_field_callback_replace_exact("${src}" "#include \"battle/berserkEffects.h\"" [=[#include "battle/berserkEffects.h"
 #include "battle/homingLaser.h"
+#include "battle/battleResultScreen.h"
+#include "kernel/fade.h"
 struct lagiCenter_sFormationTaskBase;
 p_workArea formationCreateIntroEffectImpl(lagiCenter_sFormationTaskBase*, sSaturnPtr, s8);
 void berserkerRage_createBolt(p_workArea, sVec3_FP*, sVec3_FP*, s16, s16, s32, s32, s32, s32);
