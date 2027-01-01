@@ -11,7 +11,11 @@ Manager* gBattleManager = &manager;
 struct { int m4_gameStatus=14, m8_nextGameStatus=0, m2=0; } gGameStatus;
 struct {
     int writes=0;
-    void setBit(int bit) { assert(bit==0x2a); ++writes; }
+    int disc=0;
+    bool bits[128]{};
+    void setBit(int bit) { bits[bit]=true; ++writes; }
+    void clearBit(int bit) { bits[bit]=false; ++writes; }
+    void setPackedBits(int bit,int n,int d) { assert(bit==0xd4 && n==2); disc=d; }
 } mainGameState;
 namespace lagi {
 namespace tasks { Task* find_linked_work_area_task(Manager* m) { return m ? &task : nullptr; } }
@@ -49,4 +53,16 @@ int main() {
     next=0; step(&task); assert(next==15 && !mainGameState.writes);
     gGameStatus.m4_gameStatus=next; next=0; gBattleManager=nullptr;
     step(&task); assert(next==16 && mainGameState.writes==1);
+    assert(mainGameState.bits[0x2a]);
+    gGameStatus.m4_gameStatus=16; next=0;
+    step(&task); assert(!next);
+    gBattleManager=&manager; manager.mE=2;
+    step(&task); assert(next==0x49 && !mainGameState.disc && mainGameState.writes==1);
+    auto& bits=mainGameState.bits;
+    bits[119]=bits[110]=bits[109]=true;
+    manager.mE=0; next=0; step(&task);
+    assert(next==17 && mainGameState.disc==1 && mainGameState.writes==7);
+    assert(bits[89] && bits[112] && bits[111] && !bits[119] && !bits[110] && !bits[109]);
+    gGameStatus.m4_gameStatus=17; next=0;
+    step(&task); assert(next==0x4c);
 }

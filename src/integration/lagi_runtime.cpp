@@ -4,6 +4,8 @@
 #include "lagi/lagi_compat.h"
 #include "lagi/platform.h"
 #include "lagi/native_scene_mode.h"
+#include "lagi/change_display.h"
+#include "lagi/still_frame.h"
 #include "lagi/vdp2_dirty_audit.h"
 #include "lagi/battle_loading_cover.h"
 #if LAGI_BATTLE_BUILD_EXECUTE_A3
@@ -393,6 +395,7 @@ bool runtime_init()
     // game/global initialization, VDP state, initial task creation, title
     // sequencing, New Game setup and subsequent game-status transitions.
     // Lagi provides only the Vita platform services underneath those calls.
+    azelCdNumber = lagi::disc::selected_disc() - 1;
     azelInit();
     resetEngine();
     playTimeClock={};
@@ -1540,6 +1543,10 @@ void runtime_frame()
                         lagi::azel_bridge::published_submissions().size()));
             }
         }
+    } else if (gGameStatus.m0_gameMode == 5 && lagi::change::current &&
+               !graphicEngineStatus.m40AC.m0_menuId) {
+        lagi::platform::renderer::present_still(lagi::change::current->data(),
+            lagi::change::width, lagi::change::height);
     } else if (saveMenuActive) {
         // Continue (mode 9) has no 3D scene owner, but the native save task
         // still emits complete VDP2/VDP1 state and therefore owns a frame.

@@ -49,7 +49,11 @@ for status, pc, dest in [(14, 0x06027d0a, 0x060283f2), (15, 0x06027d1a, 0x060283
     assert literal(dest) == 0x06027110
 assert literal(0x06027d0e) == 0x0604a3f8 + 5
 assert read(literal(0x06027d10), "B") == 0x20
-assert common[0x12ec8:0x12ece] == bytes.fromhex("0402 0005 0403")
+assert common[0x12ec8:0x12ed0] == bytes.fromhex("0402 0005 0403 0504")
+assert common[0x12f44:0x12f46] == bytes.fromhex("0501")
+for status, address in [(16,0x06027d70),(17,0x06027dc6)]:
+    assert 0x06027aa8 + read(0x06027aac+2*(status-1), "h") == address
+assert "lagiLoadDiscChange, // 5:" in source
 assert common[0x12f9c:0x12f9e] == bytes([2, 8])
 ptr = struct.unpack_from(">I", common, 0x6f8)[0] - 0x200000
 assert common[ptr:].split(b"\0", 1)[0] == b"BTL_X0.PRG"
@@ -64,7 +68,7 @@ def section(begin, end):
 
 # Compile the generated switch arms and actual state-1 decision with host task services.
 cases = section("case 0x0E: // MAIN", "case 0x0C: // MAIN")
-decision = section("if (gGameStatus.m4_gameStatus == 0x0E)\n        {", "//06027574")
+decision = section("if (gGameStatus.m4_gameStatus == 0x0E || gGameStatus.m4_gameStatus == 0x10)\n        {", "//06027574")
 request = section("if (gGameStatus.m8_nextGameStatus == 0)\n    {", "\n    return 0;")
 with tempfile.TemporaryDirectory() as work:
     path = Path(work)
