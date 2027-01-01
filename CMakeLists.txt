@@ -8575,6 +8575,10 @@ void inventoryPrintBerserk(s32 row, eItems item, s32 contextFlags)
  endif()
 
  string(REPLACE "/" "_" generated_name "${relative_path}")
+ if(relative_path MATCHES "^battle/BTL_.*[.]cpp$" AND LAGI_BATTLE_NATIVE_BUILD)
+  include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/battle_sky.cmake")
+  lagi_battle_sky(source_text)
+ endif()
  set(output_path "${LAGI_AZEL_GENERATED_ROOT}/${generated_name}")
  # Configuration/link-audit changes must not recompile every unchanged native
  # translation unit. Preserve the existing output timestamp when bytes match.
