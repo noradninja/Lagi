@@ -2329,6 +2329,13 @@ void loadRider2IfChanged(u32 rider)
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
    "${CMAKE_CURRENT_SOURCE_DIR}/src/integration/lagi_native_color_draw.inc")
   file(READ "${CMAKE_CURRENT_SOURCE_DIR}/src/integration/lagi_native_color_draw.inc" native_color_draw)
+  # Unscaled poses skip the scale track, but the interpolation drawer always
+  # consumes all three axes. A freshly allocated zero vector collapses the mesh.
+  include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/LagiFieldCallbackBoundary.cmake")
+  set(pose_allocation "p3dModel->m2C_poseData.resize(p3dModel->m12_numBones);")
+  lagi_field_callback_replace_exact("${source_text}" "${pose_allocation}"
+   "${pose_allocation}\n    if (pAnimationData && !(p3dModel->mA_animationFlags & 0x20)) resetPoseScale(p3dModel);"
+   "initial unscaled pose" source_text)
   set(color_draw_anchor "void modelDrawFunction0(s_3dModel* pModel)")
   string(FIND "${source_text}" "${color_draw_anchor}" color_draw_found)
   if(color_draw_found LESS 0)
