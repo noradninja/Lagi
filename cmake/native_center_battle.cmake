@@ -75,6 +75,13 @@ function(lagi_center_source relative_path digest)
    message(FATAL_ERROR "X0 grid still uses guest offsets")
   endif()
  endif()
+ if(name STREQUAL "BTL_A7_2_enemy.cpp")
+  # 060575A6 clears the scheduled draw before creating the bone debris.
+  # The generic base and the concrete task each have a draw member.
+  lagi_field_callback_replace_exact("${src}" "pThis->m_DrawMethod = nullptr;"
+   "static_cast<sBTL_A7_2_Punisher*>(pThis)->m_DrawMethod = nullptr;"
+   "Punisher death draw owner" src)
+ endif()
  if(name STREQUAL "BTL_X0_enemy.cpp")
   string(PREPEND src "#include \"lagi/platform.h\"\n")
   # Report each reachable upstream omission once without changing the handler.
