@@ -9311,7 +9311,7 @@ target_include_directories(lagi PRIVATE "${CMAKE_BINARY_DIR}" "${CMAKE_SOURCE_DI
 # Retain the legacy Musashi license notice in the executable. Metadata only.
 target_sources(lagi PRIVATE src/integration/lagi_license_notice.c)
 target_link_options(lagi PRIVATE "-Wl,--undefined=lagi_legacy_musashi_notice")
-target_link_libraries(lagi m SceAudio_stub SceCtrl_stub SceDisplay_stub SceGxm_stub SceKernelThreadMgr_stub SceProcessmgr_stub SceSysmem_stub SceSysmodule_stub)
+target_link_libraries(lagi m ScePower_stub SceAudio_stub SceCtrl_stub SceDisplay_stub SceGxm_stub SceKernelThreadMgr_stub SceProcessmgr_stub SceSysmem_stub SceSysmodule_stub)
 # VitaSDK libstdc++ uses a weak pthread_cancel reference to choose atomic
 # shared/weak ownership updates. Native sceKernel threads don't pull pthread
 # from its archive by themselves. Link the runtime as a unit so the probe and
