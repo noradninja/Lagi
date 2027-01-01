@@ -3877,6 +3877,23 @@ static void a5LightEffectSubtask_Draw(sA5LightEffectSubtask*) { Unimplemented();
   endif()
   string(REPLACE "${debris_bones_old}" "initBonesFromHierarchy(pTask, pHierarchy, boneIdx, rootMatrix, &lagiPoseModel);" source_text "${source_text}")
   set(source_text "#include \"lagi/lagi_azel_upstream_prelude.h\"\n#include \"mainMenuDebugTasks.h\"\n${source_text}")
+ elseif(LAGI_FORBIDDEN_ZONE AND relative_path STREQUAL "field/battleStart.cpp")
+  include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/LagiFieldCallbackBoundary.cmake")
+  # The field tasks were paused, but the battle replaced their sound bank.
+  # Rebind the active loop once when that bank is ready. Ownership stays
+  # with the segments, including the original last-owner stop.
+  set(resume_audio [=[playPCM(pThis, soundBank);
+                auto* field = getFieldTaskPtr();
+                if (field->m2C_currentFieldIndex == 4 && field->m2E_currentSubFieldIndex == 0) {
+                    auto* a7 = getFieldSpecificData_A7();
+                    if (a7 && a7->m278 != 0) {
+                        lagi::platform::logging::writef("[A7Water] resume owners=%u\n", unsigned(a7->m278));
+                        playSystemSoundEffect(0x70);
+                    }
+                }]=])
+  lagi_field_callback_replace_exact("${source_text}" "playPCM(pThis, soundBank);"
+    "${resume_audio}" "A7 resume travel audio" source_text)
+  string(REPLACE "#include \"battleStart.h\"" "#include \"battleStart.h\"\n#include \"field/field_a7/o_fld_a7.h\"\n#include \"lagi/platform.h\"" source_text "${source_text}")
  elseif(LAGI_FORBIDDEN_ZONE AND relative_path MATCHES "^field/field_a7/(o_fld_a7|a7_skyTransporter|a7_skyTransporterSegment|a7_beamChargeWobble|a7_effectTask|o_fld_a7_common)[.]cpp$")
   include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/native_forbidden_zone.cmake")
  elseif(relative_path STREQUAL "field/fieldHorizon.cpp")
