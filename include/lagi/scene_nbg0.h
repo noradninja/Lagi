@@ -9,7 +9,13 @@ struct SceneNbg0State {
     // Native normal-background packet; no camera/effect-specific positions.
     float gpu[8][4]{};
 };
-struct Nbg0ResolveClip {unsigned left=0,top=0,right=351,bottom=223;bool empty=false;};
+struct Nbg0ResolveClip {
+    unsigned left=0,top=0,right=351,bottom=223;
+    bool empty=false;
+    constexpr bool fullRaster() const {
+        return !empty && !left && !top && right==351 && bottom==223;
+    }
+};
 inline Nbg0ResolveClip sceneNbg0ResolveClip(const SceneNbg0State& s) {
     // Conservative tile-sized clip for one enabled rectangular inside window.
     // Other window combinations retain the full raster and exact shader test.

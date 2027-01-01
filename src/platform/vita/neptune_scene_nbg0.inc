@@ -33,8 +33,11 @@ static bool renderSceneNbg0Gpu()
         sceGxmTextureSetMinFilter(&g_sceneNbg0Texture,SCE_GXM_TEXTURE_FILTER_POINT);
         sceGxmTextureSetMagFilter(&g_sceneNbg0Texture,SCE_GXM_TEXTURE_FILTER_POINT);
     }
-    std::memset(g_sceneNbg0Pixels,0,kSceneRbg0Pitch*kSceneRbg0Height*4);
     const auto clip=lagi::sceneNbg0ResolveClip(g_sceneNbg0);
+    // The resolve writes opaque RGB555 or transparent black at every covered
+    // sample. Only a partial/empty raster leaves previous pixels exposed.
+    if (!clip.fullRaster())
+        std::memset(g_sceneNbg0Pixels,0,kSceneRbg0Pitch*kSceneRbg0Height*4);
     if(clip.empty)return true;
     if(sceGxmBeginScene(g_probeContext,0,g_sceneRbg0RenderTarget,nullptr,nullptr,nullptr,
         &g_sceneNbg0Surface,nullptr)<0)return false;

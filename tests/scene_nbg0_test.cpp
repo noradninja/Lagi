@@ -60,10 +60,12 @@ int main(){
         clipState.gpu[4][2]=330;clipState.gpu[4][3]=float(bottom);
         auto clip=lagi::sceneNbg0ResolveClip(clipState);
         assert(!clip.empty && clip.left<=19 && clip.right>=330 && clip.top<=unsigned(top) && clip.bottom>=unsigned(bottom));
+        assert(clip.fullRaster() == (top<32 && bottom>=192));
         assert(clip.right<352 && clip.bottom<224);
     }
     clipState.gpu[4][1]=30;clipState.gpu[4][3]=20;
     assert(lagi::sceneNbg0ResolveClip(clipState).empty);
+    assert(!lagi::sceneNbg0ResolveClip(clipState).fullRaster());
     clipState.gpu[6][3]=1;
     assert(!lagi::sceneNbg0ResolveClip(clipState).empty); // Line window: full-raster fallback.
     // Exercise the production aligned path and compare all signed high-word

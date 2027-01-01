@@ -13996,7 +13996,7 @@ void show_game_presentation()
     g_sceneNbg0Param=sceGxmProgramFindParameterByName(sceneNbgGxp,"nbg0State");
     if(!g_sceneNbg0Param || sceGxmShaderPatcherCreateFragmentProgram(g_probeShaderPatcher,
         g_sceneNbg0Id,SCE_GXM_OUTPUT_REGISTER_FORMAT_UCHAR4,SCE_GXM_MULTISAMPLE_NONE,
-        &vdp2NbgBlend,textureVertexGxp,&g_sceneNbg0ResolveProgram)<0) {
+        nullptr,textureVertexGxp,&g_sceneNbg0ResolveProgram)<0) {
         failure("[FAIL] SCENE NBG0 RESOLVE PROGRAM");return;
     }
     const auto* rgbaGxp=reinterpret_cast<const SceGxmProgram*>(_binary_lagi_rgba_present_f_gxp_start);
