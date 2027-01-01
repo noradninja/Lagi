@@ -1,10 +1,12 @@
 #include "lagi/platform.h"
 #include <psp2/ctrl.h>
+#include <psp2/kernel/processmgr.h>
 #include <cstdlib>
 
 namespace lagi::platform::input {
 
 static bool g_exit = false;
+static SceUInt64 g_exitHoldStart = 0;
 static unsigned int g_previousButtons = 0;
 static unsigned short g_saturnButtonsDown = 0;
 static unsigned short g_saturnButtonsPressed = 0;
@@ -36,6 +38,8 @@ static float axis(unsigned char v)
 bool init()
 {
     sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
+    g_exit = false;
+    g_exitHoldStart = 0;
     g_previousButtons = 0;
     return true;
 }
@@ -45,7 +49,18 @@ void update()
     SceCtrlData pad{};
     sceCtrlPeekBufferPositive(0, &pad, 1);
 
-    const unsigned int buttons = pad.buttons;
+    // Deliberate exit through platform::shutdown, including the launcher.
+    constexpr unsigned quit = SCE_CTRL_LTRIGGER | SCE_CTRL_RTRIGGER |
+                              SCE_CTRL_START | SCE_CTRL_SELECT;
+    const bool holding = (pad.buttons & quit) == quit;
+    if (holding) {
+        const auto now = sceKernelGetProcessTimeWide();
+        if (!g_exitHoldStart) g_exitHoldStart = now;
+        if (now - g_exitHoldStart >= 2000000ULL) g_exit = true;
+    } else {
+        g_exitHoldStart = 0;
+    }
+    const unsigned int buttons = holding ? 0u : pad.buttons;
     const unsigned int pressed = buttons & ~g_previousButtons;
 
     g_analogX = axis(pad.lx);
@@ -104,7 +119,7 @@ void update()
     // OSD code remains in the repository but has no gameplay-accessible key.
     g_nextMode = (pressed & SCE_CTRL_SELECT) != 0;
 
-    g_previousButtons = buttons;
+    g_previousButtons = pad.buttons;
 }
 
 int launcher_stick_direction() { return g_launcherStickDirection; }
