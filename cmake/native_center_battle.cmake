@@ -89,6 +89,8 @@ function(lagi_center_source relative_path digest)
   lagi_field_callback_replace_exact("${src}" "Unimplemented(); // complex beam spawning state machine with camera, fade, and damage"
    "#include \"lagi_x0_rage.inc\"" "X0 multi-beam update" src)
   string(PREPEND src "#include \"lagi/platform.h\"\n")
+  lagi_field_callback_replace_exact("${src}" "if (pPrimary->m18_drawFunction)\n            pPrimary->m18_drawFunction(pPrimary);"
+   "#include \"lagi_x0_body.inc\"" "X0 body and hidden hotpoints" src)
   # Report each reachable upstream omission once without changing the handler.
   string(REPLACE "Unimplemented();" [=[do {
         static bool reported = false;
@@ -103,6 +105,8 @@ function(lagi_center_source relative_path digest)
 #include "battle/homingLaser.h"
 #include "battle/battleResultScreen.h"
 #include "kernel/fade.h"
+#include "lagi_hidden_hotpoints.inc"
+void playAnimationGenericSub0(s_3dModel*);
 struct lagiCenter_sFormationTaskBase;
 p_workArea formationCreateIntroEffectImpl(lagiCenter_sFormationTaskBase*, sSaturnPtr, s8);
 void berserkerRage_createBolt(p_workArea, sVec3_FP*, sVec3_FP*, s16, s16, s32, s32, s32, s32);

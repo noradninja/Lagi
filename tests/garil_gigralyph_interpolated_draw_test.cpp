@@ -6,7 +6,7 @@ struct Pose{sVec3_FP m0_translation{},mC_rotation{},m18_scale{};};
 struct Point{sVec3_FP m4;};struct Bone{unsigned m4_count{};std::vector<Point> m0;};
 struct sModelHierarchy{sModelHierarchy* m4_subNode{};sModelHierarchy* m8_nextNode{};};
 struct Bundle{sModelHierarchy* root{};sModelHierarchy* getModelHierarchy(unsigned k){assert(k==8);return root;}};
-struct s_3dModel{Bundle* m4_pModelFile{};unsigned mC_modelIndexOffset=8,m8{};std::vector<Bone>* m40{};std::vector<Pose> m48_poseDataInterpolation;std::vector<std::vector<sVec3_FP>> m44_hotpointData;};
+struct s_3dModel{Bundle* m4_pModelFile{};unsigned mC_modelIndexOffset=8,m8{};std::vector<Bone>* m40{};std::vector<Pose> m48_poseDataInterpolation;std::vector<std::vector<sVec3_FP>> m44_hotpointData;std::vector<Pose> m2C_poseData;unsigned mA_animationFlags{};void (*m18_drawFunction)(s_3dModel*){};};
 static std::vector<sVec3_FP> stack{{10,20,30}};
 static unsigned visible{},plain{},rotations{},scales{};
 static void playAnimationGenericSub0(s_3dModel*){++visible;}
