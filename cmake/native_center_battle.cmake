@@ -91,6 +91,24 @@ function(lagi_center_source relative_path digest)
   string(PREPEND src "#include \"lagi/platform.h\"\n")
   lagi_field_callback_replace_exact("${src}" "if (pPrimary->m18_drawFunction)\n            pPrimary->m18_drawFunction(pPrimary);"
    "#include \"lagi_x0_body.inc\"" "X0 body and hidden hotpoints" src)
+  # 0605E7DC..0605E844. The negative orbit has the same speed as the
+  # positive one. The first frame uses the same source and offset as Update.
+  lagi_field_callback_replace_exact("${src}" "fixedPoint((s32)0xFF2588C0)" "fixedPoint(-0xDA740)" "X0 negative orbit" src)
+  lagi_field_callback_replace_exact("${src}" [=[angle.m8_Z = fixedPoint(pTask->m54_currentRotation);
+        sVec3_FP rot = {};
+        battleEngineSub1_UpdateSub2(&pTask->m18_cameraPosition, pDragon->m8_position, angle, rot);]=]
+   [=[angle.m4_Y = fixedPoint(pTask->m4C_targetRotation);
+        battleEngineSub1_UpdateSub2(&pTask->m18_cameraPosition,
+            *static_cast<sVec3_FP*>(pTask->m8_hotpoint2),
+            readSaturnVec3(g_BTL_X0->getSaturnPtr(0x060b7518)), angle);]=] "X0 opening camera" src)
+  lagi_field_callback_replace_exact("${src}" [=[// 0605f1d8
+void sBTL_X0_MultiBeamTask::Delete(sBTL_X0_MultiBeamTask* pThis)
+{]=] [=[// 0605f1d8
+void sBTL_X0_MultiBeamTask::Delete(sBTL_X0_MultiBeamTask* pThis)
+{
+    lagi::platform::logging::writef("[X0Rage] delete frame=%d volleys=%u phase=%d camera=%d miss=%d\n",
+        int(pThis->m5E_frameCounter), unsigned(pThis->m58_state0), int(pThis->m5B_phase),
+        int(pThis->m48_cameraActive), int(pThis->m6C_cameraFlag));]=] "X0 attack exit trace" src)
   # Report each reachable upstream omission once without changing the handler.
   string(REPLACE "Unimplemented();" [=[do {
         static bool reported = false;
