@@ -20,6 +20,14 @@ endif()
 
 if(relative_path STREQUAL "field/field_a7/o_fld_a7_common.cpp")
   include("${CMAKE_CURRENT_LIST_DIR}/LagiFieldCallbackBoundary.cmake")
+  # Both FLD_A7 flag helpers reference MAIN 06042F14 (MSB first).
+  # Keep the recount and the segment classifier on the same mask table.
+  foreach(op IN ITEMS "& " "|= " "&= ~")
+    lagi_field_callback_replace_exact("${source_text}"
+      "${op}(1 << (adjustedIndex & 7))"
+      "${op}bitMasks[adjustedIndex & 7]"
+      "${relative_path}/flag-mask-${op}" source_text)
+  endforeach()
   # 06056BC2..06056BD0 passes R5=2, R6=32 to 06076EA8.
   lagi_field_callback_replace_exact("${source_text}"
     "createParticlePoolTask(parent, 1, 0x40);"
