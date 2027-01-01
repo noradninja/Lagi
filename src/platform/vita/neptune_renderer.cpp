@@ -1,3 +1,4 @@
+#include "lagi/still_frame.h"
 #include "lagi/native_line_color.h"
 #include "lagi/platform.h"
 #include "lagi/native_base_streams.h"
@@ -1406,6 +1407,7 @@ static unsigned int g_moviePayloadWidth = 0;
 static unsigned int g_moviePayloadHeight = 0;
 static bool g_movieUsesCinepakPayload = false;
 static bool g_movieUsesVdp2Title = false;
+static bool g_compositedStill = false;
 static bool g_movieFrameVisible = false;
 static float g_movieVdp2Info[4] = {};
 static unsigned int g_movieVdp2Tvmd = 0u;
@@ -4311,6 +4313,7 @@ static void freeMovieResources()
     g_moviePayloadHeight = 0;
     g_movieUsesCinepakPayload = false;
     g_movieUsesVdp2Title = false;
+    g_compositedStill = false;
     g_movieFrameVisible = false;
     g_movieUploadLogged = false;
     g_movieRenderLogged = false;
@@ -4338,11 +4341,11 @@ static void publishMovieOverlaySnapshot()
     g_menuNbg2 = {};
 }
 
-bool movie_present_frame(
+static bool publishRgbaFrame(
     const std::uint32_t* rgba,
     unsigned int width,
     unsigned int height,
-    unsigned int pitchPixels)
+    unsigned int pitchPixels, bool still)
 {
     if (!g_gxmInitialized || !g_probeContext || !rgba ||
         !width || !height || pitchPixels < width)
@@ -4362,7 +4365,7 @@ bool movie_present_frame(
         return false;
 
     const unsigned int stridePixels = (width + 7u) & ~7u;
-    if (!g_movieTextureData || width != g_movieWidth ||
+    if (still != g_compositedStill || !g_movieTextureData || width != g_movieWidth ||
         height != g_movieHeight || stridePixels != g_movieStridePixels) {
         freeMovieResources();
 
@@ -4423,8 +4426,8 @@ bool movie_present_frame(
         // filling the Vita output vertically. Wider-than-display movies are
         // clipped symmetrically at the left/right edges rather than distorted.
         // Exactly two output pixels per source pixel, centered in scanout.
-        const float xExtent = 2.0f * float(width) / float(kCinepakOutputWidth);
-        const float yExtent = 2.0f * float(height) / float(kCinepakOutputHeight);
+        const float xExtent = still ? (4.f * kHeight / (3.f * kWidth)) : 2.0f * float(width) / float(kCinepakOutputWidth);
+        const float yExtent = still ? 1.f : 2.0f * float(height) / float(kCinepakOutputHeight);
         g_movieVertices[0] = {-xExtent,  yExtent, 0.5f, 0.0f, 0.0f};
         g_movieVertices[1] = { xExtent,  yExtent, 0.5f, 1.0f, 0.0f};
         g_movieVertices[2] = {-xExtent, -yExtent, 0.5f, 0.0f, 1.0f};
@@ -4439,6 +4442,7 @@ bool movie_present_frame(
 
     g_movieUsesCinepakPayload = false;
     g_movieUsesVdp2Title = false;
+    g_compositedStill = still;
     g_moviePayloadWidth = 0;
     g_moviePayloadHeight = 0;
 
@@ -4464,6 +4468,17 @@ bool movie_present_frame(
         return false;
     }
     return true;
+}
+
+bool movie_present_frame(const std::uint32_t* pixels, unsigned width,
+                         unsigned height, unsigned pitch)
+{
+    return publishRgbaFrame(pixels, width, height, pitch, false);
+}
+
+bool present_still(const std::uint32_t* pixels, unsigned width, unsigned height)
+{
+    return publishRgbaFrame(pixels, width, height, width, true);
 }
 
 bool movie_present_cinepak_payload(
@@ -4590,6 +4605,7 @@ bool movie_present_cinepak_payload(
         g_moviePayloadHeight = payloadHeight;
         g_movieUsesCinepakPayload = true;
         g_movieUsesVdp2Title = false;
+        g_compositedStill = false;
     }
 
     std::memcpy(
@@ -5059,6 +5075,7 @@ bool frontend_present_vdp2(
         g_moviePayloadHeight = rawHeight;
         g_movieUsesCinepakPayload = false;
         g_movieUsesVdp2Title = true;
+        g_compositedStill = false;
         g_movieUploadLogged = false;
         g_movieRenderLogged = false;
     }
@@ -18508,8 +18525,8 @@ static bool renderMovieFrame()
     // 4:3 quad and text layer preserve aspect; retain the source filter
     // and title-specific two-scanout cadence.
     const bool highResolutionFrontend =
-        g_movieUsesVdp2Title &&
-        (g_movieVdp2Tvmd & 0x00C7u) == 0x00C3u;
+        g_compositedStill || (g_movieUsesVdp2Title &&
+        (g_movieVdp2Tvmd & 0x00C7u) == 0x00C3u);
     static int lastFrontendDisplayMode = -1;
     const int frontendDisplayMode = highResolutionFrontend ? 1 : 0;
     if (g_movieUsesVdp2Title &&
@@ -18521,7 +18538,7 @@ static bool renderMovieFrame()
                  (g_halfResolution ? "480x272" : "960x544"));
         lastFrontendDisplayMode = frontendDisplayMode;
     }
-    const bool cinepakPresentation = !g_movieUsesVdp2Title;
+    const bool cinepakPresentation = !g_movieUsesVdp2Title && !g_compositedStill;
     const int pitch = cinepakPresentation ? kCinepakOutputWidth :
         (highResolutionFrontend ? kGxmPitch : viewerRenderPitch());
     const int movieOutputWidth =
@@ -18704,37 +18721,40 @@ static bool renderMovieFrame()
         }
     }
 
-    // Movie matte is above video and below text. Front-end text is decoded
-    // from Azel's NBG1/NBG3 VRAM/CRAM snapshot
-    // into an ordinary RGBA texture. Draw it after the VDP2 backgrounds and
-    // use the same screen-space dither as the other scaled presentation art.
-    // VDP1 selectors/arrows remain above the text layer.
-    if (submitted && !g_movieUsesVdp2Title)
-        drawAzelVdp2CinematicBarsGpu();
+    if (!g_compositedStill) {
+        // Movie matte is above video and below text. Front-end text is decoded
+        // from Azel's NBG1/NBG3 VRAM/CRAM snapshot
+        // into an ordinary RGBA texture. Draw it after the VDP2 backgrounds and
+        // use the same screen-space dither as the other scaled presentation art.
+        // VDP1 selectors/arrows remain above the text layer.
+        if (submitted && !g_movieUsesVdp2Title)
+            drawAzelVdp2CinematicBarsGpu();
 
-    // Native NBG1 contains the authored dialogue/choice window tiles. The
-    // glyph-only pass below cannot supply its backing or border graphics.
-    if (submitted && frontendRbg && (g_movieRbg0.layerEnable&2u))
-        drawAzelVdp2Nbg1Gpu();
-    if (submitted)
-        drawAzelVdp2TextLayerGpu(movieOutputWidth, movieOutputHeight);
+        // Native NBG1 contains the authored dialogue/choice window tiles. The
+        // glyph-only pass below cannot supply its backing or border graphics.
+        if (submitted && frontendRbg && (g_movieRbg0.layerEnable&2u))
+            drawAzelVdp2Nbg1Gpu();
+        if (submitted)
+            drawAzelVdp2TextLayerGpu(movieOutputWidth, movieOutputHeight);
 
-    if (submitted && g_movieUsesVdp2Title && g_movieVdp2Info[0] >= 0.5f)
-        drawPublishedVdp1Ui(Vdp1UiPass::FrontendOverlay,&g_frontendSpriteSlot);
-        drawMenuCanvasMask();
+        if (submitted && g_movieUsesVdp2Title && g_movieVdp2Info[0] >= 0.5f)
+            drawPublishedVdp1Ui(Vdp1UiPass::FrontendOverlay,&g_frontendSpriteSlot);
+            drawMenuCanvasMask();
 
-    if (submitted) {
-        const bool d5FrontEnd =
-            g_movieUsesVdp2Title && g_movieVdp2Info[0] >= 0.5f;
+        if (submitted) {
+            const bool d5FrontEnd =
+                g_movieUsesVdp2Title && g_movieVdp2Info[0] >= 0.5f;
 
-        // D5 already received its hardware-accurate RBG0-only color offset
-        // between the RBG0 and NBG passes above. Title and Cinepak/movie
-        // surfaces instead represent the already-composited Saturn frontend,
-        // so their Azel transition is a fullscreen compatibility pass.
-        if (d5FrontEnd && frontendHasSharedColorOffset())
-            drawAzelColorOffsetForLayer(0x40u,true);
-        else if (!d5FrontEnd)
-            drawAzelFrontendFadeOffset();
+            // D5 already received its hardware-accurate RBG0-only color offset
+            // between the RBG0 and NBG passes above. Title and Cinepak/movie
+            // surfaces instead represent the already-composited Saturn frontend,
+            // so their Azel transition is a fullscreen compatibility pass.
+            if (d5FrontEnd && frontendHasSharedColorOffset())
+                drawAzelColorOffsetForLayer(0x40u,true);
+            else if (!d5FrontEnd)
+                drawAzelFrontendFadeOffset();
+        }
+
     }
 
     const std::uint64_t gpuWaitStartUs =
@@ -18767,7 +18787,7 @@ static bool renderMovieFrame()
     }
 
     if (!g_movieRenderLogged) {
-        if (!g_movieUsesVdp2Title) {
+        if (cinepakPresentation) {
             logging::writef(
                 "[MoviePresentation] scanout=640x368 pitch=640 scale=2x overlays=matte,text snapshot=%u\n",
                 static_cast<unsigned int>(g_vdp2TextValid));
