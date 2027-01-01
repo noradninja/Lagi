@@ -5,6 +5,7 @@
 #include "lagi/lagi_particle_color_adapter.h"
 #include "lagi/native_quad_table_extent.h"
 #include <cmath>
+#include "lagi/particle_extent.h"
 
 std::vector<sVdp1Quad> initVdp1Quad(sSaturnPtr ptr)
 {
@@ -128,12 +129,12 @@ static int drawQuadInternal(
         graphicEngineStatus.m405C.m18_widthScale, originX, invZ).asS32();
     const s32 y0 = MTH_Mul_5_6(
         graphicEngineStatus.m405C.m1C_heightScale, originY, invZ).asS32();
-    const s32 width = MTH_Mul_5_6(
+    const s32 width = lagi::particleExtent(MTH_Mul_5_6(
         graphicEngineStatus.m405C.m18_widthScale,
-        scaledW, invZ).asS32();
-    const s32 height = MTH_Mul_5_6(
+        scaledW, invZ).asS32(), scaledW.asS32());
+    const s32 height = lagi::particleExtent(MTH_Mul_5_6(
         graphicEngineStatus.m405C.m1C_heightScale,
-        scaledH, invZ).asS32();
+        scaledH, invZ).asS32(), scaledH.asS32());
     const s32 x1 = x0 + width;
     const s32 y1 = y0 - height;
     const s32 cx = x0 + width / 2, cy = y0 - height / 2;
@@ -203,11 +204,11 @@ static int drawQuadInternal(
         ++emissionBudget;
         lagi::platform::logging::writef(
             "[NativeParticle] emitted src=%04X size=%04X pmod=%04X "
-            "z=%d center=%d,%d half=%d,%d shaded=%u gra=%u "
+            "z=%d center=%d,%d half=%d,%d extent=%d,%d shaded=%u gra=%u "
             "colors=%04X,%04X,%04X,%04X\n",
             static_cast<unsigned>(cmd.m8_CMDSRCA),
             static_cast<unsigned>(cmd.mA_CMDSIZE),
-            static_cast<unsigned>(cmd.m4_CMDPMOD), z, cx, cy, hw, hh,
+            static_cast<unsigned>(cmd.m4_CMDPMOD), z, cx, cy, hw, hh, width, height,
             colors ? 1u : 0u, static_cast<unsigned>(cmd.m1C_CMDGRA),
             colors ? static_cast<unsigned>((*colors)[0]) : 0x4210u,
             colors ? static_cast<unsigned>((*colors)[1]) : 0x4210u,
