@@ -1,3 +1,4 @@
+#include "lagi/particle_sample.h"
 #include "lagi/scene_effect_offset.h"
 #include "lagi/still_frame.h"
 #include "lagi/native_line_color.h"
@@ -1238,6 +1239,7 @@ struct TextureBatch {
 };
 
 struct GpuMode1Texture {
+    lagi::ParticleSample particleSample{};
     SceUID uid = -1;
     void* data = nullptr;
     SceGxmTexture texture{};
@@ -6067,6 +6069,9 @@ static GpuMode1Texture* findOrUploadVdp1UiTexture(
         const unsigned int bytes =
             stridePixels * decoded.height * sizeof(std::uint32_t);
 
+        const auto sample=command.cmdPmod==0x0088u ?
+            lagi::particleSample(decoded.rgba.data(),decoded.width,decoded.height) :
+            lagi::ParticleSample{};
         // Same descriptor, changed live colors: reuse storage rather than
         // allocating a texture for every native palette-fade step. The prior
         // frame is finished before this scene; all commands share its snapshot.
@@ -6074,6 +6079,7 @@ static GpuMode1Texture* findOrUploadVdp1UiTexture(
             lagi::refresh_ui_texture_rows(
                 static_cast<std::uint32_t*>(refreshEntry->gpu.data),
                 decoded.rgba.data(),decoded.width,decoded.height);
+            refreshEntry->gpu.particleSample=sample;
             refreshEntry->palette=palette;
             refreshEntry->hasPalette=hasPalette;
             refreshEntry->contentsDirty=false;
@@ -6081,6 +6087,7 @@ static GpuMode1Texture* findOrUploadVdp1UiTexture(
             return &refreshEntry->gpu;
         }
         Vdp1UiTextureCacheEntry entry{};
+        entry.gpu.particleSample=sample;
         entry.palette=palette;
         entry.hasPalette=hasPalette;
         entry.cmdPmod = command.cmdPmod;
@@ -6745,9 +6752,27 @@ static void drawPublishedVdp1Ui(
         const float v1 =
             fieldRadarMap ? 1.0f : (static_cast<float>(texture->height) - 0.5f) /
             static_cast<float>(texture->height);
-        const float uv[4][2] = {
+        float uv[4][2] = {
             {u0,v0}, {u1,v0}, {u1,v1}, {u0,v1}
         };
+        // Only depth-tagged, axis-aligned field billboards compressed to at
+        // most two native dots. Keep their real geometry, clipping and Z.
+        if (worldDepth && g_sceneGameMode==3u && commandType==2 &&
+            command.cmdPmod==0x0088u && command.xa==command.xd &&
+            command.xb==command.xc && command.ya==command.yb && command.yc==command.yd &&
+            std::abs(command.xb-command.xa)*std::abs(command.yd-command.ya)<=2) {
+            const auto tap=texture->particleSample;
+            if (tap.valid) {
+                for (auto& point:uv) { point[0]=tap.u; point[1]=tap.v; }
+            }
+            static unsigned budget=12;
+            if (budget) {
+                --budget;
+                logging::writef("[FieldDot] src=%04X lut=%04X valid=%u xy=%d,%d z=%.3f\n",
+                    unsigned(command.cmdSrca),unsigned(command.cmdColr),unsigned(tap.valid),
+                    int(command.xa),int(command.ya),double(command.viewZ[0]));
+            }
+        }
 
         if (commandType == 0x0000u) {
             static bool reportedNormalGeometry = false;
@@ -19755,7 +19780,15 @@ static void renderBasicWingViewer()
             std::clamp(-g_sceneColorOffset[1], 0, 255),
             std::clamp(-g_sceneColorOffset[2], 0, 255));
     };
-    if (splitEffects) drawSceneOffset();
+    if (splitEffects) {
+        drawSceneOffset();
+        static unsigned budget=8;
+        if (budget && (g_sceneColorOffset[0]<=-240 || g_sceneColorOffset[0]>=240)) {
+            --budget;
+            logging::writef("[EffectFade] background=%d sprite=0 beforeWorldEffects=1\n",
+                            g_sceneColorOffset[0]);
+        }
+    }
     resetRbgLineMapProfile();
     const std::uint64_t composeStartUs = sceKernelGetProcessTimeWide();
     if (roomAuthenticCameraMode) {
