@@ -2,21 +2,12 @@
 #include "../../integration/lagi_dsp_platform.h"
 
 #include <cstdio>
-#include <psp2/power.h>
-#include "lagi/vita_clocks.h"
 
 extern "C" void lagi_audio_stop_worker_for_shutdown();
 
 namespace lagi::platform {
 
 static bool g_running = false;
-static ClockSession clocks;
-static const ClockControl controls[] = {
-    {"arm", 500, scePowerGetArmClockFrequency, scePowerSetArmClockFrequency},
-    {"gpu", 222, scePowerGetGpuClockFrequency, scePowerSetGpuClockFrequency},
-    {"bus", 222, scePowerGetBusClockFrequency, scePowerSetBusClockFrequency},
-    {"xbar", 166, scePowerGetGpuXbarClockFrequency, scePowerSetGpuXbarClockFrequency},
-};
 
 bool init()
 {
@@ -40,14 +31,12 @@ bool init()
         renderer::failure(line);
     }
 
-    clocks.start(controls, logging::writef);
     g_running = true;
     return true;
 }
 
 void shutdown()
 {
-    clocks.stop(controls, logging::writef);
     lagi_audio_stop_worker_for_shutdown();
     audio::shutdown();
     lagi_dsp_platform_shutdown();
