@@ -1,3 +1,4 @@
+#include "lagi/selector_return.h"
 #include "lagi/platform.h"
 #include <psp2/io/fcntl.h>
 #include <psp2/io/stat.h>
@@ -71,7 +72,8 @@ bool init()
     if (g_logFd >= 0) return true;
     g_lastError.store(0);
     sceIoMkdir(kLogDir, 0777);
-    g_logFd = sceIoOpen(kLogPath, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0777);
+    g_logFd = sceIoOpen(kLogPath, SCE_O_WRONLY | SCE_O_CREAT |
+        (lagi::selector::returning ? SCE_O_APPEND : SCE_O_TRUNC), 0777);
     if (g_logFd < 0) {
         g_lastError.store(g_logFd);
         return false;

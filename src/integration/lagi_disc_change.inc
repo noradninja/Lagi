@@ -1,12 +1,14 @@
 #include "lagi/change_display.h"
+#include "lagi/selector_return.h"
 #include "lagi/disc_image.h"
 #include "lagi/frontend_font.h"
 
 namespace {
 struct DiscChange : s_workAreaTemplate<DiscChange> {
-    enum class Phase { Caption, FadeIn, Wait, FadeOut, Save, Hold };
+    enum class Phase { Caption, FadeIn, Wait, FadeOut, Save, Hold, Return, Error };
     Phase phase = Phase::Caption;
     int ticks = 0;
+    int target = 0;
     lagi::change::Frame pixels, art;
 
     static void Delete(DiscChange* t) {
@@ -65,7 +67,19 @@ struct DiscChange : s_workAreaTemplate<DiscChange> {
             t->getTask()->markFinished();
             break;
         case Phase::Hold:
-            break; // Physical CD swap is a relaunch from the Vita disc selector.
+            if (graphicEngineStatus.m4514.m0_inputDevices[0].m0_current.m8_newButtonDown & 8)
+                t->phase=Phase::Return;
+            break;
+        case Phase::Return:
+            t->fade(--t->ticks);
+            lagi::selector::gain.store(t->ticks,std::memory_order_relaxed);
+            if (!t->ticks) {
+                lagi::selector::requested=t->target;
+                t->phase=Phase::Error; // hold black until the platform takes over
+            }
+            break;
+        case Phase::Error:
+            break;
         }
     }
     static const TypedTaskDefinition* getTypedTaskDefinition() {
@@ -83,11 +97,13 @@ p_workArea lagiLoadDiscChange(p_workArea parent, s32 page) {
     current=&t->pixels;
     Bytes program,bgMap,bg,map,text;
     using lagi::disc::read_file;
-    bool ok=(page==4 || page==1) && read_file("CHANGE.PRG",program) &&
+    const bool swap=page>=0 && page<4 && gGameStatus.m4_gameStatus==0x4B+page;
+    const bool nativeText=lagi::frontend::font().ready();
+    bool ok=((page==4 && gGameStatus.m4_gameStatus==0x11) || swap) && read_file("CHANGE.PRG",program) &&
         program.size()>=0xd73 && program[0xd72]==0 &&
         read_file("CHANGE2.PNB",bgMap) && read_file("CHANGE2.SCB",bg) &&
         read_file("CHANGE.PNB",map) && read_file("CHANGE.SCB",text) &&
-        decode(program,bgMap,bg,map,text,page,t->art);
+        decode(program,bgMap,bg,map,text,page,t->art,swap && nativeText);
     lagi::platform::logging::writef("[Change] page=%d decoded=%d\n",int(page),int(ok));
     if (page==4 || !ok) {
         auto& font=lagi::frontend::font();
@@ -96,8 +112,20 @@ p_workArea lagiLoadDiscChange(p_workArea parent, s32 page) {
         font.drawScaled(t->pixels.data(),width,height,width,352-font.measure(caption),
                         208,caption,16,32);
     }
-    if (!ok) t->phase=DiscChange::Phase::Hold;
-    else if (page==1) t->phase=DiscChange::Phase::FadeIn;
+    if (!ok) t->phase=DiscChange::Phase::Error;
+    else if (swap) {
+        t->target=page+1;
+        t->phase=DiscChange::Phase::FadeIn;
+        if (nativeText) {
+            const auto& font=lagi::frontend::font();
+            auto line=[&](int y,const char* str) {
+                font.drawScaled(t->art.data(),width,height,width,352-font.measure(str),y,str,16,32);
+            };
+            line(352,"Press the Start Button to return");
+            line(384,"to the Disk Selection Screen.");
+        }
+        lagi::platform::logging::writef("[Change] selector target=%d font=%d\n",t->target,int(nativeText));
+    }
     return t;
 }
 }

@@ -66,8 +66,21 @@ int main() {
     assert(t->finished);
     DiscChange::Delete(t.get());
     assert(!lagi::change::current);
-    gGameStatus.m4_gameStatus=0x4c;
-    t=run(1); start=8; tick(180);
-    assert(t->phase==Phase::Hold && !t->finished && !menu.m0_menuId && t->pixels==t->art);
-    DiscChange::Delete(t.get());
+    bool available[]={true,false,false,false};
+    assert(lagi::selector::highlight(2,available)==0);
+    available[1]=true;
+    assert(lagi::selector::highlight(2,available)==1);
+    for (int page=0;page<4;++page) {
+        gGameStatus.m4_gameStatus=0x4b+page;
+        lagi::selector::requested=0;
+        lagi::selector::gain=30;
+        t=run(page); start=8; tick(1); start=0; tick(179);
+        assert(t->phase==Phase::Hold && !t->finished && !menu.m0_menuId && t->pixels==t->art);
+        start=8; tick(1); start=0; tick(29);
+        assert(!lagi::selector::requested && lagi::selector::gain==1);
+        tick(1);
+        assert(lagi::selector::requested==page+1 && lagi::selector::gain==0);
+        for (auto pixel:t->pixels) assert(pixel==0xff000000u);
+        DiscChange::Delete(t.get());
+    }
 }

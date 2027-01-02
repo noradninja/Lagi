@@ -1,3 +1,6 @@
+#include <psp2/appmgr.h>
+#include <psp2/io/fcntl.h>
+#include "lagi/selector_return.h"
 #include <psp2/kernel/processmgr.h>
 #include <cstdio>
 #include <psp2/display.h>
@@ -5,10 +8,32 @@
 #include "lagi/lagi_runtime.h"
 #include "lagi/disc_image.h"
 
+namespace {
+// The native engine has process-lifetime state. Transfer just the requested
+// disc number through a one-shot hint, never a task pointer or a save slot.
+constexpr auto hintPath="ux0:data/lagi/selector.once";
+int takeSelectorHint() {
+    int file=sceIoOpen(hintPath,SCE_O_RDONLY,0);
+    if (file<0) return 0;
+    unsigned char disc=0;
+    const int count=sceIoRead(file,&disc,1);
+    sceIoClose(file);
+    if (sceIoRemove(hintPath)<0) return 0;
+    return count==1 && disc>=1 && disc<=4 ? disc : 0;
+}
+bool storeSelectorHint(unsigned char disc) {
+    int file=sceIoOpen(hintPath,SCE_O_WRONLY|SCE_O_CREAT|SCE_O_TRUNC,0777);
+    if (file<0) return false;
+    const int count=sceIoWrite(file,&disc,1);
+    return sceIoClose(file)==0 && count==1;
+}
+}
+
 int main()
 {
     std::printf("Lagi - native PDS runtime for PlayStation Vita\n");
 
+    lagi::selector::returning=takeSelectorHint();
     if (!lagi::platform::init()) {
         std::printf("Platform initialization failed.\n");
         sceKernelExitProcess(1);
@@ -30,16 +55,17 @@ int main()
 
     // The disc decision happens before Azel creates its native task graph.
     bool discAvailable[4]{};
-    int selection = -1;
     for (int i = 0; i < 4; ++i) {
         discAvailable[i] = lagi::disc::disc_available(i + 1);
-        if (selection < 0 && discAvailable[i])
-            selection = i;
         lagi::platform::logging::writef(
             "[DiscSelector] Disc %d: %s\n",
             i + 1, discAvailable[i] ? "available" : "missing");
     }
 
+    int selection=lagi::selector::highlight(lagi::selector::returning,discAvailable);
+    if (lagi::selector::returning)
+        lagi::platform::logging::writef("[DiscSelector] return target=%d highlighted=%d\n",
+            lagi::selector::returning,selection+1);
     lagi::platform::frontend_music::start();
     bool selectedDiscMounted = false;
     while (lagi::platform::running() && !selectedDiscMounted) {
@@ -109,6 +135,23 @@ int main()
         lagi::platform::begin_frame();
         lagi::azel::runtime_frame();
         lagi::platform::end_frame();
+        if (lagi::selector::requested && lagi::platform::running()) {
+            const int target=lagi::selector::requested;
+            const bool stored=storeSelectorHint(static_cast<unsigned char>(target));
+            lagi::platform::logging::writef("[DiscSelector] reload target=%d hint=%d\n",target,int(stored));
+            lagi::platform::shutdown();
+            const int result=sceAppMgrLoadExec("app0:eboot.bin",nullptr,nullptr);
+            if (result<0) {
+                // A manual launch can still consume the hint and append the log.
+                if (auto* log=std::fopen(lagi::platform::logging::path(),"a")) {
+                    std::fprintf(log,"[DiscSelector] LoadExec failed %08X\n",unsigned(result));
+                    std::fclose(log);
+                }
+                sceKernelExitProcess(3);
+                return 3;
+            }
+            return 0;
+        }
     }
 
     lagi::platform::shutdown();

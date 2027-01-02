@@ -1,3 +1,4 @@
+#include "lagi/selector_return.h"
 #include "lagi/platform.h"
 #include "lagi/audio_diagnostics.h"
 
@@ -83,6 +84,10 @@ int audio_thread(SceSize, void*)
                   static_cast<std::int16_t>(0));
         g_readPosition.store(read + consume, std::memory_order_release);
 
+        const int gain=lagi::selector::gain.load(std::memory_order_relaxed);
+        if (gain<30)
+            for (std::size_t i=0; i<consume; ++i)
+                g_output[i]=static_cast<std::int16_t>(g_output[i]*gain/30);
         if (sceAudioOutOutput(g_port, g_output.data()) < 0)
             break;
         // Count only successfully submitted, non-final blocks after startup.

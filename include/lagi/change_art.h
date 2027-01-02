@@ -18,7 +18,8 @@ inline unsigned cell(unsigned x, unsigned y) {
 // CHANGE.PRG uses two 32x32 pages of 16x16 cells for the background.
 // The 4-bit message plane has half the density and starts at scroll Y=16.
 inline bool decode(const Bytes& program, const Bytes& bgMap, const Bytes& bg,
-                   const Bytes& map, const Bytes& text, unsigned page, Frame& frame) {
+                   const Bytes& map, const Bytes& text, unsigned page, Frame& frame,
+                   bool replaceInstructions=false) {
     if (program.size()<0x950 || bgMap.size()<4096 || page>=map.size()/2048)
         return false;
     frame.resize(width*height);
@@ -30,6 +31,9 @@ inline bool decode(const Bytes& program, const Bytes& bgMap, const Bytes& bg,
             unsigned offset=(tile-0x300)*128+cell(tx,ty)/2;
             if (offset>=text.size()) return false;
             unsigned ink=(text[offset] >> ((tx&1)?0:4)) & 15;
+            // Keep the original disc heading. Rows 12 and 13 contain the
+            // Saturn CD Door instructions on all four swap pages.
+            if (replaceInstructions && page<4 && ty/16>=12) ink=0;
             unsigned color;
             if (ink) {
                 color=word(program,0x530+2*ink);
