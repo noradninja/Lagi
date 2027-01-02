@@ -19538,7 +19538,8 @@ static void renderBasicWingViewer()
     const auto clearPublication=static_cast<unsigned long long>(azel_bridge::published_frame_number());
     const bool clearEligible=nativeSceneMode && roomMode && roomAuthenticLitMode &&
         !nativeMenuFrame && g_viewMode==7 && !g_sceneVdp1Control.control.request &&
-        (g_sceneGameMode==1u || g_sceneGameMode==2u || g_sceneGameMode==3u);
+        (g_sceneGameMode==1u || g_sceneGameMode==2u || g_sceneGameMode==3u ||
+         (g_sceneGameMode==4u && g_sceneNbg0.betweenRbgAndSprites));
     const bool overlapClear=clearEligible &&
         (!LAGI_NATIVE_CLEAR_TRIAL || lagi::clear_trial_overlap(clearPublication));
     bool clearFailed=false,transferUsed=false;
