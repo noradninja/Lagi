@@ -1,3 +1,4 @@
+#include "lagi/scene_effect_offset.h"
 #include "lagi/still_frame.h"
 #include "lagi/native_line_color.h"
 #include "lagi/platform.h"
@@ -1698,6 +1699,7 @@ static std::uint8_t g_vdp2LineScroll[kVdp2LineScrollBytes]{};
 // separate from VDP2 layer selection because Azel's primary scene fade is a
 // full-presentation effect.
 
+static bool g_pendingSeparateEffects=false, g_separateEffects=false;
 static int g_pendingSceneColorOffset[3]{};
 static int g_sceneColorOffset[3]{};
 
@@ -19737,6 +19739,22 @@ static void renderBasicWingViewer()
         return;
     }
 
+    // Direct additive planes have already been drawn. Apply A before
+    // world-depth sprites on neutral B, leaving depth intact for the rays.
+    const bool splitEffects=g_separateEffects && !spriteComposite &&
+        !nativeMenuFrame && roomAuthenticCameraMode && g_sceneGameMode==4u &&
+        (!g_sceneNbg0.enabled || g_sceneNbg0.betweenRbgAndSprites);
+    const auto drawSceneOffset=[] {
+        drawColorOffsetPass(g_colorOffsetAddFragmentProgram,
+            std::clamp(g_sceneColorOffset[0], 0, 255),
+            std::clamp(g_sceneColorOffset[1], 0, 255),
+            std::clamp(g_sceneColorOffset[2], 0, 255));
+        drawColorOffsetPass(g_colorOffsetSubtractFragmentProgram,
+            std::clamp(-g_sceneColorOffset[0], 0, 255),
+            std::clamp(-g_sceneColorOffset[1], 0, 255),
+            std::clamp(-g_sceneColorOffset[2], 0, 255));
+    };
+    if (splitEffects) drawSceneOffset();
     resetRbgLineMapProfile();
     const std::uint64_t composeStartUs = sceKernelGetProcessTimeWide();
     if (roomAuthenticCameraMode) {
@@ -19808,18 +19826,8 @@ static void renderBasicWingViewer()
         drawAzelColorOffsetForLayer(1u, true);
     }
 
-    // All native scenes share Azel's published primary fade state. Neptune
-    // composes it after world/UI; Azel alone advances the color and countdown.
-    if (!nativeMenuFrame && roomAuthenticCameraMode) {
-        drawColorOffsetPass(g_colorOffsetAddFragmentProgram,
-            std::clamp(g_sceneColorOffset[0], 0, 255),
-            std::clamp(g_sceneColorOffset[1], 0, 255),
-            std::clamp(g_sceneColorOffset[2], 0, 255));
-        drawColorOffsetPass(g_colorOffsetSubtractFragmentProgram,
-            std::clamp(-g_sceneColorOffset[0], 0, 255),
-            std::clamp(-g_sceneColorOffset[1], 0, 255),
-            std::clamp(-g_sceneColorOffset[2], 0, 255));
-    }
+    if (!nativeMenuFrame && roomAuthenticCameraMode && !splitEffects)
+        drawSceneOffset();
     g_profileComposeUs = menuBackingUs + static_cast<unsigned int>(
         sceKernelGetProcessTimeWide() - composeStartUs);
 
@@ -22129,6 +22137,7 @@ void presentation_publish_frame()
         ? 7 : g_pendingViewMode;
     g_profileTasksUs = g_pendingProfileTasksUs;
     g_profileGameWaitUs = g_pendingProfileGameWaitUs;
+    g_separateEffects=g_pendingSeparateEffects;
     std::memcpy(g_sceneColorOffset, g_pendingSceneColorOffset, sizeof(g_sceneColorOffset));
     g_menuNbg2 = g_pendingMenuNbg2;
     g_spriteColor = g_pendingSpriteColor;
@@ -22265,6 +22274,13 @@ void presentation_publish_frame()
 
 void presentation_set_scene_color_offset(int red, int green, int blue)
 {
+    // Snapshot the register decision with the same producer frame as fade A.
+    g_pendingSeparateEffects=lagi::separateEffectOffset(
+        g_azelColorOffsetEnable.load(std::memory_order_relaxed),
+        g_azelColorOffsetSelect.load(std::memory_order_relaxed),
+        g_azelColorOffsetBRed.load(std::memory_order_relaxed),
+        g_azelColorOffsetBGreen.load(std::memory_order_relaxed),
+        g_azelColorOffsetBBlue.load(std::memory_order_relaxed));
     g_pendingSceneColorOffset[0] = red;
     g_pendingSceneColorOffset[1] = green;
     g_pendingSceneColorOffset[2] = blue;
